@@ -1,0 +1,11 @@
+   log error: FlowFit: không chạy được Python: spawn /tmp/qa12e-R9Phvv/.venv/bin/python EACCES
+   log warn: FlowFit: dịch vụ Python đã dừng (EACCES)
+noexec: start() => false (313ms), status={"running":false,"port":null}
+noexec: stop() => xong (0ms)
+   log warn: FlowFit: dịch vụ Python đã dừng (1) No module named uvicorn
+exit1: start() => false (276ms), status={"running":false,"port":null}
+exit1: stop() => xong (0ms)
+   log error: FlowFit: Python không phản hồi sau 3s, tắt dịch vụ
+   log warn: FlowFit: dịch vụ Python đã dừng (SIGTERM)
+hang: start() => false (3049ms), status={"running":false,"port":null}
+hang: stop() => xong (0ms)
