@@ -61,7 +61,7 @@ def get_skill(skill_id: str) -> dict:
 
 
 def base_handbook() -> str:
-    craft = "\n\n".join(p.read_text() for p in sorted((SKILLS_DIR / "craft").glob("*.md")))
+    craft = "\n\n".join(p.read_text() for p in sorted((SKILLS_DIR / "craft").glob("*.md")) if not p.name.startswith("_"))
     return (SKILLS_DIR / "_base.md").read_text() + "\n\n" + craft
 
 

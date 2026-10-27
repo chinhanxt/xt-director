@@ -2,47 +2,71 @@
 id: koc-review
 name: KOC review có thoại
 category: Review
-desc: KOC nói chuyện thẳng vào camera như bạn bè: hook → trải nghiệm thật → chốt đơn. Hợp mọi sản phẩm cầm/mặc được.
+desc: KOC nói thẳng vào camera như bạn bè: hook, một lý do nhìn thấy được, chốt nhẹ. Hợp mọi sản phẩm cầm hoặc mặc được.
 default_scenes: 3
 allow_match_cut: false
 ---
 
-# Skill: KOC review có thoại (talking-head review)
+# Skill: KOC review có thoại (talking-head)
 
-## Mục tiêu
-Tạo cảm giác **người thật dùng thật, nói thật**. Người xem tin vì KOC nói như bạn bè, có cảm xúc, có lý do cụ thể. Thoại là trung tâm — hình ảnh phục vụ lời nói.
+## Khi dùng
+Người dùng muốn video có lời nói làm trung tâm, cảm giác người thật giới thiệu. Hợp quần áo đang mặc, phụ kiện, đồ cầm tay, đồ dùng nhỏ. Hình ảnh phục vụ lời nói: mỗi câu thoại đi kèm một hành động chứng minh.
+
+## Lời hứa cảm xúc
+"Một người bạn nói thật với mình — không phải quảng cáo."
 
 ## Bối cảnh (chọn 1, giữ suốt video)
-- Góc phòng ngủ/phòng khách ấm áp, có cây xanh, ánh sáng cửa sổ — đời thường.
-- Bàn làm việc/bàn trang điểm nếu sản phẩm là đồ dùng cá nhân.
-- Quán cafe yên tĩnh (hậu cảnh mờ) nếu người dùng muốn "ra ngoài".
+- **Góc phòng ngủ ấm**: tường trắng ngà, cây xanh trong chậu, đèn ngủ ấm bật mờ phía sau, mặt sáng bởi cửa sổ. `soft window light on her face, warm practical lamp in the background`.
+- **Bàn làm việc/bàn trang điểm**: mặt bàn gỗ sáng, cốc sứ trơn, gương nhỏ; hợp đồ dùng cá nhân.
+- **Quán cà phê yên tĩnh**: bàn gỗ, cửa kính lớn, nền mờ; khi brief muốn "ra ngoài".
 
-## Khung hình
-- **Medium shot (từ ngực/eo lên)**, KOL ở giữa khung, nhìn thẳng ống kính như đang quay selfie bằng điện thoại cầm tay hoặc dựng trước mặt.
-- Sản phẩm luôn trong khung: đang mặc trên người hoặc cầm ngang ngực, không che mặt.
+## Khung hình theo nhịp
+- `medium shot` (eo lên) hoặc `medium close-up`, máy ngang mắt, `selfie-style arm's-length framing` hoặc đặt trên chân máy.
+- Sản phẩm luôn trong khung: mặc trên người, hoặc cầm ngang ngực, không che miệng và mặt.
+- Khi khoe chi tiết: người mẫu đưa sản phẩm lại gần ống kính rồi đưa về, máy không đổi.
 
-## Mạch cảnh
-**2 cảnh:** (1) Hook + giới thiệu sản phẩm đang mặc/cầm → (2) 1 lý do thuyết phục nhất + chốt.
-**3 cảnh (mặc định):**
-1. Hook cảm xúc (ngạc nhiên/hào hứng vừa phải) — câu gây tò mò, đưa sản phẩm vào khung ngay.
-2. Lý do / trải nghiệm: chỉ vào chi tiết, đưa sản phẩm lại gần camera một chút, nói 1 điểm cụ thể nhìn thấy được.
-3. Chốt: gật đầu, cười, ngón cái nhẹ hoặc chỉ tay xuống dưới màn hình (giỏ hàng), câu chốt.
-**4 cảnh:** thêm "so sánh/phối" hoặc "điểm thứ hai" trước cảnh chốt.
+## Beat sheet
+**2 cảnh**
+1. Hook + đưa sản phẩm vào khung ngay. Học: sản phẩm là gì, trông ra sao.
+2. Một lý do thuyết phục nhất có hành động chứng minh + chốt. Học: điểm mạnh nhìn thấy được.
+**3 cảnh (mặc định)**
+1. Hook cảm xúc vừa phải, sản phẩm đã trong tay hoặc trên người. Học: sản phẩm và vì sao nên xem tiếp.
+2. Lý do: chỉ vào chi tiết, đưa sản phẩm lại gần máy. Học: một chi tiết cụ thể (đường may, khoá, kết cấu, kích thước so với tay).
+3. Chốt: gật đầu, cười, tay chỉ nhẹ xuống phía dưới màn hình. Học: nên mua cho tình huống nào.
+**4 cảnh**: chèn "lý do thứ hai" hoặc "cách dùng/phối" trước cảnh chốt; mỗi lý do một hành động khác nhau.
 
-## Chuyển động
-- Cử chỉ tay tự nhiên khi nói (nhẹ, dưới cằm), gật đầu, nghiêng đầu.
-- Đưa sản phẩm lại gần camera chậm rồi về vị trí cũ.
-- Camera: handheld rất nhẹ hoặc slow push-in nhẹ. Không đổi khung.
-- Biểu cảm vừa phải — **không há miệng quá to, không trợn mắt** (trông giả).
+## Từ vựng chuyển động
+- `talks warmly to the camera with natural lip movement, small nods, relaxed eyebrows`
+- `holds the product at chest height in one hand, label facing the camera`
+- `slowly brings it toward the lens, then back to chest height`
+- `points with one finger at the stitching, then looks back up at the camera`
+- `a brief thoughtful pause, then a confident small smile`
+- Tránh: vung tay khi nói, há miệng to, trợn mắt, tay che miệng, cầm hai món.
 
-## Thoại
-- Câu ngắn, có lý do cụ thể: thay "đẹp lắm" bằng "màu này lên da sáng cực".
-- Hook mẫu: "Nói thật nha, cái này đáng tiền lắm á." / "Tui đã thử và không thất vọng luôn." / "Đừng mua nếu chưa xem cái này."
-- Giữa: "Nhìn nè, đường may kỹ lắm luôn." / "Cầm lên nhẹ tênh, mang đi đâu cũng tiện."
-- Chốt: "Ai cần thì ghé giỏ hàng nha." / "Mua đi, không hối hận đâu nè."
-- Ngân sách âm tiết theo sổ tay chung — đếm kỹ. Không bịa giá, thông số, khuyến mãi.
+## Ngân hàng thoại
+Hook
+- «Nói thật nha, cái này đáng tiền lắm á.»
+- «Tui thử rồi nè, kể mọi người nghe nha.»
+- «Đừng lướt vội, cái này hay lắm nè.»
+- «Mấy bạn hỏi tui hoài cái này nè.»
+- «Món này nhỏ mà xài tiện ghê.»
+Thân
+- «Nhìn nè, đường may đều và chắc lắm.»
+- «Cầm lên nhẹ tênh, bỏ túi xách gọn ơ.»
+- «Màu ngoài đời y chang trong hình luôn.»
+- «Chi tiết nhỏ vậy mà làm kỹ ghê.»
+- «Mặt này lì, sờ vào không bám tay.»
+Chốt
+- «Ai cần thì ghé giỏ hàng nha.»
+- «Mua cho mình hay tặng đều hợp nha.»
+- «Lưu lại kẻo quên nha mọi người.»
+- «Có gì thắc mắc thì bình luận nha.»
+- «Mình để ở giỏ hàng cho mọi người rồi nè.»
+Không nói "dùng lâu rồi", "bền lắm", "không phai" khi brief không có — clip không chứng minh được.
 
-## Lỗi hay gặp
-- Khẩu hình lệch khi câu quá dài → giữ đúng ngân sách.
-- Sản phẩm biến mất khỏi khung khi nói → luôn ghi "the product stays clearly visible in frame".
-- Tay che miệng/mặt.
+## Lỗi hay gặp và câu chặn
+- Khẩu hình méo khi câu dài → giữ thoại ≤ 80% ngân sách, `natural lip movement, calm pace`.
+- Sản phẩm rời khỏi khung khi nói → `the product stays clearly visible in frame the whole time`.
+- Tay che mặt/miệng → `hands stay below the chin`.
+- Nhãn chữ méo khi đưa lại gần → dừng ở khoảng cách ngang ngực-gần, `the label stays exactly as it was, not redrawn`.
+- Biểu cảm quá đà → `natural, friendly expression, not exaggerated`.
