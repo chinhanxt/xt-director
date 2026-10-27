@@ -1,0 +1,5 @@
+
+> em-bong-ai-muse-studio@1.2.0 check
+> bash scripts/check.sh
+
+check: 16 file JS hợp lệ

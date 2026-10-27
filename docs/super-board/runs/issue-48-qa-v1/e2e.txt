@@ -1,0 +1,67 @@
+INFO:     Started server process [432205]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:18055 (Press CTRL+C to quit)
+INFO:     127.0.0.1:51296 - "GET /api/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51324 - "GET /api/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51298 - "POST /api/storyboard HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51310 - "POST /api/agy/text HTTP/1.1" 200 OK
+{
+  "queueDuringRun": {
+    "ok": true,
+    "waiting": true
+  },
+  "script": {
+    "status": 200,
+    "data": {
+      "ok": true,
+      "provider": "agy",
+      "model": "gemini-3.8-flash-medium",
+      "imagePrompts": [],
+      "videoPrompts": [
+        "Cận mặt KOL cầm son",
+        "Tô son, mím môi"
+      ],
+      "prompts": [
+        "Cận mặt KOL cầm son",
+        "Tô son, mím môi"
+      ],
+      "text": "Cận mặt KOL cầm son\nTô son, mím môi"
+    }
+  },
+  "storyboardStatus": 200,
+  "storyboardScenes": 2,
+  "calls": [
+    {
+      "kind": "storyboard",
+      "start": 1793110858.753639,
+      "end": 1793110859.5540173,
+      "gemini_dir": "/tmp/kolagy_zgvx0o3n/.agy-state",
+      "cwd": "/tmp/kolagy_zgvx0o3n",
+      "files": [
+        ".agy-state",
+        "ref1_kol.jpg",
+        "ref2_product.jpg"
+      ]
+    },
+    {
+      "kind": "script",
+      "start": 1793110859.6610808,
+      "end": 1793110860.4613702,
+      "gemini_dir": "/tmp/kolagy_59dqzitl/.agy-state",
+      "cwd": "/tmp/kolagy_59dqzitl",
+      "files": [
+        ".agy-state",
+        "sanpham_1.png"
+      ]
+    }
+  ],
+  "serial": true,
+  "scriptGeminiIsolated": true,
+  "workspacesRemoved": true
+}
+E2E PASS
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [432205]
