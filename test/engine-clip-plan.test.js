@@ -70,6 +70,8 @@ const LEGACY_CASES = {
   },
   "20s-im-lang": { prompt: "Cảnh hoàng hôn trên biển", duration: "20s", audioMode: "off" },
   "20s-api": { prompt: "Mèo chơi bóng", duration: "20s" },
+  "20s-khong-thoai": { prompt: "Cảnh chợ đêm", duration: "20s", audioMode: "nodialogue" },
+  "15s-co-tieng-tu-thoai": { prompt: "Bé tập đi xe đạp", duration: "15s", audioMode: "on" },
 };
 
 async function runCase(opts) {
@@ -134,6 +136,27 @@ test("không truyền clips: tin nhắn giống hệt ảnh chụp chuỗi promp
     fs.writeFileSync(fixture, `${JSON.stringify(got, null, 2)}\n`);
   }
   assert.deepStrictEqual(got, JSON.parse(fs.readFileSync(fixture, "utf8")));
+});
+
+test("clips toàn prompt rỗng: chạy y như không truyền clips", async () => {
+  const opts = { prompt: "Mèo chơi bóng", duration: "20s" };
+  const base = (await runCase(opts)).sent;
+  const { sent } = await runCase({ ...opts, clips: [{ prompt: "  ", dialogue: "D" }, {}] });
+  assert.deepStrictEqual(sent, base);
+});
+
+test("clips + tắt âm thanh: không lọt thoại riêng, giữ lệnh im lặng", async () => {
+  const { sent } = await runCase({
+    prompt: "x",
+    duration: "20s",
+    audioMode: "off",
+    clips: [{ prompt: "P1", dialogue: "THOAI_1" }, { prompt: "P2", dialogue: "THOAI_2" }],
+  });
+  assert.strictEqual(sent.length, 2);
+  for (const msg of sent) {
+    assert.ok(!msg.includes("THOAI_"), "thoại riêng lọt vào khi tắt âm thanh");
+    assert.ok(msg.includes("Video KHÔNG có âm thanh"));
+  }
 });
 
 test("/admin/generate chuyển clips sang engine; không gửi clips thì engine nhận null", async () => {
