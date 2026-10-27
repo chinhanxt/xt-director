@@ -1,0 +1,12 @@
+
+> em-bong-ai-muse-studio@1.2.0 check
+> bash scripts/check.sh
+
+check: 9 file JS hợp lệ
+exit=0
+
+> em-bong-ai-muse-studio@1.2.0 smoke
+> bash scripts/smoke.sh
+
+smoke: server + UI + /admin/status OK (cổng 38635)
+exit=0

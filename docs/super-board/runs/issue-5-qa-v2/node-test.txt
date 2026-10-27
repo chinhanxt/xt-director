@@ -1,0 +1,23 @@
+
+> em-bong-ai-muse-studio@1.2.0 test
+> node --test test/*.test.js
+
+✔ không lộ refresh token qua quota, toggle, DIE, danh sách (320.270839ms)
+✔ file tài khoản cũ quyền 644 được ghi lại thành 600 (4.121696ms)
+✔ đăng nhập lại cùng email: cập nhật token, không tạo bản trùng, DIE thành LIVE (82.772907ms)
+✔ code đăng nhập sai: lỗi 400 từ Google, không lưu tài khoản (36.585102ms)
+✔ mất mạng khi làm mới token: giữ LIVE, ghi lỗi, không đánh DIE (28.947701ms)
+✔ đăng nhập: start trả URL PKCE S256, finish lưu tài khoản với email (quyền 600, không lộ token) (240.742347ms)
+✔ thiếu OAuth client thì báo lỗi rõ (5.380501ms)
+✔ quota: 2 nhóm × 2 cửa sổ đúng %, giờ hồi; toggle tạm dừng; xóa (194.391872ms)
+✔ refresh token hỏng thì tài khoản thành DIE (36.193206ms)
+✔ models: chạy agy models một lần, cache 10 phút (1.648227ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 618.794614
+EXIT=0

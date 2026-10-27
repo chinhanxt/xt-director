@@ -1,0 +1,7 @@
+fastapi==0.139.2
+httpx==0.28.1
+pydantic==2.13.4
+
+# Local validation
+pytest==9.1.1
+pytest-asyncio==1.4.0

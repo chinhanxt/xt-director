@@ -1,0 +1,6 @@
+
+> em-bong-ai-muse-studio@1.2.0 check
+> bash scripts/check.sh
+
+check: 10 file JS hợp lệ
+EXIT=0
