@@ -163,19 +163,41 @@
             <!-- Prompt card -->
             <div class="card bulk-prompt-panel">
               <div class="card-head">
-                <span class="card-title"><i data-lucide="text-quote"></i>Prompt cố định</span>
-                <button class="icon-btn sm" id="btnResetDefaultPrompts" type="button" title="Khôi phục prompt mặc định">
-                  <i data-lucide="rotate-ccw"></i>
-                </button>
+                <span class="card-title prompt-only"><i data-lucide="text-quote"></i>Prompt cố định</span>
+                <span class="card-title director-only"><span class="stepn">1</span>Yêu cầu <span class="new-pill">Mới</span></span>
+                <div class="head-actions">
+                  <div class="menu-wrap director-only">
+                    <button class="icon-btn sm" data-menu-trigger type="button" title="Tạo luồng, thêm luồng, ảnh SP"><i data-lucide="ellipsis"></i></button>
+                    <div class="menu right" role="menu">
+                      <button class="menu-item" type="button" data-dir-proxy="btnCreateStreamsFromPrompt" title="Tạo luồng từ prompt cố định"><i data-lucide="list-plus"></i><span>Tạo luồng</span></button>
+                      <button class="menu-item" type="button" data-dir-proxy="btnAddOneStream"><i data-lucide="plus"></i><span>Thêm 1 luồng</span></button>
+                      <button class="menu-item" type="button" data-dir-proxy="btnPromptUploadProducts"><i data-lucide="package-plus"></i><span>Ảnh SP</span><small>1 SP = 1 luồng</small></button>
+                    </div>
+                  </div>
+                  <button class="icon-btn sm prompt-only" id="btnResetDefaultPrompts" type="button" title="Khôi phục prompt mặc định">
+                    <i data-lucide="rotate-ccw"></i>
+                  </button>
+                  <button class="icon-btn sm director-only" id="btnDirClear" type="button" title="Xóa yêu cầu và storyboard">
+                    <i data-lucide="rotate-ccw"></i>
+                  </button>
+                </div>
               </div>
               <textarea
                 id="bulkVideoPromptsInput"
-                class="textarea"
+                class="textarea prompt-only"
                 rows="3"
                 spellcheck="false"
                 placeholder="Prompt video dùng cho mọi luồng (tự lưu)"
               ></textarea>
-              <div class="row-actions">
+              <textarea
+                id="dirRequestInput"
+                class="textarea director-only"
+                rows="3"
+                spellcheck="false"
+                placeholder="Muốn video thế nào?"
+                title="Đối tượng, giọng, ý chính, cách kết"
+              ></textarea>
+              <div class="row-actions prompt-only">
                 <div class="num-stepper" title="Số luồng tạo từ prompt">
                   <input type="number" id="promptStreamCountInput" class="input" min="1" max="20" value="3" />
                   <span>luồng</span>
@@ -191,6 +213,12 @@
                   <i data-lucide="package-plus"></i><span>Ảnh SP</span>
                 </button>
               </div>
+              <div class="req-foot director-only">
+                <span class="grow"></span>
+                <button class="btn btn-primary" id="btnDirWrite" type="button" title="AI đọc ảnh KOL + SP, skill, yêu cầu rồi viết storyboard từng clip">
+                  <span class="stepn">2</span><span>Viết storyboard</span>
+                </button>
+              </div>
             </div>
 
             <!-- Settings card -->
@@ -198,6 +226,20 @@
               <div class="card-head">
                 <span class="card-title"><i data-lucide="sliders-horizontal"></i>Thiết lập</span>
                 <span class="muted-badge" id="bulkProductCountBadge" title="Video trên 10 giây được tự ghép từ nhiều cảnh">0 SP (0 luồng)</span>
+              </div>
+
+              <div class="mode-row">
+                <div class="field">
+                  <span class="field-label">Chế độ <span class="new-pill">Mới</span></span>
+                  <div class="seg" role="group" aria-label="Chế độ">
+                    <button class="seg-btn is-active" type="button" data-dir-mode="prompt" title="Như cũ: mọi clip dùng chung prompt cố định">Prompt cố định</button>
+                    <button class="seg-btn" type="button" data-dir-mode="director" title="AI viết storyboard theo skill, mỗi clip một prompt">Đạo diễn AI</button>
+                  </div>
+                </div>
+                <label class="field director-only">
+                  <span class="field-label">Skill</span>
+                  <select id="dirSkillSelect" class="select" title="Chủ đề video, quyết định cách AI dựng cảnh"></select>
+                </label>
               </div>
 
               <div class="field-grid">
@@ -213,7 +255,7 @@
                 </label>
                 <label class="field">
                   <span class="field-label"><i data-lucide="timer"></i>Thời lượng</span>
-                  <select id="bulkDurationSelect" class="select" title="Trên 10 giây sẽ tự ghép">
+                  <select id="bulkDurationSelect" class="select" title="Trên 10 giây sẽ tự ghép · Đạo diễn AI: số clip theo thời lượng">
                     <option value="5s">5 giây</option>
                     <option value="6s">6 giây</option>
                     <option value="8s">8 giây</option>
@@ -278,26 +320,38 @@
                 </div>
               </div>
 
-              <div class="audio-row">
-                <label class="field">
-                  <span class="field-label"><i data-lucide="volume-2"></i>Âm thanh</span>
-                  <select id="bulkAudioSelect" class="select" title="Có thoại: nhân vật nói. Không thoại: chỉ nhạc nền / tiếng môi trường. Tắt tiếng: video câm hoàn toàn">
-                    <option value="on" selected>Có thoại</option>
-                    <option value="nodialogue">Không thoại</option>
-                    <option value="off">Tắt tiếng</option>
-                  </select>
-                </label>
-                <label class="field" id="bulkDialogueField">
-                  <span class="field-label"><i data-lucide="message-circle"></i>Lời thoại</span>
-                  <input type="text" id="bulkDialogueInput" class="input" placeholder="Để trống: Muse tự nghĩ lời thoại" title="Điền vào thì nhân vật nói đúng nguyên văn lời này" />
-                </label>
-              </div>
+              <details class="dx mini" id="bulkAdvanced">
+                <summary><i data-lucide="settings-2"></i>Nâng cao<span class="dx-sub" id="bulkAdvancedSub">Có thoại · Muse ghép clip</span><i data-lucide="chevron-down" class="chev"></i></summary>
+                <div class="mini-body">
+                  <div class="audio-row">
+                    <label class="field">
+                      <span class="field-label"><i data-lucide="volume-2"></i>Âm thanh</span>
+                      <select id="bulkAudioSelect" class="select" title="Có thoại: nhân vật nói. Không thoại: chỉ nhạc nền / tiếng môi trường. Tắt tiếng: video câm hoàn toàn">
+                        <option value="on" selected>Có thoại</option>
+                        <option value="nodialogue">Không thoại</option>
+                        <option value="off">Tắt tiếng</option>
+                      </select>
+                    </label>
+                    <label class="field" id="bulkDialogueField">
+                      <span class="field-label"><i data-lucide="message-circle"></i>Lời thoại</span>
+                      <input type="text" id="bulkDialogueInput" class="input prompt-only" placeholder="Để trống: Muse tự nghĩ lời thoại" title="Điền vào thì nhân vật nói đúng nguyên văn lời này" />
+                      <input type="text" class="input director-only" disabled placeholder="Theo storyboard" title="Đạo diễn AI: lời thoại nằm trong từng clip" />
+                    </label>
+                  </div>
+                  <div class="row-actions">
+                    <label class="check" title="Chỉ áp dụng cho video trên 10 giây. Bỏ tích: Muse tạo từng clip nối tiếp trong cùng cuộc chat (giữ nhân vật qua snapshot), app trả về từng clip, không ghép.">
+                      <input type="checkbox" id="bulkMuseStitchCheck" checked />
+                      <span>Muse ghép clip</span>
+                    </label>
+                    <label class="check" title="QC chấm từng clip, dưới 7/10 thì tự làm lại, tối đa 2 lần · cần dịch vụ QC, chưa bật trong bản này">
+                      <input type="checkbox" id="bulkAutoRedoCheck" disabled />
+                      <span>Tự làm lại clip lỗi</span>
+                    </label>
+                  </div>
+                </div>
+              </details>
 
               <div class="row-actions">
-                <label class="check" title="Chỉ áp dụng cho video trên 10 giây. Bỏ tích: Muse tạo từng clip nối tiếp trong cùng cuộc chat (giữ nhân vật qua snapshot), app trả về từng clip, không ghép.">
-                  <input type="checkbox" id="bulkMuseStitchCheck" checked />
-                  <span>Muse ghép clip</span>
-                </label>
                 <span class="grow"></span>
                 <button class="btn btn-dark-soft" id="btnLoadAndRunBulk" type="button" title="Chạy ngay toàn bộ luồng sản phẩm">
                   <i data-lucide="play"></i><span>Chạy các luồng</span>
@@ -305,6 +359,20 @@
               </div>
             </div>
           </div>
+
+          <!-- 3 · Storyboard (Đạo diễn AI): mặc định một dòng tóm tắt -->
+          <details class="card dx sb-card director-only" id="dirStoryboard">
+            <summary>
+              <span class="dx-title"><span class="stepn">3</span>Storyboard</span>
+              <span class="dx-sub" id="dirSbTitle">Chưa có · bấm Viết storyboard</span>
+              <span class="chips" id="dirSbChips"></span>
+              <span class="grow"></span>
+              <span class="btn sm" title="Xem / sửa từng clip trước khi chạy"><i data-lucide="pencil"></i><span>Xem / Sửa</span></span>
+              <button class="btn btn-primary sm" id="btnDirRun" type="button" disabled title="Chạy luồng theo storyboard này"><span class="stepn">4</span><span>Chạy</span></button>
+              <i data-lucide="chevron-down" class="chev"></i>
+            </summary>
+            <div class="dx-body" id="dirSbBody"></div>
+          </details>
 
           <div class="table-card">
             <div class="table-toolbar">
@@ -867,6 +935,12 @@
                 <span class="field-label" title="Dùng cho đạo diễn, QC, trợ lý. Danh sách lấy từ agy models">Model mặc định</span>
                 <select id="setAiModel" class="select"><option value="">Chưa chọn</option></select>
               </label>
+              <div class="field">
+                <span class="field-label" title="Dịch vụ Python: đạo diễn, QC, âm thanh. Tự bật / tắt theo app">FlowFit</span>
+                <div class="svc-line" id="setFlowfitLine" title="FlowFit">
+                  <span class="status-dot warn"></span><strong>Chưa chạy</strong><span class="mono"></span>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -937,5 +1011,6 @@
     <script src="/assets/ui.js"></script>
     <script src="/renderer.js"></script>
     <script src="/assets/post.js"></script>
+    <script src="/assets/director.js"></script>
   </body>
 </html>
