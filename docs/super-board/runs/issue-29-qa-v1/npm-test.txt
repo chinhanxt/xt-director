@@ -1,0 +1,12 @@
+✔ 3 view chưa làm có tiêu đề và dòng Đang làm; Hậu kỳ đã có màn thật (1.427862ms)
+✔ dòng AI agy ẩn mặc định (0.599894ms)
+✔ mọi icon dùng trong HTML và thẻ Thư viện đều có trong bảng ICONS (2.949241ms)
+✔ thẻ Thư viện có menu gửi sang Hậu kỳ / Đăng bài (1.199821ms)
+ℹ tests 63
+ℹ suites 0
+ℹ pass 63
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7163.740428

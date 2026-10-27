@@ -1,0 +1,3 @@
+> bash scripts/check.sh
+
+check: 13 file JS hợp lệ
