@@ -1,0 +1,748 @@
+"""FlowFit — dịch vụ Python chạy kèm EM BÔNG (FastAPI, chỉ nghe 127.0.0.1).
+
+Mỗi sản phẩm = 1 video. Dịch vụ này giữ phần không cần Google Flow:
+  1. AI đạo diễn (AGYXT) xem ảnh + skill chủ đề → kịch bản N cảnh.
+  2. Cảnh chờ clip từ nguồn tạo media (Muse, nối ở giai đoạn sau) hoặc clip nhập từ máy (flow_import).
+  3. Đủ clip → ghép (re-encode, bỏ khung trùng ở chỗ nối, fade audio 30ms) → video hoàn chỉnh.
+Chạy: KOL_DATA_DIR=flowfit/data .venv/bin/uvicorn server:app --host 127.0.0.1 --port <cổng>
+"""
+import asyncio
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import traceback
+import uuid
+import zipfile
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+import director as AI
+import continuity
+from post_plan import write_json
+from studio_agent import Runtime, create_router, local_upload
+from project_names import display_name, short_title
+from script_templates import create_router as script_router
+from flow_import import create_router as flow_import_router
+from video_references import VideoReferences
+from publishing import Publishing
+from local_actions import local_actions
+
+ROOT = Path(__file__).resolve().parent
+DATA = Path(os.environ.get("KOL_DATA_DIR", str(ROOT / "data"))).resolve()
+UPLOADS = DATA / "uploads"
+OUT = DATA / "out"
+DB_PATH = DATA / "db.json"
+for d in (UPLOADS, OUT):
+    d.mkdir(parents=True, exist_ok=True)
+
+PORT = int(os.environ.get("KOL_STUDIO_PORT", "8300"))
+FPS = 24
+
+# ─── DB ───────────────────────────────────────────────────────────────────────
+
+def load_db() -> dict:
+    if DB_PATH.exists():
+        d = json.loads(DB_PATH.read_text())
+        if d.get("version") == 2:
+            return d
+        shutil.copy(DB_PATH, DB_PATH.with_name("db.v1.json"))  # dữ liệu bản cũ giữ lại, không dùng nữa
+        return {"version": 2, "kols": d.get("kols", []), "batches": []}
+    return {"version": 2, "kols": [], "batches": []}
+
+
+db = load_db()
+
+
+def save_db():
+    tmp = DB_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(db, ensure_ascii=False, indent=1))
+    tmp.replace(DB_PATH)
+
+
+def find(items, id_):
+    return next((x for x in items if x["id"] == id_), None)
+
+
+def now() -> float:
+    return time.time()
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex[:10]
+
+
+def rel(p: Path) -> str:
+    return "/files/" + str(p.relative_to(DATA))
+
+
+def absf(url: str) -> Path:
+    return DATA / url.split("?")[0].removeprefix("/files/")
+
+
+def log(v: dict, msg: str):
+    v.setdefault("log", []).append(f"{time.strftime('%H:%M:%S')} {msg}")
+    v["log"] = v["log"][-60:]
+
+
+# ─── Ảnh / video tiện ích ─────────────────────────────────────────────────────
+
+def ff(*args):
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y", *args], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"ffmpeg: {r.stderr[-400:]}")
+
+
+def probe_duration(path: Path) -> float:
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                          str(path)], capture_output=True, text=True).stdout.strip()
+    return float(out or 0)
+
+
+def normalize_image(src: Path, dst: Path):
+    """JPEG RGB nền trắng (PNG trong suốt), cạnh dài ≤ 1536."""
+    try:
+        ff("-i", str(src), "-filter_complex",
+           "[0:v]scale='if(gt(iw,ih),min(1536,iw),-2)':'if(gt(iw,ih),-2,min(1536,ih))',format=rgba[i];"
+           "color=white:s=16x16[c];[c][i]scale2ref[c2][i2];[c2][i2]overlay=format=auto,format=yuvj420p",
+           "-frames:v", "1", "-q:v", "2", str(dst))
+    except RuntimeError as e:
+        raise HTTPException(400, f"Không đọc được ảnh: {e}")
+
+
+def last_frame(video: Path, dst: Path):
+    ff("-sseof", "-0.3", "-i", str(video), "-update", "1", "-q:v", "2", str(dst))
+
+
+def contact_sheet(video: Path, dst: Path, n: int = 6):
+    dur = probe_duration(video) or 4
+    ff("-i", str(video), "-vf", f"fps={n / dur:.4f},scale=360:-2,tile=3x{(n + 2) // 3}", "-frames:v", "1",
+       "-q:v", "3", str(dst))
+
+
+def assemble(segments: list[tuple[Path, str]], dst: Path):
+    """Ghép re-encode. join của từng đoạn (so với đoạn trước):
+      trim — nối liền (khung đầu trùng khung cuối đoạn trước → bỏ 1 khung)
+      cut  — cắt thẳng (match cut)
+      fade — hoà 0.25s (đoạn được chạy lại riêng nên không còn nối khớp khung)
+    Audio: fade 30ms ở mỗi chỗ nối, hoà 0.25s với join fade."""
+    fr, xd = 1 / FPS, 0.25
+    inputs, fc = [], []
+    durs = []
+    for i, (path, join) in enumerate(segments):
+        inputs += ["-i", str(path)]
+        skip = i > 0 and join == "trim"
+        d = probe_duration(path) - (fr if skip else 0)
+        durs.append(d)
+        fc.append(f"[{i}:v]{'trim=start_frame=1,' if skip else ''}setpts=PTS-STARTPTS,fps={FPS},format=yuv420p,"
+                  f"settb=1/{FPS}[v{i}]")
+        fc.append(f"[{i}:a]{f'atrim=start={fr:.5f},' if skip else ''}asetpts=PTS-STARTPTS,aresample=48000,"
+                  f"afade=t=in:d=0.03,afade=t=out:st={max(0, d - 0.03):.3f}:d=0.03[a{i}]")
+    vcur, acur, total = "v0", "a0", durs[0]
+    for i in range(1, len(segments)):
+        join = segments[i][1]
+        if join == "fade":
+            fc.append(f"[{vcur}][v{i}]xfade=transition=fade:duration={xd}:offset={total - xd:.4f}[vx{i}]")
+            fc.append(f"[{acur}][a{i}]acrossfade=d={xd}[ax{i}]")
+            total += durs[i] - xd
+        else:
+            fc.append(f"[{vcur}][{acur}][v{i}][a{i}]concat=n=2:v=1:a=1[vc{i}][ax{i}]")
+            fc.append(f"[vc{i}]settb=1/{FPS}[vx{i}]")
+            total += durs[i]
+        vcur, acur = f"vx{i}", f"ax{i}"
+    ff(*inputs, "-filter_complex", ";".join(fc), "-map", f"[{vcur}]", "-map", f"[{acur}]", "-c:v", "libx264",
+       "-crf", "17", "-preset", "medium", "-r", str(FPS), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+       str(dst))
+
+
+async def save_upload(file: UploadFile, prefix: str) -> Path:
+    raw = UPLOADS / f"{prefix}_{new_id()}_raw{Path(file.filename or 'x.jpg').suffix or '.jpg'}"
+    raw.write_bytes(await file.read())
+    dst = raw.with_name(raw.name.replace("_raw", "")).with_suffix(".jpg")
+    await asyncio.to_thread(normalize_image, raw, dst)
+    raw.unlink(missing_ok=True)
+    return dst
+
+
+# ─── Trạng thái worker ────────────────────────────────────────────────────────
+
+state = {"busy": None}
+
+
+def all_videos():
+    for b in db["batches"]:
+        for v in b["videos"]:
+            yield b, v
+
+
+def ref_list(b, v) -> list[tuple[str, str, dict | None]]:
+    """Ảnh tham chiếu theo thứ tự cố định = 'reference image 1..N' trong prompt."""
+    out = [("ref1_kol.jpg", "KOL (gương mặt + dáng người)", b.get("kol"))]
+    for i, img in enumerate(v["product"]["images"]):
+        out.append((f"ref{len(out) + 1}_product.jpg", "sản phẩm" + (" (góc khác)" if i else " (ảnh chính)"), img))
+    for img in b.get("shared", []):
+        out.append((f"ref{len(out) + 1}_scene.jpg", "bối cảnh / tham khảo phong cách", img))
+    return out
+
+
+def continuity_profile(b, v):
+    references = []
+    for name, _, item in ref_list(b, v):
+        if item:
+            path = absf(item['image']).resolve()
+            if not path.is_relative_to(DATA) or not path.is_file():
+                raise ValueError('Ảnh continuity phải nằm trong dữ liệu Studio')
+            references.append(('character' if '_kol.' in name else 'product' if '_product.' in name else 'setting', path))
+    context = continuity.profile(b, v, references)
+    v['continuity'] = context
+    folder = OUT / b['id']
+    folder.mkdir(exist_ok=True)
+    write_json(folder / f'{v["id"]}.continuity.json', context)
+    return context
+
+
+# ─── Các bước xử lý ───────────────────────────────────────────────────────────
+
+async def step_direct(b, v):
+    v["status"] = "directing"
+    log(v, "AI đạo diễn đang xem ảnh và viết kịch bản…")
+    save_db()
+    manifest = [(name, role, absf(o["image"]) if o else None) for name, role, o in ref_list(b, v)]
+    prompt = b['prompt']
+    if b.get('reference_analysis'):
+        prompt += '\nVideo mẫu: chỉ học phong cách, giữ yêu cầu user và ảnh sản phẩm/người mẫu. ' + json.dumps(b['reference_analysis'], ensure_ascii=False)
+    sb = await AI.direct(b["skill_id"], prompt, manifest, b["scenes"], b["duration"], b["aspect"],
+                         v["product"].get("name", ""))
+    v["storyboard"] = {k: sb.get(k) for k in ("kol_bible", "product_bible", "product_name_vi", "setting",
+                                              "title", "caption")}
+    v["scenes"] = [{
+        "idx": i, "purpose": s.get("purpose", ""), "transition": s["transition"],
+        "keyframe_prompt": s.get("keyframe_prompt", ""), "video_prompt": s["video_prompt"],
+        "dialogue": s.get("dialogue", ""), "end_state": s.get("end_state", ""),
+        "status": "pending", "img_attempts": 0, "vid_attempts": 0, "candidates": [],
+        "image": None, "start_media_id": None, "video": None, "operation": None,
+        "qc_image": None, "qc_video": None, "error": "",
+    } for i, s in enumerate(sb["scenes"])]
+    v["status"] = "producing"
+    continuity_profile(b, v)
+    log(v, f"Kịch bản xong: {v['storyboard'].get('title', '')}")
+    save_db()
+
+
+
+def joins(v) -> list[tuple[Path, str]]:
+    segs = []
+    for i, s in enumerate(v["scenes"]):
+        if i == 0:
+            join = "cut"
+        elif s["transition"] == "match_cut":
+            join = "cut"
+        else:
+            join = "trim" if s.get("chain_src") == v["scenes"][i - 1]["video"] else "fade"
+        segs.append((absf(s["video"]), join))
+    return segs
+
+
+async def step_assemble(b, v):
+    v["status"] = "assembling"
+    save_db()
+    dst = OUT / b["id"] / f"final_{v['id']}.mp4"
+    tmp = dst.with_name(f"{dst.stem}_{new_id()}.tmp.mp4")
+    try:
+        await asyncio.to_thread(assemble, joins(v), tmp)
+        tmp.replace(dst)
+    finally:
+        tmp.unlink(missing_ok=True)
+    v["final"] = rel(dst) + f"?v={int(now())}"
+    v.pop('post_id', None)
+    v["final_stale"] = False
+    v["status"] = "done"
+    log(v, "Đã ghép video hoàn chỉnh")
+    save_db()
+
+
+async def step_replan(b, v, s):
+    req = s.pop("redo_request")
+    s["status"] = "replanning"
+    log(v, f"Cảnh {s['idx'] + 1}: AI đang xem lại theo góp ý «{req['feedback'] or 'không ghi'}»")
+    save_db()
+    v['storyboard']['continuity'] = continuity_profile(b, v)
+    files = {name: (role, absf(o["image"])) for name, role, o in ref_list(b, v) if o}
+    if s.get("image"):
+        files["current_start_frame.jpg"] = ("ảnh khung đầu hiện tại của cảnh", absf(s["image"]))
+    if s.get("video"):
+        sheet = absf(s["video"]).with_suffix(".sheet.jpg")
+        if not sheet.exists():
+            await asyncio.to_thread(contact_sheet, absf(s["video"]), sheet)
+        files["current_video_frames.jpg"] = ("các khung hình của video hiện tại, trái→phải, trên→dưới", sheet)
+    try:
+        plan = await AI.replan(b["skill_id"], v["storyboard"], v["scenes"], s["idx"], req["feedback"], files,
+                               req["target"], b["duration"])
+    except AI.DirectorError as e:
+        s["status"] = "done" if s.get("video") else "pending"
+        s["error"] = f"AI không lập được kế hoạch sửa: {e}"
+        save_db()
+        return
+    s["pending_complaint"] = {"kind": plan["redo"], "text": req["feedback"]} if req["feedback"].strip() else None
+    s["history"] = (s.get("history") or []) + [{
+        "feedback": req["feedback"], "redo": plan["redo"], "diagnosis": plan.get("diagnosis"), "changes": plan.get("changes"),
+        "image": s.get("image"), "video": s.get("video"), "at": now()}]
+    s["diagnosis"] = plan.get("diagnosis", "")
+    s["video_prompt"] = plan["video_prompt"]
+    s["dialogue"] = plan.get("dialogue", s.get("dialogue", ""))
+    s["end_state"] = plan.get("end_state") or s.get("end_state", "")
+    s["qc_video"], s["error"] = None, ""
+    s["vid_attempts"] = 0
+    if plan["redo"] == "image":
+        s["keyframe_prompt"] = plan.get("keyframe_prompt") or s["keyframe_prompt"]
+        s.update({"status": "pending", "img_attempts": 0, "candidates": [], "qc_image": None, "approved": True})
+    else:
+        s["status"] = "ready" if s.get("start_media_id") else "pending"
+    log(v, f"Cảnh {s['idx'] + 1}: AI chẩn đoán — {s['diagnosis']}")
+    reset_after(v, s["idx"], req.get("rechain", True))
+    continuity_profile(b, v)
+    save_db()
+
+
+def reset_after(v, idx: int, rechain: bool):
+    continuity.invalidate(v, idx, rechain)
+
+
+
+def next_step():
+    """Chọn 1 bước làm được ngay. Lô cũ trước; trong lô, video theo thứ tự.
+    Cảnh chưa có clip thì chờ nguồn tạo media — dịch vụ này không tự tạo ảnh/video."""
+    for b in reversed(db["batches"]):
+        if b.get("paused"):
+            continue
+        for v in b["videos"]:
+            if v["status"] in ("done", "failed", "review", "assembling"):
+                continue
+            if v["status"] in ("queued", "directing"):
+                return step_direct, (b, v)
+            for x in v["scenes"]:
+                if (x.get("redo_request") and x["status"] not in ("rendering", "keyframe", "qc_image", "qc_video")
+                        and all(p["status"] == "done" and not p.get("redo_request") for p in v["scenes"][:x["idx"]])):
+                    return step_replan, (b, v, x)
+            if all(s["status"] == "done" for s in v["scenes"]):
+                if b.get("auto_assemble") and v["status"] == "producing":
+                    return step_assemble, (b, v)
+                if v["status"] == "producing":
+                    v["status"] = "review"  # người dùng xem các cảnh rồi tự bấm Ghép
+                    log(v, "Các cảnh đã xong — chờ bạn xem và bấm Ghép video")
+                    save_db()
+    return None
+
+
+async def run_step(fn, args):
+    v = args[1]
+    s = args[2] if len(args) > 2 else None
+    state["busy"] = v["id"]
+    try:
+        await fn(*args)
+    except Exception as e:
+        msg = str(e)
+        traceback.print_exc()
+        v["errors"] = v.get("errors", 0) + 1
+        log(v, f"Lỗi: {msg[:300]}")
+        if s:
+            s["error"] = msg[:400]
+        if fn is step_direct:
+            v["status"] = "failed" if v["errors"] >= 2 else "queued"
+        elif fn is step_assemble or v["errors"] >= 8:
+            v["status"] = "failed"
+        if v["status"] == "failed":
+            v["error"] = msg[:400]
+        save_db()
+    finally:
+        state["busy"] = None
+
+
+async def worker():
+    for _, v in all_videos():  # khôi phục sau restart: bước dở dang chạy lại
+        if v["status"] == "directing":
+            v["status"] = "queued"
+        if v["status"] == "assembling":
+            v["status"] = "review"
+        for s in v.get("scenes", []):
+            if s["status"] == "replanning":
+                s["status"] = "done" if s.get("video") else "pending"
+    save_db()
+    while True:
+        try:
+            st = next_step()
+            if st:
+                await run_step(*st)
+                continue
+        except Exception:
+            traceback.print_exc()
+        await asyncio.sleep(2)
+
+
+def no_approved_source(source):
+    """Chưa có bước Hậu kỳ duyệt bản xuất (giai đoạn sau) → chưa có video nào được đăng."""
+    raise HTTPException(409, "Chưa có bản hậu kỳ đã duyệt để đăng")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    await publishing.recover()
+    publishing.start_scheduler()
+    tasks = [asyncio.create_task(worker()), asyncio.create_task(flow_import.watch())]
+    yield
+    for t in tasks:
+        t.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    await references.close()
+    await publishing.close()
+
+
+app = FastAPI(lifespan=lifespan)
+app.middleware('http')(local_actions)
+references = VideoReferences(DATA)
+publishing = Publishing(DATA, no_approved_source, enabled=os.environ.get('FLOWFIT_PUBLISH_ENABLED', '0') == '1')
+app.include_router(references.router)
+app.include_router(publishing.router)
+app.include_router(script_router(DATA))
+flow_import = flow_import_router(db, save_db, OUT, rel, new_id, now, log, step_assemble, absf=absf)
+app.include_router(flow_import)
+app.mount("/files", StaticFiles(directory=DATA), name="files")
+
+
+# ─── API ──────────────────────────────────────────────────────────────────────
+
+@app.get("/api/status")
+async def status():
+    active = sum(1 for b, v in all_videos() if not b.get("paused") and v["status"] not in ("done", "failed"))
+    return {"active": active, "busy": state["busy"]}
+
+
+@app.get("/api/skills")
+async def skills():
+    return [{k: s[k] for k in ("id", "name", "category", "desc", "default_scenes", "allow_match_cut")}
+            for s in AI.load_skills()]
+
+
+@app.get("/api/kols")
+async def list_kols():
+    return db["kols"]
+
+
+@app.post("/api/kols")
+async def add_kol(name: str = Form(...), file: UploadFile = File(...)):
+    path = await save_upload(file, "kol")
+    kol = {"id": new_id(), "name": name.strip() or "KOL", "image": rel(path), "media_id": None, "created": now()}
+    db["kols"].insert(0, kol)
+    save_db()
+    return kol
+
+
+@app.delete("/api/kols/{kid}")
+async def del_kol(kid: str):
+    db["kols"] = [k for k in db["kols"] if k["id"] != kid]
+    save_db()
+    return {"ok": True}
+
+
+@app.post("/api/uploads")
+async def upload(file: UploadFile = File(...)):
+    path = await save_upload(file, "img")
+    return {"image": rel(path)}
+
+
+class ProductIn(BaseModel):
+    images: list[str]
+    name: str = ""
+
+
+class BatchIn(BaseModel):
+    name: str = ""
+    prompt: str = ""
+    skill_id: str
+    scenes: int = 3
+    duration: int = 8
+    aspect: str = "9:16"
+    resolution: str = "720p"
+    model: str = "omni_flash"
+    kol_id: str | None = None
+    model_image: str | None = None
+    reference_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{12}$')
+    auto_assemble: bool = False
+    strict_qc: bool = False
+    agent_session_id: str | None = None
+    shared: list[str] = []
+    approve_first: bool = False
+    products: list[ProductIn]
+
+
+def skill_name(skill_id: str) -> str:
+    return next((s["name"] for s in AI.load_skills() if s["id"] == skill_id), skill_id)
+
+
+@app.post("/api/batches")
+async def create_batch(body: BatchIn):
+    if body.agent_session_id:
+        previous = next((b for b in db["batches"] if b.get("agent_session_id") == body.agent_session_id), None)
+        if previous:
+            return previous
+    try:
+        AI.get_skill(body.skill_id)
+    except AI.DirectorError as e:
+        raise HTTPException(400, str(e))
+    if not body.products or (body.skill_id != "study" and not all(p.images for p in body.products)):
+        raise HTTPException(400, "Cần ít nhất 1 sản phẩm có ảnh")
+    for url in body.shared + [im for p in body.products for im in p.images]:
+        local_upload(DATA, url)
+    if body.model_image:
+        local_upload(DATA, body.model_image)
+        if body.kol_id:
+            raise HTTPException(400, "Chọn ảnh người mẫu hoặc KOL có sẵn, không chọn cả hai")
+    if body.reference_id:
+        references.context(body.reference_id)
+    if not 1 <= body.scenes <= 6:
+        raise HTTPException(400, "Số cảnh 1–6")
+    if body.model == "veo":
+        body.duration = 8
+    kol = None
+    if body.model_image:
+        kol = {"image": body.model_image, "media_id": None, "name": "Người mẫu của bạn"}
+    if body.kol_id:
+        k = find(db["kols"], body.kol_id)
+        if not k:
+            raise HTTPException(400, "KOL không tồn tại")
+        kol = {"image": k["image"], "media_id": k.get("media_id"), "name": k["name"]}
+    batch = {
+        "id": time.strftime("%m%d-%H%M") + "-" + new_id()[:4],
+        "name": body.name.strip() or short_title(body.prompt),
+        "auto_name": not body.name.strip() or bool(body.agent_session_id),
+        "created": now(), "paused": False, "kol": kol,
+        "shared": [{"image": i, "media_id": None} for i in body.shared],
+        **body.model_dump(exclude={"products", "name", "kol_id", "model_image", "shared"}),
+        "videos": [{
+            "id": new_id(), "status": "queued", "error": "", "final": None, "storyboard": None, "scenes": [],
+            "product": {"name": p.name, "images": [{"image": i, "media_id": None} for i in p.images[:3]]},
+            "log": [],
+        } for p in body.products],
+    }
+    if body.reference_id:
+        references.snapshot(body.reference_id, OUT / batch['id'])
+        batch['reference_analysis'] = references.context(body.reference_id)
+    db["batches"].insert(0, batch)
+    save_db()
+    return batch
+
+
+@app.get("/api/batches")
+async def list_batches():
+    out = []
+    for b in db["batches"]:
+        vs = b["videos"]
+        out.append({
+            "id": b["id"], "name": b["name"], "display_name": display_name(b), "created": b["created"], "paused": b.get("paused"),
+            "skill": skill_name(b["skill_id"]),
+            "videos": len(vs), "done": sum(v["status"] == "done" for v in vs),
+            "failed": sum(v["status"] == "failed" for v in vs),
+            "cover": next((s["image"] for v in vs for s in v["scenes"] if s.get("image")),
+                          next((im["image"] for v in vs for im in v["product"]["images"]), None)),
+        })
+    return out
+
+
+def get_batch(bid):
+    b = find(db["batches"], bid)
+    if not b:
+        raise HTTPException(404, "Không tìm thấy lô")
+    return b
+
+
+@app.get("/api/batches/{bid}")
+async def batch_detail(bid: str):
+    b = get_batch(bid)
+    return {**b, "display_name": display_name(b), "skill": skill_name(b["skill_id"]), "busy": state["busy"]}
+
+
+@app.post("/api/batches/{bid}/pause")
+async def pause(bid: str, paused: bool = True):
+    b = get_batch(bid)
+    b["paused"] = paused
+    if not paused and b.get("auto_assemble"):
+        # A user explicitly resuming after adding quota may retry immediately.
+        # Never clear Google's unusual-activity cooldown here.
+        if b.get("blocked_kind") == "quota":
+            state["video_block_until"] = 0
+            state["video_block_reason"] = ""
+        b["blocked_kind"] = ""
+        for v in b["videos"]:
+            if v["status"] != "failed":
+                v["error"] = ""
+    save_db()
+    return {"ok": True}
+
+
+@app.post("/api/batches/{bid}/retry-failed")
+async def retry_failed(bid: str):
+    b = get_batch(bid)
+    for v in b["videos"]:
+        if v["status"] != "failed":
+            continue
+        v["status"], v["error"], v["errors"] = ("queued" if not v["scenes"] else "producing"), "", 0
+        for s in v["scenes"]:
+            if s["status"] == "failed":
+                s["img_attempts"], s["vid_attempts"], s["error"] = 0, 0, ""
+                s["status"] = "ready" if s.get("start_media_id") else "pending"
+    b["paused"] = False
+    save_db()
+    return {"ok": True}
+
+
+@app.post("/api/batches/{bid}/videos/{vid}/remake")
+async def remake(bid: str, vid: str):
+    """Làm lại video từ đầu (AI viết kịch bản mới)."""
+    b = get_batch(bid)
+    v = find(b["videos"], vid)
+    if not v:
+        raise HTTPException(404)
+    if any(s["status"] == "rendering" for s in v["scenes"]):
+        raise HTTPException(409, "Video đang render, đợi xong rồi làm lại")
+    v.update({"status": "queued", "error": "", "errors": 0, "final": None, "storyboard": None, "scenes": []})
+    log(v, "Làm lại từ đầu")
+    save_db()
+    return {"ok": True}
+
+
+def get_video(bid, vid):
+    b = get_batch(bid)
+    v = find(b["videos"], vid)
+    if not v:
+        raise HTTPException(404, "Không tìm thấy video")
+    return b, v
+
+
+def get_scene(v, idx: int):
+    if not 0 <= idx < len(v["scenes"]):
+        raise HTTPException(404, "Không có cảnh này")
+    return v["scenes"][idx]
+
+
+class RedoIn(BaseModel):
+    feedback: str = ""
+    target: str = "auto"   # auto | image | video
+    rechain: bool = True   # các cảnh sau nối lại cho liền mạch
+
+
+@app.post("/api/batches/{bid}/videos/{vid}/scenes/{idx}/redo")
+async def redo_scene(bid: str, vid: str, idx: int, body: RedoIn):
+    b, v = get_video(bid, vid)
+    s = get_scene(v, idx)
+    continuity.assert_idle(v, idx, body.rechain)
+    if s["status"] in ("rendering", "keyframe", "qc_image", "qc_video", "replanning"):
+        raise HTTPException(409, "Cảnh đang chạy, đợi xong rồi làm lại")
+    s["redo_request"] = body.model_dump()
+    v["final_stale"] = bool(v.get("final"))
+    v["errors"] = 0
+    v["status"] = "producing"
+    b["paused"] = False
+    log(v, f"Cảnh {idx + 1}: bạn yêu cầu chạy lại")
+    save_db()
+    return {"ok": True}
+
+
+class SceneEdit(BaseModel):
+    keyframe_prompt: str | None = None
+    video_prompt: str | None = None
+    dialogue: str | None = None
+    redo: str = "video"      # image | video
+    rechain: bool = True
+
+
+@app.post("/api/batches/{bid}/videos/{vid}/scenes/{idx}/edit")
+async def edit_scene(bid: str, vid: str, idx: int, body: SceneEdit):
+    """Sửa tay prompt/thoại rồi chạy lại (không qua AI)."""
+    b, v = get_video(bid, vid)
+    s = get_scene(v, idx)
+    continuity.assert_idle(v, idx, body.rechain)
+    if s["status"] in ("rendering", "keyframe", "qc_image", "qc_video", "replanning"):
+        raise HTTPException(409, "Cảnh đang chạy, đợi xong rồi sửa")
+    for k in ("keyframe_prompt", "video_prompt", "dialogue"):
+        if getattr(body, k) is not None:
+            s[k] = getattr(body, k)
+    if body.dialogue is not None and body.dialogue.strip() and "Vietnamese" in s["video_prompt"]:
+        s["video_prompt"] = re.sub(r'(Vietnamese:\s*)"[^"]*"', lambda m: m.group(1) + '"' + body.dialogue.strip() + '"',
+                                   s["video_prompt"])
+    s["qc_video"], s["error"], s["vid_attempts"] = None, "", 0
+    if body.redo == "image" and s["transition"] != "continue":
+        s.update({"status": "pending", "img_attempts": 0, "candidates": [], "qc_image": None, "approved": True})
+    else:
+        s["status"] = "ready" if s.get("start_media_id") else "pending"
+    reset_after(v, idx, body.rechain)
+    continuity_profile(b, v)
+    b["paused"] = False
+    log(v, f"Cảnh {idx + 1}: bạn sửa prompt và chạy lại {body.redo}")
+    save_db()
+    return {"ok": True}
+
+
+@app.post("/api/batches/{bid}/videos/{vid}/scenes/{idx}/approve")
+async def approve_scene(bid: str, vid: str, idx: int):
+    b, v = get_video(bid, vid)
+    s = get_scene(v, idx)
+    if s["status"] == "approve":
+        s["status"], s["approved"] = "ready", True
+        save_db()
+    return {"ok": True}
+
+
+@app.post("/api/batches/{bid}/videos/{vid}/assemble")
+async def assemble_video(bid: str, vid: str):
+    b, v = get_video(bid, vid)
+    if v["status"] == "assembling":
+        raise HTTPException(409, "Video đang ghép, đợi xong rồi thử lại")
+    if not v["scenes"] or any(s["status"] != "done" for s in v["scenes"]):
+        raise HTTPException(409, "Chưa đủ cảnh để ghép")
+    try:
+        await step_assemble(b, v)
+    except Exception as e:
+        v["status"] = "review"
+        save_db()
+        raise HTTPException(500, f"Ghép lỗi: {e}")
+    return {"ok": True, "final": v["final"]}
+
+
+@app.delete("/api/batches/{bid}")
+async def delete_batch(bid: str):
+    b = get_batch(bid)
+    db["batches"].remove(b)
+    save_db()
+    shutil.rmtree(OUT / bid, ignore_errors=True)
+    return {"ok": True}
+
+
+@app.get("/api/batches/{bid}/zip")
+async def batch_zip(bid: str):
+    b = get_batch(bid)
+    tmp = Path(tempfile.gettempdir()) / f"kol-{bid}.zip"
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:
+        for i, v in enumerate(b["videos"], 1):
+            sb = v.get("storyboard") or {}
+            name = "".join(c for c in (v["product"].get("name") or sb.get("product_name_vi") or "video")
+                           if c.isalnum() or c in " -_").strip() or "video"
+            if v.get("final"):
+                z.write(absf(v["final"]), f"{i:02d}_{name}.mp4")
+                z.writestr(f"{i:02d}_{name}_caption.txt", sb.get("caption") or "")
+    return FileResponse(tmp, filename=f"{b['name']}.zip", media_type="application/zip")
+
+
+app.include_router(create_router(Runtime(DATA, create_batch, BatchIn, get_batch, redo_scene, RedoIn, state, save_db,
+                                         reference_context=references.context)))
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")

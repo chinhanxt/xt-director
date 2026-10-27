@@ -2,6 +2,7 @@ fastapi==0.139.2
 httpx==0.28.1
 pydantic==2.13.4
 python-multipart==0.0.32
+uvicorn==0.54.0
 
 # Local validation
 pytest==9.1.1
