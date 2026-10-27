@@ -468,6 +468,40 @@ async def write_storyboard(body: StoryboardIn):
         raise HTTPException(502, str(e))
 
 
+class QcIn(BaseModel):
+    clip: str
+    kol_image: str | None = None
+    product_images: list[str] = []
+    prompt: str = ""
+    feedback: str = ""
+    faceless: bool = False
+    model: str | None = None
+
+
+@app.post("/api/qc")
+async def qc_clip(body: QcIn):
+    """Chấm QC một clip Muse: contact sheet 6 khung + ảnh KOL / sản phẩm → {pass, score, issues, fix, sheet}."""
+    video = absf(body.clip) if body.clip.startswith("/files/") else Path(body.clip).expanduser()
+    if not video.is_absolute() or not video.is_file():
+        raise HTTPException(400, f"Không thấy clip: {body.clip}")
+    refs = {}
+    if body.kol_image:
+        refs["ref1_kol.jpg"] = local_upload(DATA, body.kol_image)
+    for url in body.product_images[:3]:
+        refs[f"ref{len(refs) + 1}_product.jpg"] = local_upload(DATA, url)
+    sheet = DATA / "qc" / f"{new_id()}.jpg"
+    sheet.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        await asyncio.to_thread(contact_sheet, video.resolve(), sheet)
+    except RuntimeError as e:
+        raise HTTPException(400, f"Không đọc được clip: {e}")
+    try:
+        qc = await AI.qc_video(sheet, refs, body.prompt, body.faceless, body.feedback, model=body.model)
+    except AI.DirectorError as e:
+        raise HTTPException(502, "AI QC thất bại: " + str(e).removeprefix("AI đạo diễn thất bại: "))
+    return {"issues": "", "fix": "", **qc, "sheet": rel(sheet)}
+
+
 @app.get("/api/kols")
 async def list_kols():
     return db["kols"]
