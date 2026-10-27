@@ -1,0 +1,23 @@
+video_references.py: giống hệt kol-studio
+reference_analysis.py: giống hệt kol-studio
+reference_download.py: giống hệt kol-studio
+reference_captions.py: giống hệt kol-studio
+== tests/test_video_references.py vs kol-studio bản gốc
+19c19
+< sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'kol-studio'))
+---
+> sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+300c300
+<     import post_tools
+---
+>     import types
+306c306,307
+<     monkeypatch.setattr(post_tools, 'transcribe', transcribe)
+---
+>     # post_tools (ASR) chưa có trong flowfit/: giả module để giữ hợp đồng gọi.
+>     monkeypatch.setitem(sys.modules, 'post_tools', types.SimpleNamespace(transcribe=transcribe))
+== tests/test_reference_captions.py vs kol-studio bản gốc
+12c12
+< sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'kol-studio'))
+---
+> sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

@@ -1,0 +1,1 @@
+smoke: server + UI + /admin/status OK (cổng 37861)
