@@ -66,6 +66,20 @@ Thứ tự H2 trước H5: có MP4 dùng được sớm, chế độ Hiện xây
 - CTA cuối: chữ + mũi tên giỏ hàng, không bịa ưu đãi.
 - Theo chủ đề: thời trang, mỹ phẩm, gia dụng, unbox (khớp skill Đạo diễn AI).
 
+## 5b. Tracking và tách nền (GĐ H6, sau khi phần chính chạy ổn)
+
+HyperFrames không tự tracking / tách nền. Làm ở bước tiền xử lý Python trong FlowFit, xuất dữ liệu cho HyperFrames dùng:
+
+| Việc | Repo | License | Ghi chú |
+|---|---|---|---|
+| Bám theo sản phẩm / vật thể + mặt nạ tách vật | **SAM 2** (facebookresearch/sam2) | Apache-2.0 | Chấm 1 điểm vào sản phẩm ở khung đầu → mặt nạ cả clip. Nặng trên CPU: chạy model tiny, lấy mẫu ~10 khung/giây rồi nội suy |
+| Bám mặt, tay, dáng người (sticker theo mặt, chữ theo tay) | **MediaPipe** (google-ai-edge/mediapipe) | Apache-2.0 | Nhanh trên CPU |
+| Tách người khỏi nền (chữ chạy sau lưng người) | **MediaPipe Selfie Segmentation** (nhanh) · **BiRefNet** / **rembg** (đẹp hơn, từng khung) | Apache-2.0 · MIT · MIT | BiRefNet/rembg có thể nháy giữa khung → làm mượt mặt nạ theo thời gian |
+| Bám điểm đơn giản | OpenCV CSRT/KCF | Apache-2.0 | Hộp bao, rất nhẹ |
+| Loại vì license | RobustVideoMatting (GPL-3.0), CoTracker / MatAnyone (không cho thương mại) | | |
+
+Đầu ra: `track.json` (hộp bao / điểm theo từng mốc giờ) để HyperFrames đặt chữ, mũi tên, sticker bám theo; video mặt nạ (WebM có kênh trong suốt) để làm hiệu ứng chữ sau người, đổi nền, làm mờ nền. Chạy một job một lúc như render.
+
 ## 6. Rủi ro và cách giữ an toàn
 
 | Rủi ro | Cách xử lý |
