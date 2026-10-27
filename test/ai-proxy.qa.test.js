@@ -173,3 +173,25 @@ test("token tài khoản không bị gửi tới host lạ nêu trong đường 
     g.close();
   }
 });
+
+// QA v3: sau khi sửa Q1, URL gửi đi phải giữ đúng path + query của client trên upstream đã cấu hình
+// (kể cả upstream có path gốc); đường dẫn "//host/x" chỉ còn path "/x" trên upstream.
+test("URL gửi upstream = upstream đã cấu hình + path + query của client", async () => {
+  const g = await fakeGoogle();
+  const urls = [];
+  const up = await fakeUpstream((req, res) => { urls.push(req.url); res.end("{}"); });
+  const accounts = new AiAccounts({ dataDir: setup(1), endpoints: g.endpoints, env: {} });
+  const proxy = new AiProxy({ accounts, upstream: `${up.base}/goc/`, port: 0 });
+  const base = await proxy.start();
+  try {
+    const r = await fetch(`${base}/v1internal:streamGenerateContent?alt=sse&x=1`, { method: "POST", body: JSON.stringify({ model: "gemini-3.8-pro" }) });
+    assert.strictEqual(r.status, 200);
+    await r.text();
+    await rawPost(base, "//127.0.0.9:1/steal?q=2");
+    assert.deepStrictEqual(urls, ["/goc/v1internal:streamGenerateContent?alt=sse&x=1", "/goc/steal?q=2"]);
+  } finally {
+    await proxy.stop();
+    up.close();
+    g.close();
+  }
+});
