@@ -1,12 +1,6 @@
 fastapi==0.139.2
 httpx==0.28.1
-librosa==0.11.0
-numpy==2.3.5
-pillow==12.3.0
 pydantic==2.13.4
-python-multipart==0.0.32
-requests==2.34.2
-uvicorn==0.51.0
 
 # Local validation
 pytest==9.1.1
