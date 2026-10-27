@@ -1,0 +1,34 @@
+| # | Lanes | Kết quả | Cột | Chi tiết |
+|---|---|---|---|---|
+| #10 | build → qa → review | advanced | Done | PR #18 merged 511a585 |
+| #13 | preflight | blocked | Blocked | xếp sau #10 (cùng src/server.js) |
+| #5 | build → qa → review | bounced | Ready | review sạch (47 test), merge gate exit 5: conflict package.json → loop:rebase |
+| #11 | build → qa → review | bounced | Ready | loop:rebuild-1 — stream rớt giữa chừng làm agy treo (ai-proxy.js:171) |
+| #13 | preflight | blocked | Blocked | xếp sau #11 (PR #21 cùng src/server.js) |
+| #23 | build → qa → review | advanced | Done | PR #30 merged 88f3e83 |
+| #5 | build → qa → review | advanced | Done | PR #19 merged 72a35e8 (rebase, 57 pytest) |
+| #11 | build → qa | bounced | Ready | loop:rebuild-2 — token gửi tới host lạ trong path (ai-proxy.js:111) |
+| #8 | build → qa → review | advanced | Done | PR #33 merged 9bfd05c (chốt sổ khi dừng 16:30) |
+| #6 | build → qa → review | stopped | Review | ⏸ dừng 16:30, PR #32 mở |
+| #7 | build → qa | stopped | QA | ⏸ dừng 16:30, PR #31 mở |
+- 17:12 wave 8 (wkkwhatkb) halted: PR #32 has 139 files, gh pr view caps the list at 100. Fixed github-read in 8dc7a90 (REST pagination). Wave 8b (wt32vsxrl) relaunched: #6 review, #7 qa, #11 qa.
+- 17:17 wave 8b (wt32vsxrl): #6 merged (21cfe53, closed). #7/#11 reached Review, then halted because a lane read 'pr view --json reviewThreads' (field does not exist). Fixed github-read in eeb2468 so an unknown field fails only that call. Wave 9 (w1tb3trhj): #7 review, #11 review.
+- 17:21 wave 9 (w1tb3trhj): #7 merged (a18c0cd), #11 merged (e2bd543).
+- 17:22 swept #13 → Ready (cleared by #11). Wave 10 (wch5nbnab): #9, #13, #20 build.
+- 17:38 wave 10 (wch5nbnab): #20 merged (67e5ed1). #13 bounced (R1: empty per-clip dialogue speaks shared dialogue, engine.js:2737). #9 review passed but merge gate halted: pr diff refused ANSI escapes + invalid UTF-8 in evidence; fixed in 95402c9, c7193d1.
+- 17:39 wave 11 (whaswxopu): #9 review (re-gate), #13 rebuild-1, #25 build (UI AI accounts).
+- 18:01 wave 11 (whaswxopu): #9 merged (64f0b7b), #13 merged (ac67fa3), #25 blocked by #13 (sequence).
+- 18:02 swept #25 → Ready (cleared by #13). Wave 12 (w5dzajtpl): #12, #14, #16, #24, #25 build.
+- 18:25 wave 12 (w5dzajtpl): #16 merged (736a66f). Bounced at QA: #12 (spawn EACCES hangs start/stop), #14 (non-string dialogue → 500), #25 (switch knob click sends on:false). #24 blocked by #12 (sequence).
+- 18:25 wave 13 (we6l3rgc5): #12, #14, #25 rebuild-1.
+- 18:40 wave 13 (we6l3rgc5): #12 merged (e4fa20c), #25 merged (5c4ce09). #14 bounced at review (rebuild-2: skills still ask for keyframe_prompt; validate_storyboard crashes on wrong types).
+- 18:41 swept #24 → Ready (cleared by #12). Wave 14 (wsxix1voq): #14 rebuild-2, #24 build, #29 build (UI Hậu kỳ).
+- 19:16 wave 14 (wsxix1voq): #14 merged (e7982fd), #24 merged (3ed10c7), #29 merged (47b6373).
+- 19:17 wave 15 (w9pj3bvgq): #15, #26, #28 build.
+- 19:49 wave 15 (w9pj3bvgq): #15 merged (8179a3b). #26 bounced at review (clipPlan never cleared). #28 blocked by #26 (sequence).
+- 19:50 wave 16 (wi0dvz2hs): #26 rebuild-1.
+- 20:05 wave 16 (wi0dvz2hs): #26 merged (6d7285e).
+- 20:05 swept #28 → Ready (cleared by #26). Wave 17 (wiz9xewqq): #27, #28 build.
+- 20:27 wave 17 (wiz9xewqq): #27 merged (23a1587). #28 blocked by #27 (sequence).
+- 20:27 swept #28 → Ready (cleared by #27). Wave 18 (wwfl90byq): #28 build — last open card.
+- 20:53 wave 18 (wwfl90byq): #28 merged (c2581fc). Board drained: 0 open issues, 0 open PRs. Staging: npm test 89/89, check:py 198, check, smoke green. FlowFit data copied to data/flowfit; ~/gg-flow-fashion-studio and ~/.local/share/flowfit/retired deleted. App restarted; FlowFit sidecar up, /flowfit/api/status 200.
