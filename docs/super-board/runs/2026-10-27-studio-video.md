@@ -40,3 +40,5 @@
 - 23:20 #61 merged (a586f7f). #62 (stepn colour) + #64 (Antigravity label) merged by orchestrator via gate. Skills v2 PR #69 merged (69d4ea3) after review; post notes moved to craft/_hau-ky.md. Wave (w0vo1juib): #65, #66. Wave (wh6a0gv6e): #67 running. #68 blocked by #67.
 - 23:36 wave (w0vo1juib): #65 merged (81a8f65). #66 bounced at QA (Prompt-mode rows send dialogue '' + audio on → dialogue_ok fails).
 - 23:40 #67 merged (92d77f1). #68 → Ready.
+- 28/10 00:09 #68 merged (ae9cb2a): faster-whisper installed, real Whisper test passes.
+- 28/10 00:25 #66 merged (4b6dad7). #71 → Ready (+ #66 R1: transcript annotations like [nhạc nền] must not count as speech).
