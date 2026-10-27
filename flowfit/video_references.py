@@ -249,17 +249,36 @@ class VideoReferences:
         return result
 
     async def speech(self, folder, info, start, end):
-        """Native captions win; otherwise the analyzer listens to video.mp4 (source stays 'unavailable' until then)."""
+        """Native captions → local Whisper → the analyzer listens to video.mp4 (source stays 'unavailable' until then)."""
         from reference_captions import load
         try:
             native = load(folder, digest(folder / 'source.mp4'), info['duration'], start, end)
             if native:
                 return native
         except (ValueError, OSError, UnicodeError):
-            log.warning('Phụ đề nguồn không hợp lệ; để AI nghe video')
+            log.warning('Phụ đề nguồn không hợp lệ; chép lời bằng Whisper local')
         if not info['audio']:
             return {'source': 'none', 'language': None, 'segments': []}
-        return {'source': 'unavailable', 'language': None, 'segments': []}
+        wav = folder / 'speech.wav'
+        try:
+            await command('ffmpeg', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file,pipe',
+                          '-format_whitelist', FORMATS, '-ss', start, '-t', end - start, '-i', folder / 'source.mp4',
+                          '-map', '0:a:0', '-ac', '1', '-ar', '16000', wav, timeout=90)
+            heard = await self.local_asr(wav)
+            segments = [{'start': round(min(end, start + s['start']), 6), 'end': round(min(end, start + s['end']), 6),
+                         'text': s['text']} for s in heard['segments']]
+            return {'source': 'local-asr', 'language': heard['language'] or 'vi',
+                    'segments': [s for s in segments if s['start'] < s['end']]}
+        except (ValueError, OSError, LookupError, TypeError, asyncio.TimeoutError) as exc:
+            log.warning('Whisper local không chép được lời video mẫu; để AI nghe: %s', str(exc)[-300:])
+            return {'source': 'unavailable', 'language': None, 'segments': []}
+        finally:
+            wav.unlink(missing_ok=True)
+
+    async def local_asr(self, wav):
+        """Whisper local (whisper_asr.py) in its own killable process; seconds of wav."""
+        out, _ = await command(sys.executable, ROOT / 'whisper_asr.py', wav, timeout=900)
+        return json.loads(out)[0]
 
     async def cut(self, source, target, window):
         """Selected window as a small H.264/AAC video.mp4 the analyzer can watch and hear."""

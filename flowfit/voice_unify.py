@@ -4,7 +4,7 @@ Chỉ thay âm thanh trong đoạn đang nói của mỗi cảnh: tắt tiếng 
 của chính clip đó, rồi đặt giọng nhân bản có cùng độ dài để khẩu hình vẫn khớp đầu-cuối câu.
 
 Chạy 2 bước tách tiến trình để không giữ hai mô hình cùng lúc:
-  python3 voice_unify.py spans  CLIP...                → JSON đoạn nói + lời Whisper (CPU)
+  python3 voice_unify.py spans  CLIP...                → JSON đoạn nói + lời Whisper (CPU, whisper_asr)
   OMNI_PY voice_unify.py clone  REF.wav REF_TEXT TEXT DURATION OUT.wav
 """
 import json
@@ -34,18 +34,8 @@ def write_wav(path: Path, audio: np.ndarray, sr: int = SR):
 
 
 def speech_spans(clips: list[Path]) -> list[dict]:
-    from faster_whisper import WhisperModel
-    model = WhisperModel(os.environ.get('VOICE_UNIFY_ASR', 'small'), device='cpu', compute_type='int8')
-    out = []
-    for clip in clips:
-        segments, _ = model.transcribe(str(clip), language='vi', word_timestamps=True, vad_filter=True)
-        words = [w for s in segments for w in (s.words or [])]
-        if not words:
-            out.append({'clip': str(clip), 'start': None, 'end': None, 'text': ''})
-            continue
-        out.append({'clip': str(clip), 'start': round(words[0].start, 3), 'end': round(words[-1].end, 3),
-                    'text': ' '.join(w.word.strip() for w in words)})
-    return out
+    import whisper_asr
+    return whisper_asr.transcribe(clips)
 
 
 def rms(x: np.ndarray) -> float:
@@ -139,8 +129,8 @@ def unify(clips: list[Path], texts: list[str], out_dir: Path, voice: str | None 
     clips = [Path(c).resolve() for c in clips]
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    spans = json.loads(subprocess.run([sys.executable, __file__, 'spans', *map(str, clips)], capture_output=True,
-                                      text=True, check=True).stdout)
+    import whisper_asr
+    spans = whisper_asr.run(clips)
     ref_wav = out_dir / 'voice_ref.wav'
     if voice:
         meta = json.loads((VOICE_CLONE_DIR / 'saved_voices' / f'{voice}.json').read_text())

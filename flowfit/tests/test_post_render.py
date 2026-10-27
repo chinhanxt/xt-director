@@ -155,3 +155,44 @@ def test_options_list_music_and_voices_with_previews(post, tmp_path, monkeypatch
     voice = client.get('/api/post/voice/Chị gái')
     assert voice.status_code == 200 and voice.content == b'RIFFwav'
     assert client.get('/api/post/voice/..%2Fx').status_code == 404
+
+
+SAMPLE = Path(__file__).with_name('fixtures') / 'vi_speech.ogg'
+
+
+def whisper_ready() -> bool:
+    sys.path.insert(0, str(ROOT))
+    import whisper_asr
+    try:
+        return whisper_asr.pick_model()[1]
+    except ImportError:
+        return False
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not whisper_ready(), reason='chưa có faster-whisper hoặc model Whisper trong cache')
+def test_duck_with_real_whisper_puts_speech_spans_in_mix_plan(post, tmp_path):
+    client, _server = post
+    src = tmp_path / 'noi.mp4'
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=gray:s=180x320:r=24:d=5', '-i', str(SAMPLE),
+                    '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(src)], check=True)
+    body = {'clips': [{'path': str(src)}], 'audio': {'music': 'music-cozy-acoustic', 'duck': True}}
+    job = wait(client, client.post('/api/post/render', json=body).json()['id'], timeout=300)
+    assert job['status'] == 'done', job
+    assert job['notes'] == []
+    assert job['audio']['duck_db'] > 0
+    (start, end), *_ = job['audio']['speech']
+    assert 0.3 <= start < end <= 5.0
+
+
+def test_whisper_error_is_logged_not_swallowed(post, tmp_path, monkeypatch):
+    client, _server = post
+    monkeypatch.setenv('FLOWFIT_ASR_MODEL', '/khong/co/model')
+    monkeypatch.setenv('HF_HUB_OFFLINE', '1')
+    src = tmp_path / 'a.mp4'
+    clip(src, 1.5)
+    body = {'clips': [{'path': str(src)}], 'audio': {'music': 'music-cozy-acoustic', 'duck': True}}
+    job = wait(client, client.post('/api/post/render', json=body).json()['id'])
+    assert job['status'] == 'done', job
+    assert job['audio']['speech'] == []
+    assert any('Whisper' in note for note in job['notes']), job['notes']
