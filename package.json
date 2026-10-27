@@ -1,0 +1,13 @@
+{
+  "name": "em-bong-ai-muse-studio",
+  "version": "1.2.0",
+  "description": "EM BÔNG AI · Muse Studio — Công cụ sản xuất Video, Ảnh, Chat AI & Cổng OpenAI API từ Muse.ai",
+  "main": "desktop/main.js",
+  "devDependencies": {
+    "electron": "^45.0.0"
+  },
+  "scripts": {
+    "start": "electron . --no-sandbox",
+    "server": "node src/cli.js"
+  }
+}
