@@ -595,11 +595,10 @@
   const aiOpenRows = new Set();
   let aiProxyOn = false;
 
-  // Mức còn lại thấp hơn của 5h / tuần; null khi Google không trả nhóm / khung nào.
-  // Dạng phẳng { remaining, resetAt }: Gemini đọc từ danh sách model.
+  // Mức còn lại thấp hơn của 5h / tuần đã biết; null khi Google không trả nhóm / khung nào.
+  // Gemini và Claude cùng dạng nhóm (server đọc dữ liệu Gemini cũ thành nhóm).
   function aiQuotaMin(q) {
     if (!q) return null;
-    if (q.remaining != null) return q.remaining;
     const vals = ["5h", "weekly"].map((w) => q[w] && q[w].remaining).filter((v) => v != null);
     return vals.length ? Math.min(...vals) : null;
   }
@@ -610,7 +609,6 @@
   }
 
   function aiResetAt(q) {
-    if (q && q.remaining === 0) return aiTime(q.resetAt);
     const slot = q && ["5h", "weekly"].map((w) => q[w]).find((x) => x && x.remaining === 0 && x.reset);
     return slot ? aiTime(slot.reset) : "";
   }
@@ -622,7 +620,7 @@
     }
     const pct = (w) => (q[w] && q[w].remaining != null ? `${q[w].remaining}%` : "—");
     const cls = v === 0 ? "zero" : v < 20 ? "low" : "";
-    const tip = q.remaining != null
+    const tip = q.source === "models"
       ? `${name} còn: ${Object.entries(models || {}).filter(([m]) => /^gemini-/i.test(m)).map(([m, p]) => `${m} ${p}%`).join(" · ") || `${v}%`}`
       : `${name} còn: 5 giờ ${pct("5h")} · tuần ${pct("weekly")}`;
     return `<span class="qb" title="${escapeHtml(tip)}"><span class="bar"><i class="${cls}" style="width:${v}%"></i></span><span class="v ${cls}">${Math.round(v)}%</span></span>`;
@@ -650,19 +648,17 @@
 
   function aiDetail(acc) {
     const q = acc.quota || {};
-    const fmt = (g) => {
-      if (g && g.remaining != null) {
-        const at = aiTime(g.resetAt);
-        return `<b>${g.remaining}%</b>${at ? ` · hồi <b>${at}</b>` : ""}`;
-      }
-      const pct = (w) => (g && g[w] && g[w].remaining != null ? `${g[w].remaining}%` : "—");
+    const fmt = (g, noWeekly = "") => {
+      const pct = (w) => (g && g[w] && g[w].remaining != null ? `${g[w].remaining}%`
+        : w === "weekly" && noWeekly ? `<span title="${noWeekly}">—</span>` : "—");
       return g ? `5h <b>${pct("5h")}</b> · tuần <b>${pct("weekly")}</b>` : `<span title="không giới hạn / chưa rõ">—</span>`;
     };
-    const restAt = aiQuotaMin(q.claude) === 0 ? aiResetAt(q.claude) : "";
+    const restAt = (g) => (aiQuotaMin(q[g]) === 0 ? aiResetAt(q[g]) : "");
     return `<div class="kv-line">
-      <span>Gemini ${fmt(q.gemini)}</span>
+      <span>Gemini ${fmt(q.gemini, "Google chưa trả hạn mức tuần của Gemini cho tài khoản này")}</span>
       <span>Claude ${fmt(q.claude)}</span>
-      ${restAt ? `<span>Hồi Claude <b>${restAt}</b></span>` : ""}
+      ${restAt("gemini") ? `<span>Hồi Gemini <b>${restAt("gemini")}</b></span>` : ""}
+      ${restAt("claude") ? `<span>Hồi Claude <b>${restAt("claude")}</b></span>` : ""}
       <span><b>${acc.uses || 0}</b> lượt</span>
       <span>Dùng ${acc.lastUsedAt ? formatTimeAgo(Math.floor(acc.lastUsedAt / 1000)) : "chưa từng"}</span>
       ${q.checkedAt ? `<span>Quota đọc ${formatTimeAgo(Math.floor(q.checkedAt / 1000))}</span>` : ""}

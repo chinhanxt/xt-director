@@ -59,28 +59,37 @@ function parseQuota(data) {
   return out;
 }
 
-// Phản hồi fetchAvailableModels -> { gemini: { remaining, resetAt } | null, models: { tên: % còn } }.
-// Bỏ model nội bộ (không resetTime: tab_*, chat_*). Gemini = model gemini-* (trừ *-image) còn ít nhất.
+// Phản hồi fetchAvailableModels -> { gemini: nhóm 5h / tuần | null, models: { tên: % còn } }.
+// Bỏ model nội bộ (không resetTime: tab_*, chat_*). Gemini 5h = model gemini-* (trừ *-image) còn ít nhất;
+// resetTime của model là 5 giờ sau lúc đọc nên đây là hạn mức 5 giờ. Tuần: Google không trả -> null.
 // remainingFraction vắng mặt khi có resetTime = 0 (proto3 JSON bỏ giá trị 0).
 function parseModelsQuota(data) {
   const models = {};
-  let gemini = null;
+  let low = null;
   for (const [name, m] of Object.entries((data && data.models) || {})) {
     const info = (m && m.quotaInfo) || {};
     if (!info.resetTime) continue;
     const remaining = Math.round((info.remainingFraction ?? 0) * 10000) / 100;
     models[name] = remaining;
     if (!/^gemini-/i.test(name) || /-image$/i.test(name)) continue;
-    if (!gemini || remaining < gemini.remaining
-      || (remaining === gemini.remaining && Date.parse(info.resetTime) < Date.parse(gemini.resetAt))) {
-      gemini = { remaining, resetAt: info.resetTime };
+    if (!low || remaining < low.remaining
+      || (remaining === low.remaining && Date.parse(info.resetTime) < Date.parse(low.reset))) {
+      low = { remaining, reset: info.resetTime };
     }
   }
-  return { gemini, models };
+  return { gemini: low && modelsGroup(low), models };
+}
+
+const modelsGroup = (slot5h) => ({ "5h": slot5h, weekly: { remaining: null, reset: null }, source: "models" });
+
+// Dữ liệu cũ (#59) lưu Gemini dạng phẳng { remaining, resetAt } -> đọc thành nhóm 5h / tuần.
+function quotaGroup(q) {
+  return q && q.remaining !== undefined ? modelsGroup({ remaining: q.remaining, reset: q.resetAt || null }) : q;
 }
 
 function publicView(acc) {
   const { refreshToken, ...rest } = acc;
+  if (rest.quota && rest.quota.gemini) rest.quota = { ...rest.quota, gemini: quotaGroup(rest.quota.gemini) };
   return rest;
 }
 
