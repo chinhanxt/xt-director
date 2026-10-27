@@ -511,7 +511,11 @@
     });
     if (viewName === "media") loadMedia();
     if (viewName === "tasks") loadTasksAndLogs();
-    if (viewName === "accounts") loadAccounts();
+    if (viewName === "accounts") {
+      loadAccounts();
+      loadAiAccounts();
+    }
+    if (viewName === "api") loadAiModels();
   }
 
   // Dòng "AI agy" ở khối Hệ thống: chỉ hiện khi server có /admin/ai/proxy.
@@ -532,6 +536,266 @@
     } catch {
       line.classList.add("hidden");
     }
+  }
+
+  // ==================== TÀI KHOẢN AI AGY ====================
+  const aiOpenRows = new Set();
+
+  // Mức còn lại thấp hơn của 5h / tuần; null khi Google không trả nhóm / khung nào.
+  function aiQuotaMin(q) {
+    if (!q) return null;
+    const vals = ["5h", "weekly"].map((w) => q[w] && q[w].remaining).filter((v) => v != null);
+    return vals.length ? Math.min(...vals) : null;
+  }
+
+  function aiResetAt(q) {
+    const slot = q && ["5h", "weekly"].map((w) => q[w]).find((x) => x && x.remaining === 0 && x.reset);
+    if (!slot) return "";
+    const d = new Date(slot.reset);
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function aiQuotaBar(q, name) {
+    const v = aiQuotaMin(q);
+    if (v == null) {
+      return `<span class="qb off" title="${name}: không giới hạn / chưa rõ"><span class="bar"></span><span class="v">—</span></span>`;
+    }
+    const pct = (w) => (q[w] && q[w].remaining != null ? `${q[w].remaining}%` : "—");
+    const cls = v === 0 ? "zero" : v < 20 ? "low" : "";
+    return `<span class="qb" title="${name} còn: 5 giờ ${pct("5h")} · tuần ${pct("weekly")}"><span class="bar"><i class="${cls}" style="width:${v}%"></i></span><span class="v ${cls}">${Math.round(v)}%</span></span>`;
+  }
+
+  function aiBadge(acc) {
+    const q = acc.quota || {};
+    const err = escapeHtml(acc.lastError || "");
+    const badges = {
+      LIVE: `<span class="badge badge-ok">LIVE</span>`,
+      PAUSED: `<span class="badge badge-idle">Tạm dừng</span>`,
+      DIE: `<span class="badge badge-fail" title="${err}">DIE</span>`,
+      NO_LICENSE: `<span class="badge badge-fail" title="${err}">Hết license</span>`,
+    };
+    if (acc.status === "LIVE") {
+      for (const [g, label, other] of [["claude", "Claude", "Gemini"], ["gemini", "Gemini", "Claude"]]) {
+        if (aiQuotaMin(q[g]) === 0) {
+          const at = aiResetAt(q[g]);
+          return `<span class="badge badge-warn" title="Hết quota ${label}${at ? `, hồi lúc ${at}` : ""} · ${other} vẫn dùng được">Nghỉ ${label}</span>`;
+        }
+      }
+    }
+    return badges[acc.status] || `<span class="badge badge-idle">${escapeHtml(acc.status || "?")}</span>`;
+  }
+
+  function aiDetail(acc) {
+    const q = acc.quota || {};
+    const fmt = (g) => {
+      const pct = (w) => (g && g[w] && g[w].remaining != null ? `${g[w].remaining}%` : "—");
+      return g ? `5h <b>${pct("5h")}</b> · tuần <b>${pct("weekly")}</b>` : `<span title="không giới hạn / chưa rõ">—</span>`;
+    };
+    const restAt = aiQuotaMin(q.claude) === 0 ? aiResetAt(q.claude) : "";
+    return `<div class="kv-line">
+      <span>Gemini ${fmt(q.gemini)}</span>
+      <span>Claude ${fmt(q.claude)}</span>
+      ${restAt ? `<span>Hồi Claude <b>${restAt}</b></span>` : ""}
+      <span><b>${acc.uses || 0}</b> lượt</span>
+      <span>Dùng ${acc.lastUsedAt ? formatTimeAgo(Math.floor(acc.lastUsedAt / 1000)) : "chưa từng"}</span>
+      ${q.checkedAt ? `<span>Quota đọc ${formatTimeAgo(Math.floor(q.checkedAt / 1000))}</span>` : ""}
+      ${acc.lastError ? `<span class="err">${escapeHtml(acc.lastError)}</span>` : ""}
+    </div>`;
+  }
+
+  function renderAiAccounts(accounts, proxy) {
+    const total = accounts.length;
+    const ready = proxy.ready || {};
+    $("#proxySwitch").checked = Boolean(proxy.on);
+    $("#proxyState").textContent = proxy.on ? "Proxy bật" : "Proxy tắt";
+    $("#aiSumGemini").textContent = `${ready.gemini || 0}/${total}`;
+    $("#aiSumClaude").textContent = `${ready.claude || 0}/${total}`;
+    const body = $("#aiAccBody");
+    if (!total) {
+      body.innerHTML = `<tr><td colspan="6" class="muted" style="text-align:center;padding:18px">Chưa có tài khoản AI · bấm Thêm để đăng nhập Google</td></tr>`;
+      return;
+    }
+    body.innerHTML = accounts
+      .map((acc) => {
+        const id = escapeHtml(acc.id);
+        const open = aiOpenRows.has(acc.id);
+        const paused = acc.status === "PAUSED";
+        return `
+      <tr class="ai-row${open ? " is-open" : ""}" data-ai-id="${id}" title="Bấm để xem chi tiết">
+        <td><span class="xp-ic">${ic("chevron-right")}</span></td>
+        <td><strong>${escapeHtml(acc.email)}</strong></td>
+        <td>${aiBadge(acc)}</td>
+        <td>${aiQuotaBar((acc.quota || {}).gemini, "Gemini")}</td>
+        <td>${aiQuotaBar((acc.quota || {}).claude, "Claude")}</td>
+        <td>
+          <div class="menu-wrap">
+            <button class="icon-btn sm" data-menu-trigger title="Thao tác">${ic("ellipsis")}</button>
+            <div class="menu right" role="menu">
+              <button class="menu-item" data-ai-action="quota" data-id="${id}">${ic("gauge")}<span>Kiểm tra quota</span></button>
+              <button class="menu-item" data-ai-action="toggle" data-id="${id}">${ic(paused ? "play" : "pause")}<span>${paused ? "Bật lại" : "Tạm dừng"}</span></button>
+              <div class="menu-sep"></div>
+              <button class="menu-item danger" data-ai-action="delete" data-id="${id}" data-email="${escapeHtml(acc.email)}">${ic("trash-2")}<span>Xóa</span></button>
+            </div>
+          </div>
+        </td>
+      </tr>
+      <tr class="ai-detail${open ? "" : " hidden"}" data-ai-detail="${id}"><td colspan="6">${aiDetail(acc)}</td></tr>`;
+      })
+      .join("");
+  }
+
+  // Ẩn cả khối khi server không có /admin/ai (bản cũ): màn Tài khoản giữ y như trước.
+  async function loadAiAccounts() {
+    const block = $("#aiAccBlock");
+    if (!block) return;
+    try {
+      const [proxy, acc] = await Promise.all([api("/admin/ai/proxy"), api("/admin/ai/accounts")]);
+      renderAiAccounts(acc.accounts || [], proxy);
+      block.classList.remove("hidden");
+    } catch {
+      block.classList.add("hidden");
+    }
+  }
+
+  async function refreshAi() {
+    await loadAiAccounts();
+    loadAgyLine();
+  }
+
+  function setAiModelValue(value) {
+    const sel = $("#setAiModel");
+    if (!sel || !value) return;
+    if (![...sel.options].some((o) => o.value === value)) sel.add(new Option(value, value));
+    sel.value = value;
+  }
+
+  async function loadAiModels() {
+    const sel = $("#setAiModel");
+    if (!sel) return;
+    const cur = sel.value;
+    try {
+      const { models = [] } = await api("/admin/ai/models");
+      sel.innerHTML = `<option value="">Chưa chọn</option>`;
+      for (const m of models) sel.add(new Option(m, m));
+    } catch (err) {
+      sel.title = `Không đọc được danh sách model agy: ${err.message}`;
+    }
+    setAiModelValue(cur);
+  }
+
+  async function aiAction(action, id, email) {
+    if (action === "quota") {
+      const r = await api(`/admin/ai/accounts/${encodeURIComponent(id)}/quota`, { method: "POST" });
+      showToast(r.account?.lastError ? `${r.account.email}: ${r.account.lastError}` : `Đã đọc quota ${r.account?.email || ""}`, Boolean(r.account?.lastError));
+    } else if (action === "toggle") {
+      await api(`/admin/ai/accounts/${encodeURIComponent(id)}/toggle`, { method: "POST" });
+    } else if (action === "delete") {
+      if (!confirm(`Xóa tài khoản AI ${email}?`)) return;
+      await api(`/admin/ai/accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
+      showToast(`Đã xóa tài khoản AI ${email}`);
+    }
+  }
+
+  function bindAiAccounts() {
+    const block = $("#aiAccBlock");
+    if (!block) return;
+    const modal = $("#aiAddModal");
+
+    block.querySelector("summary").addEventListener("click", async (e) => {
+      const stop = e.target.closest("[data-stop]");
+      if (!stop) return;
+      e.preventDefault();
+      try {
+        if (stop.classList.contains("switch")) {
+          const on = !$("#proxySwitch").checked;
+          const r = await api("/admin/ai/proxy", { method: "POST", body: { on } });
+          showToast(r.on ? `Proxy AI bật :${r.port}` : "Proxy AI tắt");
+        } else if (stop.id === "btnAiCheckAll") {
+          stop.disabled = true;
+          const { accounts = [] } = await api("/admin/ai/accounts");
+          let fail = 0;
+          for (const a of accounts) {
+            const r = await api(`/admin/ai/accounts/${encodeURIComponent(a.id)}/quota`, { method: "POST" }).catch(() => null);
+            if (!r || r.account?.lastError) fail++;
+          }
+          showToast(`Đã kiểm tra ${accounts.length} tài khoản AI${fail ? ` · ${fail} lỗi` : ""}`, fail > 0);
+        } else if (stop.id === "btnAiAdd") {
+          $("#aiCallbackInput").value = "";
+          modal.classList.remove("hidden");
+          return;
+        }
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        stop.disabled = false;
+      }
+      refreshAi();
+    });
+
+    $("#aiAccBody").addEventListener("click", async (e) => {
+      const item = e.target.closest("[data-ai-action]");
+      if (item) {
+        try {
+          await aiAction(item.dataset.aiAction, item.dataset.id, item.dataset.email);
+        } catch (err) {
+          showToast(err.message, true);
+        }
+        refreshAi();
+        return;
+      }
+      const row = e.target.closest("tr.ai-row");
+      if (!row || e.target.closest(".menu-wrap")) return;
+      const id = row.dataset.aiId;
+      const detail = row.nextElementSibling;
+      const open = detail.classList.toggle("hidden") === false;
+      row.classList.toggle("is-open", open);
+      if (open) aiOpenRows.add(id);
+      else aiOpenRows.delete(id);
+    });
+
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal || e.target.closest("[data-close-ai-modal]")) modal.classList.add("hidden");
+    });
+
+    $("#btnAiLoginOpen").addEventListener("click", async () => {
+      try {
+        const { url } = await api("/admin/ai/login/start", { method: "POST" });
+        if (window.embongDesktop?.openExternal) await window.embongDesktop.openExternal(url);
+        else window.open(url, "_blank");
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    $("#btnAiPaste").addEventListener("click", async () => {
+      try {
+        $("#aiCallbackInput").value = (await navigator.clipboard.readText()).trim();
+      } catch {
+        showToast("Không đọc được clipboard · dán bằng Ctrl+V", true);
+      }
+    });
+
+    $("#btnAiLoginSave").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const callback = $("#aiCallbackInput").value.trim();
+      if (!callback) return showToast("Dán URL callback sau khi đăng nhập Google", true);
+      btn.disabled = true;
+      try {
+        const { account } = await api("/admin/ai/login/finish", { method: "POST", body: { callback } });
+        await api(`/admin/ai/accounts/${encodeURIComponent(account.id)}/quota`, { method: "POST" }).catch(() => null);
+        modal.classList.add("hidden");
+        showToast(`Đã thêm tài khoản AI ${account.email}`);
+        refreshAi();
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("#setAiModel")?.addEventListener("change", (e) => {
+      e.target.dataset.dirty = "1";
+    });
   }
 
   // ==================== STATUS & ACCOUNTS ====================
@@ -667,6 +931,7 @@
         ) {
           $("#scriptGeminiModelSelect").value = data.settings.geminiModel;
         }
+        if (!$("#setAiModel")?.dataset.dirty) setAiModelValue(data.settings.aiModel);
       }
 
       renderApiExamples(baseUrlV1, data.api_key);
@@ -2691,8 +2956,10 @@ curl ${baseUrlV1}/videos \\
           videoTimeout: Number($("#setVideoTimeout")?.value || 600),
           geminiApiKey: geminiKey,
           geminiModel: $("#scriptGeminiModelSelect")?.value || "gemini-2.5-flash",
+          aiModel: $("#setAiModel")?.value || "",
         },
       });
+      if ($("#setAiModel")) delete $("#setAiModel").dataset.dirty;
       if (geminiKey && $("#scriptGeminiKeyInput")) {
         $("#scriptGeminiKeyInput").value = geminiKey;
       }
@@ -2723,6 +2990,7 @@ curl ${baseUrlV1}/videos \\
     applyTheme(state.theme);
     applyZoom(state.zoom);
     bindEvents();
+    bindAiAccounts();
     await Promise.all([loadStatus(), loadAccounts(), loadBatchRows()]);
     setInterval(() => {
       loadStatus();
