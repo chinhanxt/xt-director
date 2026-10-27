@@ -540,6 +540,7 @@
 
   // ==================== TÀI KHOẢN AI AGY ====================
   const aiOpenRows = new Set();
+  let aiProxyOn = false;
 
   // Mức còn lại thấp hơn của 5h / tuần; null khi Google không trả nhóm / khung nào.
   function aiQuotaMin(q) {
@@ -606,7 +607,8 @@
   function renderAiAccounts(accounts, proxy) {
     const total = accounts.length;
     const ready = proxy.ready || {};
-    $("#proxySwitch").checked = Boolean(proxy.on);
+    aiProxyOn = Boolean(proxy.on);
+    $("#proxySwitch").checked = aiProxyOn;
     $("#proxyState").textContent = proxy.on ? "Proxy bật" : "Proxy tắt";
     $("#aiSumGemini").textContent = `${ready.gemini || 0}/${total}`;
     $("#aiSumClaude").textContent = `${ready.claude || 0}/${total}`;
@@ -707,7 +709,7 @@
       e.preventDefault();
       try {
         if (stop.classList.contains("switch")) {
-          const on = !$("#proxySwitch").checked;
+          const on = !aiProxyOn;
           const r = await api("/admin/ai/proxy", { method: "POST", body: { on } });
           showToast(r.on ? `Proxy AI bật :${r.port}` : "Proxy AI tắt");
         } else if (stop.id === "btnAiCheckAll") {
