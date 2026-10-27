@@ -109,4 +109,6 @@ Mỗi GĐ cần bạn duyệt xong mới sang GĐ sau. Mockup cho từng màn m�
 
 ## 7. Đã làm
 
+- 27/10: **GĐ0 xong**. App ở `~/projects/em-bong-studio`, git + repo private `chinhanxt/studio-video`.
+
 - 27/10: xóa `tools/` (trừ AutoSocial, chuyển sang `kol-studio/vendor/`), `twitcanva/`, `kol-studio/data/out`. Ổ `/home` từ 3,7 GB trống lên 11 GB.
