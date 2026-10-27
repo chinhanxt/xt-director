@@ -109,6 +109,21 @@ async def test_bad_input_and_agy_failure_return_clear_vietnamese_errors(api, mon
 
 
 @pytest.mark.asyncio
+async def test_unexpected_error_returns_vietnamese_detail_without_traceback(api, monkeypatch):
+    module, client, calls = api
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("Traceback boom")
+    monkeypatch.setattr(module.AI, "run_agy", broken)
+    async with client:
+        r = await client.post("/api/agy/text", json=SCRIPT)
+        status = (await client.get("/api/status")).json()
+    assert r.status_code == 500
+    assert "agy" in r.json()["detail"] and "Traceback" not in r.json()["detail"]
+    assert status["agy_waiting"] == 0
+
+
+@pytest.mark.asyncio
 async def test_status_counts_script_requests_waiting_for_agy(api):
     module, client, calls = api
     async with client:

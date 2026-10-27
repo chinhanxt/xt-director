@@ -267,3 +267,29 @@ test("agy qua FlowFit: gửi prompt + ảnh + model tới /api/agy/text, không 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("agy: FlowFit báo chạy nhưng cổng chết thì chạy agy tại chỗ qua đường dự phòng", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fake-agy-"));
+  process.env.AGY_BIN = fakeBin(dir, "agy", JSON.stringify({ status: "SUCCESS", response: "Cận mặt KOL cầm son mở nắp\nTô son một lần, mím môi" }));
+  const dead = require("net").createServer();
+  await new Promise((r) => dead.listen(0, "127.0.0.1", r));
+  const port = dead.address().port;
+  await new Promise((r) => dead.close(r)); // cổng không còn ai nghe
+  const flowfit = { status: () => ({ running: true, port }), stop: async () => {} };
+  const logs = [];
+  try {
+    await withServer(
+      async ({ post }) => {
+        const r = await post({ provider: "agy", topic: "Review son", count: 2, mode: "video" });
+        assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+        assert.deepStrictEqual(r.data.prompts, ["Cận mặt KOL cầm son mở nắp", "Tô son một lần, mím môi"]);
+        assert.ok(fs.existsSync(path.join(dir, "agy-call.json")), "agy tại chỗ đã chạy");
+        assert.ok(logs.some((l) => /FlowFit không phản hồi/.test(l)), "có ghi nhật ký");
+      },
+      { flowfit, engine: { log: (m) => logs.push(m) } }
+    );
+  } finally {
+    delete process.env.AGY_BIN;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

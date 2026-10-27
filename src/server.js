@@ -366,6 +366,10 @@ class MuseServer {
           throw new Error(typeof detail === "string" ? detail : `FlowFit trả HTTP ${r.status}`);
         }
         return String((r.data && r.data.response) || "");
+      } catch (err) {
+        // Không kết nối được FlowFit (vừa sập / đang khởi động lại) → đường dự phòng agy tại chỗ.
+        if (!["ECONNREFUSED", "ECONNRESET", "EPIPE", "ETIMEDOUT"].includes(err && err.code)) throw err;
+        this.engine.log && this.engine.log("Kịch bản AI: FlowFit không phản hồi, chuyển sang agy tại chỗ", "warn");
       } finally {
         this._agyViaFlowfit -= 1;
       }
