@@ -1,0 +1,4 @@
+  file: hau-ky-20261027-185852.mp4 · 3.75s
+ok - FlowFit thật: ghép 2 clip ffmpeg qua app ra MP4 trong Thư viện
+ok - không lỗi JS trên trang
+# pass 2 · fail 0

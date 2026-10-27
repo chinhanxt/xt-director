@@ -1,0 +1,12 @@
+ok - mở Hậu kỳ: tự chọn Luồng 1 · Son Velvet 05, 3 clip, đọc được thời lượng
+ok - kéo tay nắm đổi thứ tự: CTA lên đầu
+ok - cắt đầu / đuôi: thanh hiện khi bấm kéo, số giây cập nhật
+ok - mối nối: 3 icon Liền / Cắt / Hòa, bấm đổi kiểu
+ok - khối Âm thanh gập: mở ra có nhạc + âm lượng + tự hạ, Whoosh, Chime, Khóa giọng
+ok - Xuất MP4: payload /api/post/render đúng thứ tự / cắt / nối / âm thanh; tiến độ và file vào Thư viện
+ok - Xem thử: dựng nhưng không lưu vào Thư viện
+ok - Thư viện: gửi đi → Hậu kỳ mở nguồn Thư viện, thêm đúng video
+ok - dòng luồng: nút Hậu kỳ mở sẵn clip của luồng đó
+ok - màn cũ: Sản xuất vẫn có nút Tải clip, Thư viện vẫn có Xem / Tải / Xóa
+ok - không lỗi JS trên trang
+# pass 11 · fail 0

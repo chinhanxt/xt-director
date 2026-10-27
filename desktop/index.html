@@ -644,9 +644,78 @@
           <header class="topbar">
             <div class="topbar-left">
               <h1 class="view-title">Hậu kỳ</h1>
+              <span class="new-pill" style="align-self: center">Mới</span>
+              <div class="stat-inline"><span><strong id="postStatClips">0</strong> clip</span><span><strong id="postStatTime">0:00</strong></span></div>
+            </div>
+            <div class="topbar-actions">
+              <button class="btn" id="btnPostPreview" title="Dựng nhanh bản xem thử, chưa lưu"><i data-lucide="circle-play"></i><span class="lbl">Xem thử</span></button>
+              <button class="btn btn-primary" id="btnPostExport" title="Xuất MP4 vào Thư viện · clip gốc giữ nguyên"><i data-lucide="download"></i><span class="lbl">Xuất MP4</span></button>
             </div>
           </header>
-          <div class="view-later"><div class="empty"><i data-lucide="hourglass"></i><strong>Đang làm</strong></div></div>
+
+          <div class="src-bar">
+            <div class="seg" role="group" id="postSrcSeg">
+              <button class="seg-btn is-active" data-post-src="row" title="Clip của một luồng trong Sản xuất"><i data-lucide="layout-list"></i>Luồng</button>
+              <button class="seg-btn" data-post-src="media" title="Video trong Thư viện"><i data-lucide="images"></i>Thư viện</button>
+            </div>
+            <select class="select" id="postSrcSelect" title="Chọn luồng"></select>
+            <button class="btn" id="btnPostImport" title="Nhập clip MP4 từ máy"><i data-lucide="upload"></i><span>Nhập</span></button>
+            <input type="file" id="postImportInput" accept="video/mp4,video/webm" multiple hidden />
+          </div>
+
+          <div class="post-grid">
+            <div class="post-left">
+              <div class="card">
+                <div class="card-head">
+                  <span class="card-title"><i data-lucide="film"></i>Clip</span>
+                  <span class="hint" title="Kéo tay nắm để đổi thứ tự · bấm kéo để cắt đầu / đuôi · bấm biểu tượng giữa 2 clip để đổi kiểu nối"><i data-lucide="info"></i></span>
+                </div>
+                <div class="clip-rows" id="postClipRows"></div>
+              </div>
+
+              <details class="card dx" id="postAudio">
+                <summary>
+                  <span class="dx-title"><i data-lucide="music"></i>Âm thanh</span>
+                  <span class="chips" id="postAudioChips"></span>
+                  <span class="grow"></span>
+                  <i data-lucide="chevron-down" class="chev"></i>
+                </summary>
+                <div class="dx-body">
+                  <div class="audio-grid">
+                    <label class="check"><input type="checkbox" id="postMusicOn" checked /><span>Nhạc nền</span></label>
+                    <div class="audio-ctl">
+                      <select class="select" id="postMusic" title="Nhạc CC0 có sẵn"></select>
+                      <button class="icon-btn sm" id="btnPostMusicPlay" title="Nghe thử"><i data-lucide="play"></i></button>
+                      <span class="vol" title="Âm lượng nhạc nền (50% = mức chuẩn)"><i data-lucide="volume-2"></i><input type="range" id="postVolume" min="0" max="100" value="50" /><span id="postVolumeText">50%</span></span>
+                      <label class="check" title="Nhạc tự nhỏ lại khi nhân vật nói"><input type="checkbox" id="postDuck" checked /><span>Tự hạ</span></label>
+                    </div>
+                    <span class="field-label">SFX</span>
+                    <div class="audio-ctl">
+                      <label class="check" title="Tiếng whoosh ngắn ở mỗi mối nối"><input type="checkbox" id="postWhoosh" checked /><span>Whoosh</span></label>
+                      <label class="check" title="Tiếng chime ở cảnh kêu gọi cuối"><input type="checkbox" id="postChime" checked /><span>Chime</span></label>
+                    </div>
+                    <label class="switch" title="Đọc lại thoại mọi clip bằng cùng một giọng mẫu (OmniVoice)"><input type="checkbox" id="postVoiceLock" /><span>Khóa giọng</span></label>
+                    <div class="audio-ctl">
+                      <select class="select" id="postVoice" title="Giọng mẫu trong ~/Voice_Clone"></select>
+                      <button class="icon-btn sm" id="btnPostVoicePlay" title="Nghe thử giọng"><i data-lucide="play"></i></button>
+                    </div>
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><span class="card-title"><i data-lucide="monitor"></i>Xem trước</span><span class="muted-badge">9:16</span></div>
+              <div class="phone">
+                <video id="postPlayer" playsinline preload="metadata"></video>
+                <button class="play" id="btnPostPlay" title="Phát"><i data-lucide="play"></i></button>
+              </div>
+              <div class="scrub"><span id="postPlayerNow">0:00</span><span class="bar"><i id="postPlayerBar"></i></span><span id="postPlayerEnd">0:00</span></div>
+              <div class="post-job hidden" id="postJob"><span id="postJobText"></span><span class="bar"><i id="postJobBar"></i></span></div>
+            </div>
+          </div>
+
+          <div class="timeline-later" title="Chỗ dành cho timeline nhiều track kiểu CapCut, làm sau"><i data-lucide="layers"></i>Timeline — làm sau</div>
         </section>
 
         <!-- VIEW: KOL -->
@@ -867,5 +936,6 @@
 
     <script src="/assets/ui.js"></script>
     <script src="/renderer.js"></script>
+    <script src="/assets/post.js"></script>
   </body>
 </html>

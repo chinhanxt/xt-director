@@ -134,3 +134,24 @@ def test_bad_requests_are_refused(post, tmp_path):
     unknown = {'clips': [{'path': str(src)}], 'audio': {'music': 'khong-co'}}
     assert client.post('/api/post/render', json=unknown).status_code == 400
     assert client.get('/api/post/render/khong-co').status_code == 404
+
+
+def test_options_list_music_and_voices_with_previews(post, tmp_path, monkeypatch):
+    client, _ = post
+    import base64
+    voices = tmp_path / 'saved_voices'
+    voices.mkdir()
+    (voices / 'Chị gái.json').write_text(json.dumps({'audio_b64': base64.b64encode(b'RIFFwav').decode()}))
+    monkeypatch.setitem(sys.modules, 'voice_unify', types.SimpleNamespace(
+        saved_voices=lambda: ['Chị gái'], VOICE_CLONE_DIR=tmp_path))
+    opts = client.get('/api/post/options').json()
+    cozy = next(m for m in opts['music'] if m['id'] == 'music-cozy-acoustic')
+    assert cozy['name'] == 'Cozy Acoustic' and cozy['duration'] > 0
+    assert all(m['id'].startswith('music-') for m in opts['music'])
+    assert opts['voices'] == ['Chị gái']
+    song = client.get('/api/post/music/music-cozy-acoustic')
+    assert song.status_code == 200 and song.headers['content-type'].startswith('audio/') and len(song.content) > 1000
+    assert client.get('/api/post/music/khong-co').status_code == 404
+    voice = client.get('/api/post/voice/Chị gái')
+    assert voice.status_code == 200 and voice.content == b'RIFFwav'
+    assert client.get('/api/post/voice/..%2Fx').status_code == 404

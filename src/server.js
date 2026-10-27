@@ -447,6 +447,7 @@ class MuseServer {
         settings: this.store.settings,
         stats: this.store.stats(),
         flowfit: this.flowfit ? this.flowfit.status() : { running: false, port: null },
+        media_dir: this.store.mediaDir,
       });
     }
 
@@ -631,6 +632,21 @@ class MuseServer {
         // ignore
       }
       return this._sendJson(res, 200, { media: files });
+    }
+
+    // Nhập file từ máy / lưu bản xuất Hậu kỳ vào Thư viện: thân request là nội dung file.
+    if (pathname === "/admin/media/upload" && req.method === "POST") {
+      const raw = path.basename(String(parsedUrl.searchParams.get("name") || "video.mp4"));
+      const ext = path.extname(raw).toLowerCase();
+      if (![".mp4", ".webm"].includes(ext)) {
+        return this._sendJson(res, 400, { error: { message: "Chỉ nhận video .mp4 / .webm" } });
+      }
+      const buf = await this._readBodyBuffer(req, 1024 * 1024 * 1024);
+      fs.mkdirSync(this.store.mediaDir, { recursive: true });
+      let name = raw;
+      if (fs.existsSync(path.join(this.store.mediaDir, name))) name = `${path.basename(raw, ext)}-${Date.now()}${ext}`;
+      fs.writeFileSync(path.join(this.store.mediaDir, name), buf, { flag: "wx" });
+      return this._sendJson(res, 200, { ok: true, name, url: `/v1/media/${encodeURIComponent(name)}` });
     }
 
     const mediaDeleteMatch = pathname.match(/^\/admin\/media\/([^/]+)$/);

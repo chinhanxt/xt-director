@@ -516,6 +516,7 @@
       loadAiAccounts();
     }
     if (viewName === "api") loadAiModels();
+    if (viewName === "post") window.PostView?.show();
   }
 
   // Dòng "AI agy" ở khối Hệ thống: chỉ hiện khi server có /admin/ai/proxy.
@@ -1320,6 +1321,7 @@ curl ${baseUrlV1}/videos \\
                 )
                 .join("")}
               <button class="icon-btn xs" data-row-action="download-clips" data-id="${row.id}" title="Tải ${row.clips.length} clip">${ic("download")}</button>
+              <button class="icon-btn xs" data-row-action="post" data-id="${row.id}" title="Ghép ${row.clips.length} clip ở Hậu kỳ">${ic("scissors")}</button>
             </div>`;
         } else if (row.mediaUrl) {
           const isVid =
@@ -1713,7 +1715,7 @@ curl ${baseUrlV1}/videos \\
                 <button class="btn sm grow" data-media-preview="${escapeHtml(item.url)}" data-media-type="${item.type}" data-media-name="${escapeHtml(item.name)}">${ic("play")}<span>Xem</span></button>
                 <div class="menu-wrap"><button class="icon-btn sm" data-menu-trigger title="Gửi sang Hậu kỳ / Đăng bài">${ic("send")}</button>
                   <div class="menu" role="menu" style="min-width: 170px">
-                    <button class="menu-item" data-goto-view="post">${ic("scissors")}<span>Hậu kỳ</span></button>
+                    <button class="menu-item" data-goto-view="post" ${item.type === "video" ? `data-post-url="${escapeHtml(item.url)}" data-post-name="${escapeHtml(item.name)}"` : ""}>${ic("scissors")}<span>Hậu kỳ</span></button>
                     <button class="menu-item" data-goto-view="publish">${ic("send")}<span>Đăng bài</span></button>
                   </div>
                 </div>
@@ -2333,6 +2335,9 @@ curl ${baseUrlV1}/videos \\
       } else if (action === "preview-clip" && Array.isArray(row.clips)) {
         const clip = row.clips[Number(btn.dataset.clip || 0)];
         if (clip) openMediaPreview(clip.url, "video", clip.filename);
+      } else if (action === "post") {
+        window.PostView?.open({ rowId: row.id });
+        switchView("post");
       } else if (action === "download-clips" && Array.isArray(row.clips)) {
         for (const c of row.clips) {
           const a = document.createElement("a");
@@ -2898,6 +2903,7 @@ curl ${baseUrlV1}/videos \\
     $("#mediaGalleryGrid")?.addEventListener("click", async (e) => {
       const go = e.target.closest("[data-goto-view]");
       if (go) {
+        if (go.dataset.postUrl) window.PostView?.open({ media: { url: go.dataset.postUrl, name: go.dataset.postName } });
         switchView(go.dataset.gotoView);
         return;
       }
@@ -3000,6 +3006,9 @@ curl ${baseUrlV1}/videos \\
     loadAgyLine();
     setInterval(loadAgyLine, 15000);
   }
+
+  // Cho tab Hậu kỳ (assets/post.js) dùng chung toast, điều hướng và bảng luồng.
+  window.EmBongUI = { showToast, switchView, getRows: () => state.batchRows };
 
   document.addEventListener("DOMContentLoaded", init);
 })();
