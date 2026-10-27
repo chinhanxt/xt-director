@@ -1,0 +1,19 @@
+groups: ["Tạo|uppercase","Tài nguyên|uppercase","Phát hành|uppercase","Hệ thống|uppercase"]
+nav batch: PASS active=view-batch title=Sản xuất dangLam=false
+nav chat: PASS active=view-chat title=Kịch bản AI dangLam=false
+nav post: PASS active=view-post title=Hậu kỳ dangLam=true
+nav media: PASS active=view-media title=Thư viện dangLam=false
+nav kol: PASS active=view-kol title=KOL dangLam=true
+nav ref: PASS active=view-ref title=Video mẫu dangLam=true
+nav publish: PASS active=view-publish title=Đăng bài dangLam=true
+nav accounts: PASS active=view-accounts title=Tài khoản dangLam=false
+nav tasks: PASS active=view-tasks title=Nhật ký dangLam=false
+nav api: PASS active=view-api title=API & Cài đặt dangLam=false
+agy line hidden (no /admin/ai/proxy): true
+emoji in sidebar: false
+missing icons (unhydrated i[data-lucide]): 0
+media cards: 1
+send menu open: ["Hậu kỳ","Đăng bài"]
+menu -> post: view-post nav=post
+menu -> publish: view-publish nav=publish
+page exceptions: []
