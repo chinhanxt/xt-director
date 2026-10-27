@@ -108,7 +108,9 @@ class AiProxy {
 
   // Gửi một lần lên upstream; resolve khi có header phản hồi.
   _send(req, body, token) {
-    const url = new URL(req.url, this.upstream);
+    // Chỉ lấy path + query của client; host luôn là upstream đã cấu hình (token không lọt ra host lạ).
+    const { pathname, search } = new URL(req.url, "http://proxy.invalid");
+    const url = new URL(this.upstream.replace(/\/+$/, "") + pathname + search);
     const headers = {};
     for (const [k, v] of Object.entries(req.headers)) if (!HOP_BY_HOP.has(k)) headers[k] = v;
     headers.authorization = `Bearer ${token}`;
