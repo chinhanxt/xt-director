@@ -224,3 +224,89 @@ test("bật/tắt qua /admin/ai/proxy: cổng 18639 mở rồi đóng", async ()
   }
   assert.strictEqual(await portOpen(18639), false);
 });
+
+test("upstream đứt giữa stream thì client nhận lỗi, không treo", async () => {
+  const g = await fakeGoogle();
+  const up = await fakeUpstream((req, body, res) => {
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    res.write("data: 1\n\n");
+    setTimeout(() => res.socket.destroy(), 20);
+  });
+  const dir = setup([acc(1)]);
+  const accounts = new AiAccounts({ dataDir: dir, endpoints: g.endpoints, env: {} });
+  const proxy = new AiProxy({ accounts, upstream: up.base, port: 0 });
+  const base = await proxy.start();
+  try {
+    const outcome = await Promise.race([
+      post(base, "/x", { model: "gemini-3.8-pro" }).then(() => "ended", () => "error"),
+      new Promise((r) => setTimeout(() => r("hung"), 2000)),
+    ]);
+    assert.strictEqual(outcome, "error");
+  } finally {
+    await proxy.stop();
+    up.close();
+    g.close();
+  }
+});
+
+test("client ngắt giữa stream thì proxy đóng luôn kết nối upstream", async () => {
+  const g = await fakeGoogle();
+  let upClosed;
+  const closed = new Promise((r) => (upClosed = r));
+  const up = await fakeUpstream((req, body, res) => {
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    res.write("data: 1\n\n");
+    res.on("close", () => upClosed(true));
+  });
+  const dir = setup([acc(1)]);
+  const accounts = new AiAccounts({ dataDir: dir, endpoints: g.endpoints, env: {} });
+  const proxy = new AiProxy({ accounts, upstream: up.base, port: 0 });
+  const base = await proxy.start();
+  try {
+    const ctrl = new AbortController();
+    const r = await fetch(base + "/x", { method: "POST", body: '{"model":"gemini-3.8-pro"}', signal: ctrl.signal });
+    const reader = r.body.getReader();
+    await reader.read();
+    ctrl.abort();
+    const outcome = await Promise.race([closed, new Promise((r2) => setTimeout(() => r2(false), 2000))]);
+    assert.strictEqual(outcome, true);
+  } finally {
+    await proxy.stop();
+    up.close();
+    g.close();
+  }
+});
+
+test("429 ở lần thử cuối vẫn nghỉ theo Retry-After / retryDelay, không cố định 5 phút", async () => {
+  const g = await fakeGoogle();
+  const up = await fakeUpstream((req, body, res) => {
+    if (JSON.parse(body).model.startsWith("claude")) {
+      res.writeHead(429, { "Content-Type": "application/json", "Retry-After": "10" });
+      return res.end('{"error":{"code":429}}');
+    }
+    res.writeHead(429, { "Content-Type": "application/json" });
+    res.end('{"error":{"details":[{"retryDelay":"20s"}]}}');
+  });
+  const dir = setup([acc(1)]);
+  const accounts = new AiAccounts({ dataDir: dir, endpoints: g.endpoints, env: {} });
+  let t = 1_000_000;
+  const proxy = new AiProxy({ accounts, upstream: up.base, port: 0, now: () => t });
+  const base = await proxy.start();
+  try {
+    const c = await post(base, "/x", { model: "claude-sonnet-4-6" });
+    assert.strictEqual(c.status, 429);
+    assert.strictEqual(c.text, '{"error":{"code":429}}');
+    const gm = await post(base, "/x", { model: "gemini-3.8-pro" });
+    assert.strictEqual(gm.status, 429);
+    assert.strictEqual(gm.text, '{"error":{"details":[{"retryDelay":"20s"}]}}');
+    assert.deepStrictEqual(proxy.status().ready, { gemini: 0, claude: 0 });
+    t += 11_000;
+    assert.deepStrictEqual(proxy.status().ready, { gemini: 0, claude: 1 });
+    t += 10_000;
+    assert.deepStrictEqual(proxy.status().ready, { gemini: 1, claude: 1 });
+  } finally {
+    await proxy.stop();
+    up.close();
+    g.close();
+  }
+});

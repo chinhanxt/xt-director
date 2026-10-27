@@ -4,6 +4,7 @@
 // nhưng KHÔNG ghi keyring / IDE / ~/.gemini và không đụng cổng 8899.
 const http = require("http");
 const https = require("https");
+const { pipeline } = require("stream");
 
 const DEFAULT_PORT = 18639;
 const DEFAULT_UPSTREAM = "https://daily-cloudcode-pa.googleapis.com";
@@ -152,23 +153,30 @@ class AiProxy {
         continue;
       }
 
-      const retry = up.statusCode === 429 || up.statusCode >= 500;
-      if (retry && !last) {
+      // 429: đọc hết body (nhỏ) để lấy retryDelay, kể cả ở lần thử cuối rồi trả nguyên body cho client.
+      let quotaBody = null;
+      if (up.statusCode === 429) {
         const drained = [];
         for await (const c of up) drained.push(c);
-        if (up.statusCode === 429) this._rest(acc.id, [group], retryAfterMs(up.headers, Buffer.concat(drained)));
-        else this._rest(acc.id, GROUPS, ERROR_COOLDOWN_MS);
-        continue;
+        quotaBody = Buffer.concat(drained);
+        this._rest(acc.id, [group], retryAfterMs(up.headers, quotaBody));
+        if (!last) continue;
+      } else if (up.statusCode >= 500) {
+        this._rest(acc.id, GROUPS, ERROR_COOLDOWN_MS);
+        if (!last) {
+          up.resume();
+          continue;
+        }
       }
-      if (up.statusCode === 429) this._rest(acc.id, [group], QUOTA_COOLDOWN_MS);
-      else if (up.statusCode >= 500) this._rest(acc.id, GROUPS, ERROR_COOLDOWN_MS);
 
       const headers = {};
       for (const [k, v] of Object.entries(up.headers)) {
         if (!HOP_BY_HOP.has(k) || k === "content-length") headers[k] = v;
       }
       res.writeHead(up.statusCode, up.statusMessage, headers);
-      up.pipe(res);
+      if (quotaBody) return res.end(quotaBody);
+      // pipeline: upstream đứt thì hủy res (agy nhận lỗi, không treo); agy ngắt thì hủy upstream.
+      pipeline(up, res, () => {});
       return;
     }
     this._fail(res, 503, `Không còn tài khoản AI sẵn sàng cho nhóm ${group}`);
