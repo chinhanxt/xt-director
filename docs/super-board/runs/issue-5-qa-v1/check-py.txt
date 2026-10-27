@@ -1,0 +1,14 @@
+
+> em-bong-ai-muse-studio@1.2.0 check:py
+> bash scripts/check-py.sh
+
+...............................................                          [100%]
+47 passed in 1.95s
+
+real	1m5.794s
+user	0m57.429s
+sys	0m3.673s
+# lần 2 (venv đã có)
+...............................................                          [100%]
+47 passed in 0.71s
+exit=0
