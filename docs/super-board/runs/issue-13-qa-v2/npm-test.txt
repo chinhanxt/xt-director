@@ -1,0 +1,78 @@
+
+> em-bong-ai-muse-studio@1.2.0 test
+> node --test test/*.test.js
+
+✔ không lộ refresh token qua quota, toggle, DIE, danh sách (278.075048ms)
+✔ file tài khoản cũ quyền 644 được ghi lại thành 600 (2.017134ms)
+✔ đăng nhập lại cùng email: cập nhật token, không tạo bản trùng, DIE thành LIVE (41.61044ms)
+✔ code đăng nhập sai: lỗi 400 từ Google, không lưu tài khoản (17.705256ms)
+✔ mất mạng khi làm mới token: giữ LIVE, ghi lỗi, không đánh DIE (14.761622ms)
+✔ đăng nhập: start trả URL PKCE S256, finish lưu tài khoản với email (quyền 600, không lộ token) (171.969185ms)
+✔ thiếu OAuth client thì báo lỗi rõ (2.123932ms)
+✔ quota: 2 nhóm × 2 cửa sổ đúng %, giờ hồi; toggle tạm dừng; xóa (118.78066ms)
+✔ refresh token hỏng thì tài khoản thành DIE (38.824485ms)
+✔ models: chạy agy models một lần, cache 10 phút (1.87929ms)
+✔ quota 403 license: tài khoản thành NO_LICENSE, không còn LIVE, lastError nói rõ license (26.471399ms)
+✔ quota chỉ có nhóm Claude: quota.gemini là null, claude đọc đúng (15.434937ms)
+✔ 403 license trên cả 2 URL (như tài khoản 1 thật): NO_LICENSE, lastError có license (150.888407ms)
+✔ 403 không phải license (quyền khác): vẫn LIVE, lỗi đọc quota thường (40.204947ms)
+✔ URL đầu 403 license, URL sau 200: dùng phản hồi 200, vẫn LIVE (29.587484ms)
+✔ NO_LICENSE gặp lỗi mạng: không bị hồi sinh thành LIVE (28.177729ms)
+✔ PAUSED gặp 403 license: giữ PAUSED; bật lại thì proxy vẫn bỏ qua vì lastError license (36.037635ms)
+✔ parseQuota: phản hồi rỗng thì cả hai nhóm null; Gemini 0% vẫn là 0 (không lẫn với null) (0.959658ms)
+✔ proxy: gemini null được chọn, gemini 0% chưa hồi thì bị loại (2.717825ms)
+✔ retryAfterMs: Retry-After giây, retryDelay trong body, không rõ thì 5 phút (3.518904ms)
+✔ modelGroup: claude-* thành claude; gemini, body hỏng, thiếu model thành gemini (1.184459ms)
+✔ 429 nghỉ đúng giờ hồi Retry-After rồi tài khoản dùng lại được (190.265535ms)
+✔ tối đa 4 lần thử: 6 tài khoản đều 429 thì upstream chỉ thấy 4 request, client nhận 429 (107.299574ms)
+✔ lỗi mạng tới upstream: một tài khoản thì trả 502, tài khoản nghỉ cả hai nhóm (35.616366ms)
+✔ token tài khoản không bị gửi tới host lạ nêu trong đường dẫn request (25.256788ms)
+✔ URL gửi upstream = upstream đã cấu hình + path + query của client (26.563644ms)
+✔ 429 nhóm claude chuyển sang tài khoản 2; ngay sau đó gemini vẫn dùng tài khoản 1 (271.741677ms)
+✔ Authorization là token tài khoản được chọn, không phải của client; body + status + stream nguyên vẹn (70.844224ms)
+✔ bỏ qua tài khoản DIE / PAUSED / lỗi license / hết quota nhóm; quota null coi là còn; refresh hỏng thì DIE (39.088886ms)
+✔ 5xx thì nghỉ tài khoản đó và chuyển tài khoản kế (18.33477ms)
+✔ bật/tắt qua /admin/ai/proxy: cổng 18639 mở rồi đóng (18.427955ms)
+✔ upstream đứt giữa stream thì client nhận lỗi, không treo (31.723619ms)
+✔ client ngắt giữa stream thì proxy đóng luôn kết nối upstream (12.75478ms)
+✔ 429 ở lần thử cuối vẫn nghỉ theo Retry-After / retryDelay, không cố định 5 phút (11.485633ms)
+✔ quota chỉ có nhóm Claude (gemini null) vẫn được chọn cho gemini-*; NO_LICENSE bị bỏ qua (17.53988ms)
+✔ clips: mỗi clip một tin nhắn với đúng prompt + thoại riêng, tin 2-3 nối snapshot (516.784761ms)
+✔ clips: số clip theo clips, không theo thời lượng (504.693405ms)
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x5df8f2575ec0] moov atom not found
+[in#0 @ 0x5df8f2575dc0] Error opening input: Invalid data found when processing input
+Error opening input file /tmp/clip-plan-Ul8lTB/media/muse_clip_1793097868893 - clip 1.mp4.
+Error opening input files: Invalid data found when processing input
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x5d4c4ee03ec0] moov atom not found
+[in#0 @ 0x5d4c4ee03dc0] Error opening input: Invalid data found when processing input
+Error opening input file /tmp/clip-plan-Ul8lTB/media/muse_clip_1793097868893 - clip 2.mp4.
+Error opening input files: Invalid data found when processing input
+✔ không truyền clips: tin nhắn giống hệt ảnh chụp chuỗi prompt cũ (2641.024139ms)
+✔ clips toàn prompt rỗng: chạy y như không truyền clips (1007.307447ms)
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x644ddd567ec0] moov atom not found
+[in#0 @ 0x644ddd567dc0] Error opening input: Invalid data found when processing input
+Error opening input file /tmp/clip-plan-OSwMvk/media/muse_clip_1793097872037 - clip 1.mp4.
+Error opening input files: Invalid data found when processing input
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x615c588c0ec0] moov atom not found
+[in#0 @ 0x615c588c0dc0] Error opening input: Invalid data found when processing input
+Error opening input file /tmp/clip-plan-OSwMvk/media/muse_clip_1793097872037 - clip 2.mp4.
+Error opening input files: Invalid data found when processing input
+✔ clips + tắt âm thanh: không lọt thoại riêng, giữ lệnh im lặng (617.99098ms)
+✔ clips + có tiếng: clip thoại rỗng không nhận thoại chung, nói không lời thoại (503.51018ms)
+✔ clips: tin 1 ghi tổng thời lượng = số clip × độ dài clip (1007.180555ms)
+✔ /admin/generate chuyển clips sang engine; không gửi clips thì engine nhận null (87.803658ms)
+✔ sidebar có 4 nhóm theo đúng thứ tự (4.611349ms)
+✔ sidebar có đủ 10 mục, 6 mục cũ giữ nguyên tên view (0.616245ms)
+✔ mỗi mục sidebar có đúng một view-panel tương ứng (1.167244ms)
+✔ 4 view mới có tiêu đề và dòng Đang làm (3.193066ms)
+✔ dòng AI agy ẩn mặc định (0.596853ms)
+✔ mọi icon dùng trong HTML và thẻ Thư viện đều có trong bảng ICONS (1.836634ms)
+✔ thẻ Thư viện có menu gửi sang Hậu kỳ / Đăng bài (0.650944ms)
+ℹ tests 50
+ℹ suites 0
+ℹ pass 50
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7111.221516
