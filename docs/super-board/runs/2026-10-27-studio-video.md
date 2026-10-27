@@ -32,3 +32,6 @@
 - 20:27 wave 17 (wiz9xewqq): #27 merged (23a1587). #28 blocked by #27 (sequence).
 - 20:27 swept #28 → Ready (cleared by #27). Wave 18 (wwfl90byq): #28 build — last open card.
 - 20:53 wave 18 (wwfl90byq): #28 merged (c2581fc). Board drained: 0 open issues, 0 open PRs. Staging: npm test 89/89, check:py 198, check, smoke green. FlowFit data copied to data/flowfit; ~/gg-flow-fashion-studio and ~/.local/share/flowfit/retired deleted. App restarted; FlowFit sidecar up, /flowfit/api/status 200.
+- 21:48 wave 19 (wgblkqyke): #47 merged (91e65e2), #48 merged (73c43b0), #49 merged (2f0ad01). Nits open: #48 R1 dead FlowFit port → ECONNREFUSED not fallback; #47 R1 1-clip storyboard still sends stitch msg.
+- 21:49 wave 20 (wozxvqhk6): #53, #54 build (nits from #47/#48 reviews).
+- 21:59 wave 20 (wozxvqhk6): #53 merged (8a6ac56), #54 merged (5f6e227). Board drained again.
