@@ -88,9 +88,14 @@ def extract_json(text: str):
 
 
 async def run_agy(prompt: str, files: dict[str, Path], model: str, *, workspace: Path | None = None,
-                  timeout: int | None = None, mcp_servers: dict | None = None, receipt_path: Path | None = None) -> str:
-    """Chạy 1 lệnh agy -p trong thư mục tạm chứa `files` (tên → đường dẫn), qua proxy CLOUD_CODE_URL."""
+                  timeout: int | None = None, mcp_servers: dict | None = None, receipt_path: Path | None = None,
+                  on_start=None) -> str:
+    """Chạy 1 lệnh agy -p trong thư mục tạm chứa `files` (tên → đường dẫn), qua proxy CLOUD_CODE_URL.
+
+    `on_start` được gọi khi tới lượt (đã giữ khóa), trước khi agy chạy."""
     async with _lock:
+        if on_start is not None:
+            on_start()
         with agy_workspace(mcp_servers, receipt_path) as (work, gemini):
             work = workspace.resolve() if workspace is not None else work
             limit = AGY_TIMEOUT if timeout is None else timeout
