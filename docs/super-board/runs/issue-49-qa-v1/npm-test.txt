@@ -1,0 +1,118 @@
+
+> em-bong-ai-muse-studio@1.2.0 test
+> node --test test/*.test.js
+
+✔ khối Tài khoản AI nằm trong tab Tài khoản, dưới bảng Muse, gập mặc định (3.933768ms)
+✔ hộp Thêm tài khoản AI có 2 bước: mở trình duyệt, dán URL callback (0.989456ms)
+✔ Cài đặt có ô Model mặc định, nút Lưu gửi aiModel (0.982777ms)
+✔ công tắc Proxy gọi POST /admin/ai/proxy; menu ⋯ gọi quota / toggle / DELETE (4.404226ms)
+✔ quota null hiện —, NO_LICENSE hiện nhãn đỏ Hết license (0.913854ms)
+✔ không lộ refresh token qua quota, toggle, DIE, danh sách (299.745751ms)
+✔ file tài khoản cũ quyền 644 được ghi lại thành 600 (2.58894ms)
+✔ đăng nhập lại cùng email: cập nhật token, không tạo bản trùng, DIE thành LIVE (60.725099ms)
+✔ code đăng nhập sai: lỗi 400 từ Google, không lưu tài khoản (27.731047ms)
+✔ mất mạng khi làm mới token: giữ LIVE, ghi lỗi, không đánh DIE (40.633165ms)
+✔ đăng nhập: start trả URL PKCE S256, finish lưu tài khoản với email (quyền 600, không lộ token) (296.761458ms)
+✔ thiếu OAuth client thì báo lỗi rõ (6.111169ms)
+✔ quota: 2 nhóm × 2 cửa sổ đúng %, giờ hồi; toggle tạm dừng; xóa (204.92827ms)
+✔ refresh token hỏng thì tài khoản thành DIE (65.482556ms)
+✔ models: chạy agy models một lần, cache 10 phút (3.04925ms)
+✔ quota 403 license: tài khoản thành NO_LICENSE, không còn LIVE, lastError nói rõ license (32.532789ms)
+✔ quota chỉ có nhóm Claude: quota.gemini là null, claude đọc đúng (24.357962ms)
+✔ 403 license trên cả 2 URL (như tài khoản 1 thật): NO_LICENSE, lastError có license (228.101726ms)
+✔ 403 không phải license (quyền khác): vẫn LIVE, lỗi đọc quota thường (75.320592ms)
+✔ URL đầu 403 license, URL sau 200: dùng phản hồi 200, vẫn LIVE (56.980965ms)
+✔ NO_LICENSE gặp lỗi mạng: không bị hồi sinh thành LIVE (42.553922ms)
+✔ PAUSED gặp 403 license: giữ PAUSED; bật lại thì proxy vẫn bỏ qua vì lastError license (40.782409ms)
+✔ parseQuota: phản hồi rỗng thì cả hai nhóm null; Gemini 0% vẫn là 0 (không lẫn với null) (0.938958ms)
+✔ proxy: gemini null được chọn, gemini 0% chưa hồi thì bị loại (3.368778ms)
+✔ retryAfterMs: Retry-After giây, retryDelay trong body, không rõ thì 5 phút (4.789055ms)
+✔ modelGroup: claude-* thành claude; gemini, body hỏng, thiếu model thành gemini (1.562078ms)
+✔ 429 nghỉ đúng giờ hồi Retry-After rồi tài khoản dùng lại được (321.227104ms)
+✔ tối đa 4 lần thử: 6 tài khoản đều 429 thì upstream chỉ thấy 4 request, client nhận 429 (221.134819ms)
+✔ lỗi mạng tới upstream: một tài khoản thì trả 502, tài khoản nghỉ cả hai nhóm (50.773155ms)
+✔ token tài khoản không bị gửi tới host lạ nêu trong đường dẫn request (53.041925ms)
+✔ URL gửi upstream = upstream đã cấu hình + path + query của client (53.582852ms)
+✔ 429 nhóm claude chuyển sang tài khoản 2; ngay sau đó gemini vẫn dùng tài khoản 1 (399.682846ms)
+✔ Authorization là token tài khoản được chọn, không phải của client; body + status + stream nguyên vẹn (81.025216ms)
+✔ bỏ qua tài khoản DIE / PAUSED / lỗi license / hết quota nhóm; quota null coi là còn; refresh hỏng thì DIE (110.122151ms)
+✔ 5xx thì nghỉ tài khoản đó và chuyển tài khoản kế (64.971853ms)
+✔ bật/tắt qua /admin/ai/proxy: cổng 18639 mở rồi đóng (83.390948ms)
+✔ upstream đứt giữa stream thì client nhận lỗi, không treo (53.340355ms)
+✔ client ngắt giữa stream thì proxy đóng luôn kết nối upstream (50.257286ms)
+✔ 429 ở lần thử cuối vẫn nghỉ theo Retry-After / retryDelay, không cố định 5 phút (57.234096ms)
+✔ quota chỉ có nhóm Claude (gemini null) vẫn được chọn cho gemini-*; NO_LICENSE bị bỏ qua (37.156122ms)
+✔ chỉ dòng có từ 2 clip mới mở rộng được; dòng ghép / chưa có clip giữ như cũ (3.138216ms)
+✔ Làm lại clip 2: /admin/generate với redo đúng clip, threadUrl, prompt clip đó và danh sách clip (3.289369ms)
+✔ Góp ý gửi kèm note; dòng không có storyboard để prompt trống (engine giữ nội dung cũ) (0.634933ms)
+✔ chip QC: từ 7/10 là đạt, dưới 7 hiện lỗi ngắn; ghi chú đủ trong tooltip (1.199732ms)
+✔ sau khi làm lại: giữ QC của clip không đổi file, bỏ QC của clip mới (3.607629ms)
+✔ Tự làm lại clip lỗi bật được (không còn khóa) và có giải thích trong title (1.262589ms)
+✔ bảng luồng có cột nút mở rộng ở đầu (1.854835ms)
+✔ số clip theo Thời lượng: mỗi clip tối đa 10 giây, 1–6 clip, giây mỗi clip như engine (10.347899ms)
+✔ body /flowfit/api/storyboard: skill, yêu cầu, ảnh đã tải lên, số clip, giây mỗi clip, tỉ lệ, model (1.753712ms)
+✔ clipPlan: mỗi cảnh một {prompt, dialogue} đã sửa, bỏ cảnh không có prompt (0.929454ms)
+✔ khung giờ từng clip: 0–10s, 10–20s, 20–30s (0.594711ms)
+✔ Prompt cố định giữ đủ id cũ của tab Sản xuất (4.176106ms)
+✔ Thiết lập có Chế độ (Prompt cố định mặc định | Đạo diễn AI) + Skill, Nâng cao gập chứa Âm thanh / Lời thoại / Muse ghép / Tự làm lại (1.864003ms)
+✔ Cài đặt có dòng FlowFit (0.938609ms)
+✔ clips: mỗi clip một tin nhắn với đúng prompt + thoại riêng, tin 2-3 nối snapshot (540.734544ms)
+✔ clips: số clip theo clips, không theo thời lượng (505.457779ms)
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x5f29e20e4ec0] moov atom not found
+[in#0 @ 0x5f29e20e4dc0] Error opening input: Invalid data found when processing input
+Error opening input file /tmp/clip-plan-xzClRC/media/muse_clip_1793110898059 - clip 1.mp4.
+Error opening input files: Invalid data found when processing input
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x62eb62c92ec0] moov atom not found
+[in#0 @ 0x62eb62c92dc0] Error opening input: Invalid data found when processing input
+Error opening input file /tmp/clip-plan-xzClRC/media/muse_clip_1793110898059 - clip 2.mp4.
+Error opening input files: Invalid data found when processing input
+✔ không truyền clips: tin nhắn giống hệt ảnh chụp chuỗi prompt cũ (2765.471172ms)
+✔ clips toàn prompt rỗng: chạy y như không truyền clips (1007.469853ms)
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x604f5412dec0] moov atom not found
+[in#0 @ 0x604f5412ddc0] Error opening input: Invalid data found when processing input
+Error opening input file /tmp/clip-plan-GMYvHl/media/muse_clip_1793110901330 - clip 1.mp4.
+Error opening input files: Invalid data found when processing input
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x61ac25471ec0] moov atom not found
+[in#0 @ 0x61ac25471dc0] Error opening input: Invalid data found when processing input
+Error opening input file /tmp/clip-plan-GMYvHl/media/muse_clip_1793110901330 - clip 2.mp4.
+Error opening input files: Invalid data found when processing input
+✔ clips + tắt âm thanh: không lọt thoại riêng, giữ lệnh im lặng (631.808031ms)
+✔ clips + có tiếng: clip thoại rỗng không nhận thoại chung, nói không lời thoại (505.973841ms)
+✔ clips: tin 1 ghi tổng thời lượng = số clip × độ dài clip (1008.522747ms)
+✔ /admin/generate chuyển clips sang engine; không gửi clips thì engine nhận null (174.41078ms)
+✔ làm lại clip 2 trong đúng thread: nối snapshot clip 1, chỉ clip 2 đổi file (97.088829ms)
+✔ làm lại clip 2 khi thread không mở được: chat mới kèm khung cuối clip 1, không snapshot (1673.362785ms)
+✔ /admin/generate có redo: gọi engine.redoClip, trả clips đã cập nhật (10.29532ms)
+✔ làm lại clip: threadUrl không phải muse.ai/thread thì không điều hướng tới, dùng khung cuối (4869.281679ms)
+✔ làm lại clip: clipIndex ngoài danh sách thì báo lỗi, không mở Chrome, không gửi Muse (70.709667ms)
+✔ làm lại clip: tên file clip có ../ chỉ được đọc trong thư mục media (91.090987ms)
+✔ thiếu .venv: flowfit.running=false, API cũ vẫn 200 (71.227372ms)
+✔ có .venv: /flowfit/* chuyển sang Python, dừng server thì tắt uvicorn (840.172162ms)
+✔ .venv/bin/python không chạy được: start() trả false, stop() xong ngay (266.980971ms)
+✔ payload: thứ tự, cắt, kiểu nối, âm thanh đúng dạng /api/post/render (5.613371ms)
+✔ payload: tắt nhạc thì music rỗng; 50% là 0 dB, 100% là +20 dB (0.791514ms)
+✔ tổng thời lượng trừ phần cắt và 0,25 s mỗi mối hòa (0.808768ms)
+✔ POST /admin/media/upload lưu MP4 vào Thư viện, không ghi đè, chặn đuôi lạ; /admin/status có media_dir (336.111354ms)
+✔ agy: chạy agy -p với CLOUD_CODE_URL trỏ proxy, model chọn, skill + ảnh, trả prompt (429.191228ms)
+✔ agy: không chọn model thì dùng model mặc định trong Cài đặt (169.705362ms)
+✔ agy: skill không có thật bị từ chối, agy lỗi trả 500 có thông báo (155.545197ms)
+✔ provider cũ: claude chạy CLI như trước, muse-spark qua engine, gemini thiếu key báo lỗi (137.094055ms)
+✔ tóm tắt Tùy chọn: provider · skill · số cảnh · thời lượng, bỏ skill trống (2.918637ms)
+✔ brief Trợ lý sang Đạo diễn AI: skill, yêu cầu, thời lượng làm tròn lên, khung, thoại (2.696845ms)
+✔ Tạo luồng: ảnh của phiên Trợ lý sang ô ảnh Sản xuất, mỗi SP một ảnh đầu, KOL là ảnh nhân vật (1.191546ms)
+✔ settings.aiModel lưu qua POST /admin/settings, đọc lại qua GET và sau khi mở lại store (253.737013ms)
+✔ sidebar có 4 nhóm theo đúng thứ tự (6.804507ms)
+✔ sidebar có đủ 10 mục, 6 mục cũ giữ nguyên tên view (0.807209ms)
+✔ mỗi mục sidebar có đúng một view-panel tương ứng (2.048463ms)
+✔ 3 view chưa làm có tiêu đề và dòng Đang làm; Hậu kỳ đã có màn thật (1.841136ms)
+✔ dòng AI agy ẩn mặc định (1.076099ms)
+✔ mọi icon dùng trong HTML và thẻ Thư viện đều có trong bảng ICONS (4.221217ms)
+✔ thẻ Thư viện có menu gửi sang Hậu kỳ / Đăng bài (1.205491ms)
+ℹ tests 90
+ℹ suites 0
+ℹ pass 90
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14223.180341

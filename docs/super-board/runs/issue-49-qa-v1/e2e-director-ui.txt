@@ -1,0 +1,15 @@
+ok - mặc định Prompt cố định: màn cũ hiện đủ, phần Đạo diễn AI ẩn, Nâng cao gập
+ok - Đạo diễn AI: card 1 Yêu cầu + nút 2 Viết storyboard, Skill từ FlowFit, Lời thoại theo storyboard
+ok - Viết storyboard: tải ảnh KOL + SP lên FlowFit, body đúng skill / yêu cầu / 3 clip × 10 giây
+ok - Xem / Sửa: 3 thẻ clip (mục đích, khung giờ, thoại), Prompt EN và trạng thái cuối gập
+ok - sửa thoại clip 2 và prompt clip 3 trong thẻ clip
+ok - Nâng cao mở: Âm thanh, Lời thoại theo storyboard, Muse ghép clip (khóa), Tự làm lại clip lỗi
+ok - 4 Chạy: 1 luồng mang clipPlan, payload /admin/generate có đúng 3 clips (đã sửa), không ghép
+ok - Prompt cố định y như cũ: Tạo luồng + chạy gửi prompt cố định, Muse ghép theo ô, không có clips
+ok - luồng đã chạy Đạo diễn AI lỗi, về Prompt cố định: Tạo luồng bỏ storyboard cũ, chạy không có clips
+ok - sửa prompt trong bảng bỏ storyboard cũ của luồng
+ok - gõ Prompt cố định bỏ storyboard cũ của luồng chưa chạy xong
+ok - đổi Thiết lập (Tỉ lệ) bỏ storyboard cũ của luồng chưa chạy xong
+ok - Cài đặt: dòng FlowFit đang chạy · cổng
+ok - không lỗi JS trên trang
+# pass 14 · fail 0

@@ -1,0 +1,11 @@
+ok - mặc định như cũ: tab Muse chat, Gemini, Tùy chọn gập có dòng tóm tắt, nút cũ còn đủ
+ok - Tùy chọn: chọn agy hiện Model agy (mặc định Cài đặt), ẩn Gemini key; Skill từ FlowFit; tóm tắt đổi theo
+ok - Viết kịch bản bằng agy: body có provider/model/skill, server chạy agy -p qua proxy, kết quả vào ô
+ok - đổi về Gemini: Model Gemini + ô key hiện lại như cũ
+ok - tab Trợ lý: gửi 2 tin, tải ảnh SP + KOL lên FlowFit, chưa đủ brief thì không có Tạo luồng, đủ thì thẻ tóm tắt + Tạo luồng
+ok - menu Mẫu: liệt kê mẫu FlowFit, Lưu thành mẫu, Quản lý mẫu
+ok - dùng lại mẫu: nạp chủ đề, kết quả và skill
+ok - Tạo luồng: sang Đạo diễn AI, điền brief, chuyển ảnh SP + KOL của phiên, tự viết storyboard 1 lần
+ok - tải lại trang: nhớ tab Trợ lý và hội thoại; xóa hội thoại về lời chào
+ok - không lỗi JS trên trang
+# pass 10 · fail 0
