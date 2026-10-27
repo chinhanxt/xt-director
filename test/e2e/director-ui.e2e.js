@@ -341,6 +341,33 @@ async function main() {
       await waitFor(`window.EmBongUI.getRows()[1].status==='done'`);
     });
 
+    await check("luồng đã chạy Đạo diễn AI lỗi, về Prompt cố định: Tạo luồng bỏ storyboard cũ, chạy không có clips", async () => {
+      // Muse lỗi giữa chừng: luồng r1 còn clipPlan 3 clip
+      await ev(`const r=window.EmBongUI.getRows()[0];r.status='error'`);
+      assert.strictEqual(await ev(`return window.EmBongUI.getRows()[0].clipPlan.length`), 3);
+      await ev(`document.querySelector('#btnCreateStreamsFromPrompt').click()`);
+      await waitFor(`window.EmBongUI.getRows()[0].clipPlan===undefined`);
+      const fixed = await ev(`return document.querySelector('#bulkVideoPromptsInput').value.trim()`);
+      assert.strictEqual(await ev(`return window.EmBongUI.getRows()[0].prompt`), fixed);
+      await ev(`document.querySelector('[data-row-action="run"][data-id="r1"]').click()`);
+      await waitFor(`window.__gen.length===3`);
+      const gen = await ev(`return window.__gen[2]`);
+      assert.strictEqual(gen.rowId, "r1");
+      assert.strictEqual(gen.prompt, fixed);
+      assert.strictEqual(gen.museStitch, true);
+      assert.strictEqual("clips" in gen, false);
+      await waitFor(`window.EmBongUI.getRows()[0].status==='done'`);
+    });
+
+    await check("sửa prompt trong bảng bỏ storyboard cũ của luồng", async () => {
+      await ev(`const r=window.EmBongUI.getRows()[0];r.status='error';r.clipPlan=[{prompt:'a',dialogue:''}]`);
+      await ev(`document.querySelector('.nav-item[data-view="batch"]')?.click()`);
+      await waitFor(`document.querySelector('.row-prompt-input[data-id="r1"]')`);
+      await ev(`const el=document.querySelector('.row-prompt-input[data-id="r1"]');el.value='Prompt sửa tay';el.dispatchEvent(new Event('input',{bubbles:true}))`);
+      const r = await ev(`const r=window.EmBongUI.getRows()[0];return {prompt:r.prompt,plan:r.clipPlan===undefined}`);
+      assert.deepStrictEqual(r, { prompt: "Prompt sửa tay", plan: true });
+    });
+
     await check("Cài đặt: dòng FlowFit đang chạy · cổng", async () => {
       await ev(`document.querySelector('.nav-item[data-view="api"]').click()`);
       await waitFor(`/Đang chạy/.test(document.querySelector('#setFlowfitLine').textContent)`);

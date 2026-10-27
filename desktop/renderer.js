@@ -244,6 +244,7 @@
         (preserveFinished && r.status === "done");
       if (!isBusyOrDone) {
         r.prompt = fixedVidPrompt;
+        delete r.clipPlan; // prompt cố định thay storyboard cũ
         r.aspectRatio = aspectRatio;
         r.duration = duration;
         r.quality = quality;
@@ -300,6 +301,7 @@
     for (const r of state.batchRows) {
       if (r.status !== "running" && !activeClientRowIds.has(r.id) && r.status !== "done") {
         r.prompt = fixedVidPrompt;
+        delete r.clipPlan; // prompt cố định thay storyboard cũ
         r.aspectRatio = aspectRatio;
         r.duration = duration;
         r.quality = quality;
@@ -1900,6 +1902,7 @@ curl ${baseUrlV1}/videos \\
       for (const r of state.batchRows) {
         if (r.status !== "running" && r.status !== "done") {
           r.prompt = cleanVal;
+          delete r.clipPlan;
           const cellEl = document.querySelector(`.row-prompt-input[data-id="${r.id}"]`);
           if (cellEl && document.activeElement !== cellEl) {
             cellEl.value = cleanVal;
@@ -2275,6 +2278,7 @@ curl ${baseUrlV1}/videos \\
       if (!row) return;
       if (t.classList.contains("row-prompt-input")) {
         row.prompt = t.value;
+        delete row.clipPlan; // sửa prompt tay thì bỏ storyboard
         scheduleSaveBatchRows();
       }
     });
