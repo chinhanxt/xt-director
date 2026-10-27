@@ -139,3 +139,37 @@ test("lỗi mạng tới upstream: một tài khoản thì trả 502, tài kho�
     g.close();
   }
 });
+
+// Đường dẫn dạng tuyệt đối ("http://host/x") hoặc "//host/x" không được đổi upstream:
+// token Google của tài khoản chỉ được gửi tới upstream đã cấu hình.
+function rawPost(base, rawPath) {
+  const { hostname, port } = new URL(base);
+  return new Promise((resolve) => {
+    const req = http.request({ hostname, port, method: "POST", path: rawPath, headers: { "Content-Type": "application/json" } }, (res) => {
+      res.resume();
+      res.on("end", () => resolve(res.statusCode));
+    });
+    req.on("error", () => resolve(0));
+    req.end(JSON.stringify({ model: "gemini-3.8-pro" }));
+  });
+}
+
+test("token tài khoản không bị gửi tới host lạ nêu trong đường dẫn request", async () => {
+  const g = await fakeGoogle();
+  const up = await fakeUpstream((req, res) => res.end("{}"));
+  const evil = await fakeUpstream((req, res) => res.end("{}"));
+  const accounts = new AiAccounts({ dataDir: setup(1), endpoints: g.endpoints, env: {} });
+  const proxy = new AiProxy({ accounts, upstream: up.base, port: 0 });
+  const base = await proxy.start();
+  try {
+    const evilHost = new URL(evil.base).host;
+    await rawPost(base, `http://${evilHost}/steal`);
+    await rawPost(base, `//${evilHost}/steal`);
+    assert.deepStrictEqual(evil.seen, [], "host lạ nhận được Authorization của tài khoản");
+  } finally {
+    await proxy.stop();
+    up.close();
+    evil.close();
+    g.close();
+  }
+});
