@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { Store } = require("./store");
+const { AiAccounts } = require("./ai-accounts");
 const { MuseEngine, resolveModel, findChromeBinary } = require("./engine");
 
 const MIME_TYPES = {
@@ -141,6 +142,7 @@ class MuseServer {
     this.desktopDir = path.join(this.rootDir, "desktop");
     this.store = options.store || new Store(this.dataDir);
     this.engine = options.engine || new MuseEngine(this.store, options);
+    this.aiAccounts = options.aiAccounts || new AiAccounts({ dataDir: this.dataDir });
     this.host = options.host || "127.0.0.1";
     this.port =
       options.port !== undefined
@@ -252,6 +254,39 @@ class MuseServer {
     if (!auth) return true; // allow local direct calls or check bearer
     const token = auth.replace(/^Bearer\s+/i, "").trim();
     return !token || token === configured;
+  }
+
+  // Tài khoản AI agy: trả true khi đã xử lý route.
+  async _handleAiAccounts(req, res, pathname) {
+    const ai = this.aiAccounts;
+    const m = pathname.match(/^\/admin\/ai\/accounts\/([^/]+)(?:\/(quota|toggle))?$/);
+    const id = m ? decodeURIComponent(m[1]) : null;
+    let result;
+    try {
+      if (pathname === "/admin/ai/login/start" && req.method === "POST") {
+        result = { ok: true, ...ai.startLogin() };
+      } else if (pathname === "/admin/ai/login/finish" && req.method === "POST") {
+        result = { ok: true, account: await ai.finishLogin(await this._readJson(req)) };
+      } else if (pathname === "/admin/ai/accounts" && req.method === "GET") {
+        result = { ok: true, accounts: ai.list() };
+      } else if (pathname === "/admin/ai/models" && req.method === "GET") {
+        result = { ok: true, models: await ai.listModels() };
+      } else if (m && m[2] === "quota" && req.method === "POST") {
+        result = { ok: true, account: await ai.checkQuota(id) };
+      } else if (m && m[2] === "toggle" && req.method === "POST") {
+        result = { ok: true, account: ai.toggle(id) };
+      } else if (m && !m[2] && req.method === "DELETE") {
+        ai.remove(id);
+        result = { ok: true };
+      } else {
+        return false;
+      }
+    } catch (err) {
+      this._sendJson(res, err.status || 500, { ok: false, error: err.message });
+      return true;
+    }
+    this._sendJson(res, 200, result);
+    return true;
   }
 
   async _handleRequest(req, res) {
@@ -577,6 +612,10 @@ class MuseServer {
 
     if (pathname === "/admin/logs" && req.method === "GET") {
       return this._sendJson(res, 200, { logs: this.engine.getLogs(120) });
+    }
+
+    if (pathname.startsWith("/admin/ai/") && (await this._handleAiAccounts(req, res, pathname))) {
+      return;
     }
 
     if (pathname === "/admin/ai/test-gemini" && req.method === "POST") {
