@@ -159,6 +159,29 @@ test("clips + tắt âm thanh: không lọt thoại riêng, giữ lệnh im lặ
   }
 });
 
+test("clips + có tiếng: clip thoại rỗng không nhận thoại chung, nói không lời thoại", async () => {
+  const { sent } = await runCase({
+    prompt: "x",
+    duration: "20s",
+    audioMode: "on",
+    dialogue: "THOAI_CHUNG",
+    clips: [{ prompt: "P1", dialogue: "D1" }, { prompt: "P2", dialogue: "" }, { prompt: "P3" }],
+  });
+  assert.strictEqual(sent.length, 3);
+  for (const msg of sent) assert.ok(!msg.includes("THOAI_CHUNG"), "thoại chung lọt vào clip theo kế hoạch");
+  assert.ok(sent[0].includes('"D1"'));
+  for (const msg of sent.slice(1)) assert.ok(msg.includes("KHÔNG có lời thoại"), "clip thoại rỗng phải ghi không lời thoại");
+});
+
+test("clips: tin 1 ghi tổng thời lượng = số clip × độ dài clip", async () => {
+  const two = (await runCase({ prompt: "x", duration: "60s", clips: [{ prompt: "P1" }, { prompt: "P2" }] })).sent;
+  assert.ok(two[0].includes("MỘT video liền mạch dài 20 giây"), two[0]);
+  const three = (
+    await runCase({ prompt: "x", duration: "10s", clips: [{ prompt: "P1" }, { prompt: "P2" }, { prompt: "P3" }] })
+  ).sent;
+  assert.ok(three[0].includes("MỘT video liền mạch dài 15 giây"), three[0]);
+});
+
 test("/admin/generate chuyển clips sang engine; không gửi clips thì engine nhận null", async () => {
   const { MuseServer } = require("../src/server");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clip-plan-srv-"));

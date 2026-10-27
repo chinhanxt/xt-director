@@ -2679,13 +2679,14 @@ foreach ($p in $procs) {
     // Audio control: "" = no instruction (API callers), "on" = with dialogue (optional exact lines),
     // "nodialogue" = music/ambience only, "off" = silent (audio track stripped after download)
     const cleanDialogue = String(dialogue || "").trim();
+    const noDialogueInstruction =
+      "\n\n[ÂM THANH / AUDIO]: Video CÓ âm thanh nhưng KHÔNG có lời thoại: nhân vật không nói, không thuyết minh, không giọng người; chỉ có nhạc nền và tiếng môi trường phù hợp (no dialogue, no speech, no voiceover; background music and ambient sound only).";
     let audioInstruction = "";
     if (expect === "video" && audioMode === "off") {
       audioInstruction =
         "\n\n[ÂM THANH / AUDIO]: Video KHÔNG có âm thanh: không lời thoại, không thuyết minh, không giọng nói, không nhạc (silent video, no dialogue, no speech, no voiceover, no music).";
     } else if (expect === "video" && audioMode === "nodialogue") {
-      audioInstruction =
-        "\n\n[ÂM THANH / AUDIO]: Video CÓ âm thanh nhưng KHÔNG có lời thoại: nhân vật không nói, không thuyết minh, không giọng người; chỉ có nhạc nền và tiếng môi trường phù hợp (no dialogue, no speech, no voiceover; background music and ambient sound only).";
+      audioInstruction = noDialogueInstruction;
     } else if (expect === "video" && audioMode === "on") {
       audioInstruction = cleanDialogue
         ? `\n\n[ÂM THANH / AUDIO]: Video CÓ âm thanh. Nhân vật nói ĐÚNG NGUYÊN VĂN lời thoại sau, không thêm, không bớt, không dịch sang ngôn ngữ khác: "${cleanDialogue}"`
@@ -2733,10 +2734,16 @@ foreach ($p in $procs) {
         ? ` Lời thoại trên là cho TOÀN BỘ video: chia theo đúng thứ tự cho ${clipTotal} clip, clip này chỉ nói phần đầu.`
         : "";
     // Per-clip audio: "off" / "nodialogue" keep the shared instruction; otherwise the clip's own lines win.
-    const clipAudio = (lines) =>
-      lines && audioMode !== "off" && audioMode !== "nodialogue"
-        ? `\n\n[ÂM THANH / AUDIO]: Video CÓ âm thanh. Nhân vật nói ĐÚNG NGUYÊN VĂN lời thoại sau, không thêm, không bớt, không dịch sang ngôn ngữ khác: "${lines}"`
-        : audioInstruction;
+    // A planned clip with no lines of its own never inherits the shared dialogue.
+    const clipAudio = (lines) => {
+      if (audioMode === "off" || audioMode === "nodialogue") return audioInstruction;
+      if (lines) {
+        return `\n\n[ÂM THANH / AUDIO]: Video CÓ âm thanh. Nhân vật nói ĐÚNG NGUYÊN VĂN lời thoại sau, không thêm, không bớt, không dịch sang ngôn ngữ khác: "${lines}"`;
+      }
+      return audioMode === "on" ? noDialogueInstruction : audioInstruction;
+    };
+    // With a plan the real length is clipTotal × clipSec; the legacy path keeps the requested length.
+    const clipFilmSec = hasClipPlan ? clipTotal * clipSec : targetDurationSec;
     const buildClipPrompt = (k) => {
       const planned = hasClipPlan ? clipPlan[k - 1] : null;
       if (k === 1) {
@@ -2745,7 +2752,7 @@ foreach ($p in $procs) {
           : `${promptBody}${dialogueSplitNote}`;
         return (
           `Please generate a video (${clipSpecs}): ${firstBody}\n\n` +
-          `[CLIP 1/${clipTotal} · KHÔNG GHÉP]: Đây là clip 1 trên tổng ${clipTotal} clip của MỘT video liền mạch dài ${targetDurationSec} giây; ` +
+          `[CLIP 1/${clipTotal} · KHÔNG GHÉP]: Đây là clip 1 trên tổng ${clipTotal} clip của MỘT video liền mạch dài ${clipFilmSec} giây; ` +
           `các clip sẽ được tạo lần lượt trong chính cuộc trò chuyện này. Lượt này CHỈ tạo đúng 1 clip dài ${clipSec} giây cho phần mở đầu của kịch bản, ` +
           `KHÔNG tạo các clip khác, KHÔNG ghép video. ` +
           `(SNAPSHOT: this is clip 1 of a continuous film in this conversation. Generate it as a fresh video and keep its snapshot_id for the following clips.)` +
