@@ -36,3 +36,4 @@
 - 21:49 wave 20 (wozxvqhk6): #53, #54 build (nits from #47/#48 reviews).
 - 21:59 wave 20 (wozxvqhk6): #53 merged (8a6ac56), #54 merged (5f6e227). Board drained again.
 - 22:20 wave 21 (wt6u58k2z): #57 merged (7ccf5a7). Live check: SIGKILL app → uvicorn exited in 4s; relaunch leaves 1 uvicorn. Board drained.
+- 22:47 wave 22 (wsztcrey4): #59 merged (93b9ea3). Live: all 7 AI accounts now report Gemini quota (6×100%, 1×98.22%).
