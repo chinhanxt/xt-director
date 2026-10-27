@@ -6,7 +6,7 @@ const { optionsSummary, handoff, sessionImages } = require("../desktop/assets/sc
 test("tóm tắt Tùy chọn: provider · skill · số cảnh · thời lượng, bỏ skill trống", () => {
   assert.strictEqual(
     optionsSummary({ provider: "agy", skillName: "KOC review có thoại", count: "3", duration: "30s" }),
-    "agy · KOC review có thoại · 3 cảnh · 30s"
+    "Antigravity · KOC review có thoại · 3 cảnh · 30s"
   );
   assert.strictEqual(optionsSummary({ provider: "gemini", skillName: "", count: "5", duration: "20s" }), "Gemini · 5 cảnh · 20s");
 });

@@ -584,7 +584,7 @@
       const total = (acc.accounts || []).length;
       $("#sideAgyDot").classList.toggle("on", Boolean(proxy.on));
       $("#sideAgyReady").textContent = `${ready.gemini || 0}/${total}`;
-      line.title = `AI agy · proxy ${proxy.on ? "bật" : "tắt"} · sẵn sàng Gemini ${ready.gemini || 0}/${total} · Claude ${ready.claude || 0}/${total}`;
+      line.title = `Antigravity · proxy ${proxy.on ? "bật" : "tắt"} · sẵn sàng Gemini ${ready.gemini || 0}/${total} · Claude ${ready.claude || 0}/${total}`;
       line.classList.remove("hidden");
     } catch {
       line.classList.add("hidden");
@@ -746,7 +746,7 @@
       sel.innerHTML = `<option value="">Chưa chọn</option>`;
       for (const m of models) sel.add(new Option(m, m));
     } catch (err) {
-      sel.title = `Không đọc được danh sách model agy: ${err.message}`;
+      sel.title = `Không đọc được danh sách model Antigravity: ${err.message}`;
     }
     setAiModelValue(cur);
   }
@@ -2823,7 +2823,7 @@ curl ${baseUrlV1}/videos \\
           provider === "gemini"
             ? `Gemini (${model}) đang viết…`
             : provider === "agy"
-            ? `agy đang viết…`
+            ? `Antigravity đang viết…`
             : provider === "claude"
             ? `Claude đang viết…`
             : `Muse-Spark đang viết…`
@@ -2837,7 +2837,7 @@ curl ${baseUrlV1}/videos \\
           try {
             const q = await api("/admin/ai/agy-queue");
             if (agyQueuePoll)
-              setBtnText(btn, q.waiting ? "AI đang bận việc khác, đang xếp hàng…" : "agy đang viết…");
+              setBtnText(btn, q.waiting ? "AI đang bận việc khác, đang xếp hàng…" : "Antigravity đang viết…");
           } catch (_err) {
             // giữ chữ cũ
           }
@@ -2899,7 +2899,7 @@ curl ${baseUrlV1}/videos \\
             res.provider === "gemini"
               ? `Google Gemini (${res.model})`
               : res.provider === "agy"
-              ? `agy (${res.model})`
+              ? `Antigravity (${res.model})`
               : res.provider === "claude"
               ? "Claude"
               : "Muse-Spark"

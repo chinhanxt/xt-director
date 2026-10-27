@@ -77,9 +77,9 @@
             <i data-lucide="loader"></i>
             <strong id="sideRunningTasks">0 luồng</strong>
           </div>
-          <div class="stat-line hidden" id="sideAgyLine" title="AI agy">
+          <div class="stat-line hidden" id="sideAgyLine" title="AI Antigravity">
             <i data-lucide="bot"></i>
-            <span>AI agy <span class="agy-dot" id="sideAgyDot"></span></span>
+            <span>Antigravity <span class="agy-dot" id="sideAgyDot"></span></span>
             <strong id="sideAgyReady"></strong>
           </div>
 
@@ -514,7 +514,7 @@
             <summary>
               <span class="dx-title"><i data-lucide="bot"></i>Tài khoản AI <span class="new-pill">Mới</span></span>
               <span class="tb-sep"></span>
-              <label class="switch" data-stop title="Proxy xoay vòng 127.0.0.1:18639. Tắt thì agy báo proxy tắt">
+              <label class="switch" data-stop title="Proxy xoay vòng 127.0.0.1:18639. Tắt thì Antigravity báo proxy tắt">
                 <input type="checkbox" id="proxySwitch" /><span id="proxyState">Proxy tắt</span>
               </label>
               <span class="tb-sep"></span>
@@ -556,7 +556,7 @@
               <div class="card-head">
                 <div class="seg" role="group" aria-label="Khung chat">
                   <button class="seg-btn is-active" type="button" data-chat-tab="muse" title="Chat Muse-Spark như cũ"><i data-lucide="message-circle"></i>Muse chat</button>
-                  <button class="seg-btn" type="button" data-chat-tab="agent" title="Hỏi đủ thông tin rồi tạo luồng Đạo diễn AI · dùng agy qua FlowFit"><i data-lucide="bot"></i>Trợ lý</button>
+                  <button class="seg-btn" type="button" data-chat-tab="agent" title="Hỏi đủ thông tin rồi tạo luồng Đạo diễn AI · dùng Antigravity qua FlowFit"><i data-lucide="bot"></i>Trợ lý</button>
                 </div>
                 <div class="head-actions">
                   <select id="chatModelSelect" class="select sm tab-muse">
@@ -622,7 +622,7 @@
                     <label class="field">
                       <span class="field-label">AI viết</span>
                       <select id="scriptProviderSelect" class="select">
-                        <option value="agy" title="agy qua proxy tài khoản AI của app">agy</option>
+                        <option value="agy" title="Antigravity qua proxy tài khoản AI của app">Antigravity</option>
                         <option value="gemini" selected>Gemini</option>
                         <option value="claude">Claude (CLI trên máy)</option>
                         <option value="muse-spark">Muse-Spark</option>
@@ -635,7 +635,7 @@
                         <option value="gemini-2.5-pro">gemini-2.5-pro</option>
                         <option value="gemini-2.0-flash">gemini-2.0-flash</option>
                       </select>
-                      <select id="scriptAgyModelSelect" class="select" style="display: none" title="Model agy · để trống dùng model mặc định trong Cài đặt">
+                      <select id="scriptAgyModelSelect" class="select" style="display: none" title="Model Antigravity · để trống dùng model mặc định trong Cài đặt">
                         <option value="">Mặc định · Cài đặt</option>
                       </select>
                     </label>
@@ -968,10 +968,10 @@
           </div>
 
           <div class="card">
-            <div class="card-head"><span class="card-title"><i data-lucide="bot"></i>AI agy <span class="new-pill">Mới</span></span></div>
+            <div class="card-head"><span class="card-title"><i data-lucide="bot"></i>Antigravity <span class="new-pill">Mới</span></span></div>
             <div class="field-grid two">
               <label class="field">
-                <span class="field-label" title="Dùng cho đạo diễn, QC, trợ lý. Danh sách lấy từ agy models">Model mặc định</span>
+                <span class="field-label" title="Dùng cho đạo diễn, QC, trợ lý. Danh sách lấy từ Antigravity">Model mặc định</span>
                 <select id="setAiModel" class="select"><option value="">Chưa chọn</option></select>
               </label>
               <div class="field">

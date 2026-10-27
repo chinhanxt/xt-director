@@ -275,7 +275,7 @@ async function main() {
         agyModel: true, geminiModel: false, key: false,
         models: ["Mặc định · Cài đặt", "gemini-3.8-flash-high", "gemini-3.8-flash-medium", "gemini-3.8-flash-low", "claude-sonnet-4-6"],
         skills: ["Không dùng", "KOC review có thoại", "Unbox"],
-        sub: "agy · KOC review có thoại · 3 cảnh · 30s",
+        sub: "Antigravity · KOC review có thoại · 3 cảnh · 30s",
       });
     });
 
@@ -354,7 +354,7 @@ async function main() {
       await ev(`document.querySelector('#scriptTplList [data-tpl-use]:last-child').click()`);
       await waitFor(`document.querySelector('#scriptSkillSelect').value==='unbox'`);
       const s = await ev(`return [document.querySelector('#scriptTopicInput').value, document.querySelector('#scriptResultOutput').value, document.querySelector('#scriptOptionsSub').textContent]`);
-      assert.deepStrictEqual(s, ["Unbox tai nghe", "Mở hộp tai nghe, cận cảnh hộp sạc, đeo thử và cười.", "agy · Unbox · 3 cảnh · 30s"]);
+      assert.deepStrictEqual(s, ["Unbox tai nghe", "Mở hộp tai nghe, cận cảnh hộp sạc, đeo thử và cười.", "Antigravity · Unbox · 3 cảnh · 30s"]);
     });
 
     await check("Tạo luồng: sang Đạo diễn AI, điền brief, chuyển ảnh SP + KOL của phiên, tự viết storyboard 1 lần", async () => {
