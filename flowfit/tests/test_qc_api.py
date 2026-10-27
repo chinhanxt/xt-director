@@ -340,3 +340,69 @@ async def test_qc_rejects_unknown_audio_mode(api):
         r = await client.post("/api/qc", json={**body, "audio_mode": "loud"})
     assert r.status_code == 422
     assert calls() == []
+
+
+# #71: Không thoại = chỉ tiếng môi trường, nhạc ghép ở Hậu kỳ; chú thích trong transcript không phải lời nói.
+@pytest.mark.asyncio
+async def test_qc_background_music_in_no_dialogue_mode_fails_audio(api):
+    module, client, respond, calls, body = api
+    respond(reply(music=True, score=9))
+    async with client:
+        r = await client.post("/api/qc", json={**body, "audio_mode": "nodialogue"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["audio_ok"] is False and out["pass"] is False
+    prompt = calls()[0]["prompt"]
+    assert "không nhạc nền" in prompt and "nhạc nền và tiếng môi trường là đúng" not in prompt
+    assert '"music"' in prompt
+
+
+@pytest.mark.asyncio
+async def test_qc_background_music_fails_audio_in_dialogue_mode_too(api):
+    module, client, respond, calls, body = api
+    respond(reply(music=True, transcript="Váy này mặc mát lắm"))
+    async with client:
+        r = await client.post("/api/qc", json={**body, "dialogue": "Váy này mặc mát lắm", "audio_mode": "on"})
+    assert r.json()["audio_ok"] is False
+
+
+@pytest.mark.asyncio
+async def test_qc_music_the_user_asked_for_is_allowed(api):
+    module, client, respond, calls, body = api
+    respond(reply(music=True))
+    async with client:
+        r = await client.post("/api/qc", json={**body, "audio_mode": "nodialogue",
+                                               "prompt": "She dances to upbeat pop music in the street."})
+    out = r.json()
+    assert out["audio_ok"] is True and out["pass"] is True
+
+
+@pytest.mark.asyncio
+async def test_qc_no_music_prompt_does_not_count_as_asking_for_music(api):
+    module, client, respond, calls, body = api
+    respond(reply(music=True))
+    async with client:
+        r = await client.post("/api/qc", json={**body, "audio_mode": "nodialogue",
+                                               "prompt": "She turns slowly. Quiet room tone, no music."})
+    assert r.json()["audio_ok"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["off", "nodialogue"])
+@pytest.mark.parametrize("transcript", ["[nhạc nền]", "(tiếng gió)", "♪", "[nhạc nền] (tiếng gió) ♪"])
+async def test_qc_transcript_annotations_are_not_speech(api, mode, transcript):
+    module, client, respond, calls, body = api
+    respond(reply(transcript=transcript))
+    async with client:
+        r = await client.post("/api/qc", json={**body, "audio_mode": mode})
+    out = r.json()
+    assert out["dialogue_ok"] is True and out["pass"] is True
+
+
+@pytest.mark.asyncio
+async def test_qc_speech_next_to_annotation_still_fails_in_muted_mode(api):
+    module, client, respond, calls, body = api
+    respond(reply(transcript="[nhạc nền] Mua ngay kẻo hết"))
+    async with client:
+        r = await client.post("/api/qc", json={**body, "audio_mode": "off"})
+    assert r.json()["dialogue_ok"] is False

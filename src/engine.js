@@ -16,7 +16,7 @@ const MUSE_NEW_THREAD = "https://muse.ai/thread/new";
 const AUDIO_OFF_INSTRUCTION =
   "\n\n[ÂM THANH / AUDIO]: Video KHÔNG có âm thanh: không lời thoại, không thuyết minh, không giọng nói, không nhạc (silent video, no dialogue, no speech, no voiceover, no music).";
 const AUDIO_NODIALOGUE_INSTRUCTION =
-  "\n\n[ÂM THANH / AUDIO]: Video CÓ âm thanh nhưng KHÔNG có lời thoại: nhân vật không nói, không thuyết minh, không giọng người; chỉ có nhạc nền và tiếng môi trường phù hợp (no dialogue, no speech, no voiceover; background music and ambient sound only).";
+  "\n\n[ÂM THANH / AUDIO]: Video CÓ âm thanh nhưng KHÔNG có lời thoại: nhân vật không nói, không thuyết minh, không giọng người; KHÔNG nhạc nền; chỉ tiếng môi trường và tiếng động tự nhiên của cảnh (no dialogue, no speech, no voiceover, no music; natural ambient and action sounds only).";
 
 function qualitySpec(quality) {
   const q = String(quality || "4K").toUpperCase();
@@ -2697,7 +2697,7 @@ foreach ($p in $procs) {
       : "";
 
     // Audio control: "" = no instruction (API callers), "on" = with dialogue (optional exact lines),
-    // "nodialogue" = music/ambience only, "off" = silent (audio track stripped after download)
+    // "nodialogue" = ambience only, no music (music is added in post), "off" = silent (audio track stripped after download)
     const cleanDialogue = String(dialogue || "").trim();
     const noDialogueInstruction = AUDIO_NODIALOGUE_INSTRUCTION;
     let audioInstruction = "";

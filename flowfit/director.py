@@ -174,6 +174,17 @@ def count_syllables(text: str) -> int:
     return len(re.findall(r"[0-9A-Za-zÀ-ỹđĐ]+", text or ""))
 
 
+def spoken_syllables(transcript: str) -> int:
+    """Âm tiết lời nói thật: bỏ chú thích kiểu `[nhạc nền]`, `(tiếng gió)`, `♪`."""
+    return count_syllables(re.sub(r"\[[^\]]*\]|\([^)]*\)|（[^）]*）|[♪♫♬]", " ", transcript or ""))
+
+
+def asks_for_music(prompt: str) -> bool:
+    """Prompt tự yêu cầu nhạc (bỏ qua các cụm phủ định như `no music`, `không nhạc`)."""
+    text = re.sub(r"\b(no|without)\s+(background\s+)?music\b|không\s+(có\s+)?nhạc(\s+nền)?", " ", (prompt or "").lower())
+    return bool(re.search(r"\bmusic\b|\bnhạc\b", text))
+
+
 STORYBOARD_SPEC = """{
   "kol_bible": "mô tả KOL bằng tiếng Anh (giới tính, tuổi, tóc, da, khuôn mặt, vóc dáng)",
   "product_bible": "mô tả sản phẩm cực chi tiết bằng tiếng Anh (loại, màu chính xác, chất liệu, hoạ tiết, phom, chi tiết nhận diện)",
@@ -361,8 +372,9 @@ VIDEO_QC_SPEC = """{
   "motion_ok": true/false,       // chuyển động đúng ý prompt, không đứng im cả clip, không giật cục
   "end_frame_ok": true/false,    // khung cuối rõ nét, thấy mặt + sản phẩm (để nối cảnh sau)
   "dialogue_ok": true/false,     // lời nói đúng yêu cầu âm thanh (xem mục ÂM THANH)
-  "audio_ok": true/false,        // tiếng rõ, không méo, nhạc nền đúng chế độ
-  "transcript": "nguyên văn lời nói nghe được (tiếng gốc), rỗng nếu không ai nói",
+  "audio_ok": true/false,        // tiếng rõ, không méo, không nhạc nền (trừ khi prompt tự yêu cầu nhạc)
+  "music": true/false,           // clip có nhạc nền / giai điệu (true) hay chỉ tiếng môi trường, lời nói (false)
+  "transcript": "nguyên văn lời nói nghe được (tiếng gốc), rỗng nếu không ai nói; không ghi chú thích như [nhạc nền]",
   "score": 0-10,
   "issues": "lỗi cụ thể (tiếng Việt), rỗng nếu không có",
   "fix": "1 câu tiếng Anh thêm vào prompt chuyển động để sửa (rỗng nếu đạt)"
@@ -389,7 +401,7 @@ def audio_brief(dialogue: str | None, audio_mode: str) -> str:
     if audio_mode == "off":
         want = "TẮT TIẾNG: không ai được nói; clip câm hoặc chỉ tiếng môi trường nhỏ."
     elif audio_mode == "nodialogue":
-        want = "KHÔNG THOẠI: không ai được nói, không thuyết minh; nhạc nền và tiếng môi trường là đúng yêu cầu."
+        want = "KHÔNG THOẠI: không ai được nói, không thuyết minh, không nhạc nền; chỉ tiếng môi trường và tiếng động tự nhiên."
     elif dialogue is None:
         want = ("THOẠI TỰ DO: luồng này không có kịch bản thoại cho từng clip, nhân vật nói lời gì cũng được. "
                 "Chỉ chấm: có người nói thì câu không bị cắt ở cuối clip, giọng rõ; nhạc nền lấn giọng là sai. "
@@ -399,7 +411,8 @@ def audio_brief(dialogue: str | None, audio_mode: str) -> str:
                 "không bị cắt ở cuối clip, khẩu hình khớp tương đối. Nhạc nền lấn giọng là sai.")
     else:
         want = "CÓ THOẠI nhưng clip này không có câu nào: không ai được nói. Nhạc nền lấn tiếng là sai."
-    return f"## ÂM THANH (chế độ `{audio_mode}`)\n{want}"
+    music = "Nhạc nền: clip không được có nhạc (nhạc ghép ở Hậu kỳ), trừ khi prompt tự yêu cầu nhạc."
+    return f"## ÂM THANH (chế độ `{audio_mode}`)\n{want}\n{music}"
 
 
 def validate_video_qc(data: dict) -> list[str]:
@@ -450,8 +463,10 @@ Trả về DUY NHẤT một khối ```json:
             data = None
         if data is not None and not data["watched"]:
             data = None
-        if data is not None and audio_mode in ("nodialogue", "off") and count_syllables(data["transcript"]):
+        if data is not None and audio_mode in ("nodialogue", "off") and spoken_syllables(data["transcript"]):
             data["dialogue_ok"] = False
+        if data is not None and data.get("music") is True and not asks_for_music(video_prompt):
+            data["audio_ok"] = False
     if data is None:
         data = await ask_json(prompt(False), {**refs, "frames.jpg": sheet}, lambda d: validate_qc(d, FRAME_KEYS),
                               attempts=2, models=models)
