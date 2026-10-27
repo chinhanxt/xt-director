@@ -233,6 +233,32 @@ class AiAccounts {
     });
   }
 
+  // Access token cho proxy (cache trong RAM tới 1 phút trước hạn). Refresh token hỏng thì DIE.
+  async accessToken(id) {
+    this.tokens = this.tokens || new Map();
+    const hit = this.tokens.get(id);
+    if (hit && this.now() < hit.expiresAt - 60000) return hit.token;
+    const acc = this._load().find((a) => a.id === id);
+    if (!acc) throw new AiError(404, "Không tìm thấy tài khoản AI");
+    const { id: cid, secret } = this._oauth();
+    let tok;
+    try {
+      tok = await this._postForm({ client_id: cid, client_secret: secret, grant_type: "refresh_token", refresh_token: acc.refreshToken });
+    } catch (err) {
+      if (err.status === 400 || err.status === 401) {
+        this._update(id, (a) => { a.status = "DIE"; a.lastError = `refresh token hỏng: ${err.message}`; });
+      }
+      throw err;
+    }
+    this.tokens.set(id, { token: tok.access_token, expiresAt: this.now() + (tok.expires_in || 3600) * 1000 });
+    return tok.access_token;
+  }
+
+  // Proxy ghi nhận một lượt dùng (chọn tài khoản dùng lâu nhất chưa dùng theo lastUsedAt).
+  markUsed(id) {
+    return this._update(id, (a) => { a.uses = (a.uses || 0) + 1; a.lastUsedAt = this.now(); });
+  }
+
   toggle(id) {
     return this._update(id, (a) => { a.status = a.status === "PAUSED" ? "LIVE" : "PAUSED"; });
   }
