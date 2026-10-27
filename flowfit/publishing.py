@@ -1,0 +1,465 @@
+"""Approved MP4 snapshots, one durable queue, and isolated AutoSocial workers."""
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import signal
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from post_plan import read_json
+from publish_store import Conflict, Store, encoded
+
+ROOT = Path(__file__).resolve().parent
+ID = r'^[a-f0-9]{12}$'
+SHA = r'^[a-f0-9]{64}$'
+logger = logging.getLogger(__name__)
+
+
+def digest(path):
+    with Path(path).open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def approved_source(root, jobs, source):
+    """Biên nhận của bản hậu kỳ đã duyệt; chỉ bản này được vào hàng đợi đăng."""
+    job = next((j for j in jobs.values() if j.get('final') == source and j['status'] == 'done'), None)
+    if not job:
+        raise HTTPException(409, 'Chọn bản hậu kỳ đã được Reviewer duyệt')
+    folder = Path(root) / job['id']
+    video, receipt_file = folder / 'result.mp4', folder / 'receipt.json'
+    if any(p.is_symlink() or not p.is_file() for p in (video, receipt_file)):
+        raise HTTPException(409, 'Bản đã duyệt không còn hợp lệ')
+    crew = read_json(receipt_file).get('crew') or {}
+    sha = digest(video)
+    if sha != crew.get('resultSha256'):
+        raise HTTPException(409, 'Video đã đổi sau khi duyệt, cần kiểm lại')
+    qa = next((p for p in (folder / 'crew').glob('qa-*.json')
+               if p.is_file() and not p.is_symlink() and digest(p) == crew.get('qaSha256')), None)
+    decision = read_json(qa) if qa else {}
+    if decision.get('accepted') is not True or decision.get('result_sha256') != sha:
+        raise HTTPException(409, 'Thiếu báo cáo QA hợp lệ cho video này')
+    return {'path': video, 'video_sha256': sha, 'qa_sha256': digest(qa)}
+
+
+def process_start(pid):
+    try:
+        return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def group_alive(pgid):
+    for path in Path('/proc').glob('[0-9]*/stat'):
+        try:
+            fields = path.read_text().rsplit(')', 1)[1].split()
+            if int(fields[2]) == pgid and fields[0] != 'Z': return True
+        except (OSError, ValueError, IndexError): pass
+    return False
+
+
+class AccountIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
+    platform: Literal['tiktok', 'instagram', 'youtube'] = 'tiktok'
+    label: str = Field(min_length=1, max_length=60)
+    username: str = Field(min_length=1, max_length=31)
+
+    @model_validator(mode='after')
+    def identity(self):
+        if self.platform == 'youtube':
+            if not re.fullmatch(r'UC[A-Za-z0-9_-]{22}', self.username):
+                raise ValueError('YouTube cần channel ID bắt đầu bằng UC, không dùng @handle')
+        else:
+            pattern = r'@?[A-Za-z0-9._]{1,30}' if self.platform == 'instagram' else r'@?[A-Za-z0-9._]{2,24}'
+            if not re.fullmatch(pattern, self.username): raise ValueError('Tên tài khoản không hợp lệ')
+            self.username = self.username.lstrip('@').lower()
+        return self
+
+
+class PublishIn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    request_id: str = Field(min_length=8, max_length=80, pattern=r'^[A-Za-z0-9_-]+$')
+    source: str = Field(min_length=1, max_length=500)
+    account_id: str = Field(pattern=ID)
+    caption: str = Field(max_length=2200)
+    scheduled_at: datetime | None = None
+    timezone: str = Field(default='Asia/Ho_Chi_Minh', max_length=80)
+    confirmed: Literal[True]
+    repost_of: str | None = Field(default=None, pattern=ID)
+    made_for_kids: bool | None = Field(default=None, strict=True)
+
+    @field_validator('confirmed', mode='before')
+    @classmethod
+    def explicit_confirmation(cls, value):
+        if value is not True: raise ValueError('Cần xác nhận đăng bài')
+        return value
+
+    @model_validator(mode='after')
+    def validate_time(self):
+        if self.scheduled_at and self.scheduled_at.utcoffset() is None:
+            raise ValueError('Giờ đăng phải có múi giờ')
+        try: ZoneInfo(self.timezone)
+        except (ZoneInfoNotFoundError, ValueError) as exc: raise ValueError('Múi giờ không hợp lệ') from exc
+        if '\x00' in self.caption: raise ValueError('Nội dung không hợp lệ')
+        return self
+
+
+class Publishing:
+    def __init__(self, data: Path, source_receipt, *, worker_path=None, enabled=False):
+        self.data = data.resolve()
+        self.root = self.data.parent / '.publishing-runtime'
+        self.store = Store(self.root)
+        self.source_receipt = source_receipt
+        self.worker = Path(worker_path or ROOT / 'publishing-worker.cjs').resolve()
+        self.enabled = enabled
+        self.tasks, self.processes = {}, {}
+        self.blocked = set()
+        self.scheduler = None
+        self.stopping = False
+        self.start_lock = asyncio.Lock()
+        self.router = APIRouter(prefix='/api/publishing', tags=['publishing'])
+        for path, handler, methods in [('/accounts', self.accounts, ['GET']),
+            ('/accounts', self.add_account, ['POST']), ('/accounts/{id}/login', self.login, ['POST']),
+            ('/jobs', self.jobs, ['GET']), ('/jobs', self.create, ['POST']),
+            ('/jobs/{id}', self.get, ['GET']), ('/jobs/{id}/cancel', self.cancel, ['POST']),
+            ('/jobs/{id}/video', self.video, ['GET']),
+            ('/jobs/{id}/reconcile', self.reconcile, ['POST'])]:
+            self.router.add_api_route(path, handler, methods=methods)
+
+    def public(self, job):
+        p = job['payload']
+        receipt = job['receipt'] or {}
+        return {'id': job['id'], 'request_id': job['request_id'], 'account_id': job['account_id'],
+                'platform': p['platform'], 'source': p['source'], 'caption': p['caption'],
+                'video_sha256': p['video_sha256'], 'qa_sha256': p['qa_sha256'],
+                'scheduled_at': datetime.fromtimestamp(job['scheduled'], timezone.utc).isoformat(),
+                'timezone': p['timezone'], 'status': job['state'], 'attempt': job['attempt'],
+                'post_id': receipt.get('post_id'), 'post_url': receipt.get('post_url'),
+                'made_for_kids': p.get('made_for_kids'),
+                'archive_pending': bool(job['archive_pending']), 'error': job['error']}
+
+    async def video(self, id: str):
+        self.job(id)
+        path = self.root / 'jobs' / id / 'video.mp4'
+        if path.is_symlink() or not path.is_file():
+            raise HTTPException(404, 'Không còn bản chờ đăng')
+        return FileResponse(path, media_type='video/mp4')
+
+    def require_enabled(self):
+        if not self.enabled: raise HTTPException(503, 'Chưa bật đăng bài trên máy này')
+
+    def account(self, id):
+        try: return self.store.account(id)
+        except KeyError as exc: raise HTTPException(404, 'Không tìm thấy tài khoản') from exc
+
+    def job(self, id):
+        try: return self.store.get(id)
+        except KeyError as exc: raise HTTPException(404, 'Không tìm thấy lịch đăng') from exc
+
+    async def accounts(self):
+        return {'enabled': self.enabled, 'platforms': ['tiktok', 'instagram', 'youtube'], 'accounts': self.store.accounts()}
+
+    async def add_account(self, body: AccountIn):
+        try: return self.store.add_account(body.platform, body.label, body.username)
+        except Conflict as exc: raise HTTPException(409, str(exc)) from exc
+
+    async def login(self, id: str):
+        self.require_enabled()
+        account = self.account(id)
+        token = self.store.claim(account_id=id)
+        if not token: raise HTTPException(409, 'Tài khoản đang được sử dụng')
+        self.store.account_status(id, 'connecting')
+        task = asyncio.create_task(self.login_worker(account, token))
+        self.tasks['login:' + id] = task
+        return self.store.account(id)
+
+    async def login_worker(self, account, token):
+        try:
+            receipt = await self.run_worker(account, token, 'login')
+            good = receipt.get('status') == 'ready' and receipt.get('username') == account['username']
+            self.store.account_status(account['id'], 'ready' if good else 'disconnected',
+                                      '' if good else 'Chưa xác nhận đúng tài khoản; đăng nhập lại')
+        except (Exception, asyncio.CancelledError):
+            self.store.account_status(account['id'], 'disconnected', 'Phiên đăng nhập đã đóng')
+        finally:
+            if token not in self.blocked: self.store.release(token)
+            self.tasks.pop('login:' + account['id'], None)
+
+    async def jobs(self):
+        return [self.public(j) for j in self.store.jobs()]
+
+    async def get(self, id: str):
+        return self.public(self.job(id))
+
+    async def create(self, body: PublishIn):
+        self.require_enabled()
+        request = body.model_dump(mode='json')
+        async with self.start_lock:
+            old = self.store.request(body.request_id)
+            if old:
+                if {'made_for_kids': None, **old['payload']['request']} != request:
+                    raise HTTPException(409, 'Mã yêu cầu đã dùng cho nội dung khác')
+                return self.public(old)
+            account = self.account(body.account_id)
+            if account['platform'] == 'youtube' and body.made_for_kids is None:
+                raise HTTPException(400, 'Chọn video có dành cho trẻ em hay không')
+            if account['status'] != 'ready': raise HTTPException(409, 'Đăng nhập đúng tài khoản trước khi lên lịch')
+            when = body.scheduled_at.timestamp() if body.scheduled_at else time.time()
+            if when < time.time() - 5: raise HTTPException(400, 'Chọn giờ đăng mới')
+            if body.repost_of and self.job(body.repost_of)['state'] != 'published':
+                raise HTTPException(409, 'Chỉ đăng lại bài đã xác nhận')
+            approval = self.source_receipt(body.source)
+            if asyncio.iscoroutine(approval): approval = await approval
+            path = Path(approval['path']).resolve()
+            out = self.data / 'out'
+            if (not path.is_relative_to(out) or not path.is_file() or path.suffix.lower() != '.mp4'
+                    or path.stat().st_size > 300 * 1024 * 1024):
+                raise HTTPException(400, 'Chọn video hợp lệ đã duyệt')
+            if any(not isinstance(approval.get(k), str) or len(approval[k]) != 64
+                   or any(c not in '0123456789abcdef' for c in approval[k]) for k in ('video_sha256', 'qa_sha256')):
+                raise HTTPException(409, 'Thiếu bằng chứng duyệt video')
+            if shutil.disk_usage(self.root).free < path.stat().st_size + 64 * 1024 * 1024:
+                raise HTTPException(507, 'Không đủ chỗ để giữ bản chờ đăng')
+            job_id = uuid.uuid4().hex[:12]
+            folder = self.root / 'jobs' / job_id
+            folder.mkdir(parents=True, mode=0o700)
+            try:
+                copy = asyncio.create_task(asyncio.to_thread(shutil.copyfile, path, folder / 'video.mp4'))
+                try: await asyncio.shield(copy)
+                except asyncio.CancelledError:
+                    await asyncio.gather(copy, return_exceptions=True)
+                    raise
+                if await asyncio.to_thread(digest, folder / 'video.mp4') != approval['video_sha256']:
+                    raise HTTPException(409, 'Video đã đổi sau khi duyệt')
+                frozen = {'video_sha256': approval['video_sha256'], 'qa_sha256': approval['qa_sha256']}
+                (folder / 'approval.json').write_text(encoded(frozen))
+                payload = {**request, **frozen, 'request': request, 'platform': account['platform'],
+                           'username': account['username'], 'approval_sha256': digest(folder / 'approval.json')}
+                dedupe = hashlib.sha256(encoded([account['id'], frozen['video_sha256'], body.caption,
+                    request['scheduled_at'], body.request_id if body.repost_of else None]).encode()).hexdigest()
+                try: result = self.store.insert(job_id, body.request_id, payload, dedupe, when)
+                except Conflict as exc: raise HTTPException(409, str(exc)) from exc
+                if result['id'] != job_id: shutil.rmtree(folder)
+            except BaseException:
+                shutil.rmtree(folder, ignore_errors=True)
+                raise
+            return self.public(result)
+
+    async def cancel(self, id: str):
+        job = self.job(id)
+        if self.store.cancel_waiting(id): return self.public(self.job(id))
+        task = self.tasks.get(id)
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        elif job['state'] not in ('published', 'cancelled', 'unknown'):
+            raise HTTPException(409, 'Cần đối soát worker trước khi hủy')
+        return self.public(self.job(id))
+
+    async def reconcile(self, id: str):
+        self.require_enabled()
+        job = self.job(id)
+        if job['state'] != 'unknown': raise HTTPException(409, 'Chỉ đối soát bài chưa xác nhận')
+        token = self.store.claim(job_id=id)
+        if not token: raise HTTPException(409, 'Tài khoản đang được sử dụng')
+        self.tasks[id] = asyncio.create_task(self.execute(id, token, 'reconcile'))
+        return self.public(self.job(id))
+
+    async def tick(self):
+        if not self.enabled or self.stopping: return
+        now = time.time()
+        self.store.fail_late(now)
+        for job in reversed(self.store.jobs()):
+            if job['state'] != 'scheduled' or job['scheduled'] > now: continue
+            token = self.store.claim(job_id=job['id'])
+            if token: self.tasks[job['id']] = asyncio.create_task(self.execute(job['id'], token))
+
+    def archive(self, job_id):
+        folder = self.root / 'jobs' / job_id
+        (folder / 'published.json').write_text(encoded(self.store.get(job_id)['receipt']))
+
+    async def execute(self, id, token, action='publish'):
+        job = self.store.get(id)
+        folder = self.root / 'jobs' / id
+        try:
+            if (digest(folder / 'video.mp4') != job['payload']['video_sha256']
+                    or digest(folder / 'approval.json') != job['payload']['approval_sha256']):
+                raise ValueError('Bản chờ đăng hoặc bằng chứng duyệt đã đổi')
+            account = self.store.account(job['account_id'])
+            receipt = await self.run_worker(account, token, action, job)
+            state = receipt.get('status')
+            if state == 'published' and valid_receipt(receipt, account, job):
+                self.store.transition(id, token, 'published', receipt=receipt, archive_pending=True)
+                try:
+                    self.archive(id)
+                    self.store.archive_status(id, False)
+                except OSError:
+                    pass
+            elif state == 'failed' and receipt.get('pre_submit') is True and self.store.get(id)['state'] == 'uploading':
+                messages = {'login': 'Đăng nhập lại đúng tài khoản', 'integrity': 'Video đã đổi; tạo lại yêu cầu',
+                            'dependency': 'Thiếu Playwright hoặc Chromium trên máy', 'network': 'Chưa kết nối được nền tảng'}
+                self.store.transition(id, token, 'failed', receipt=receipt,
+                                      error=messages.get(receipt.get('code'), 'Chưa đăng; kiểm tra uploader'))
+                # Retry only a proven network failure before submit, at most two retries.
+                if receipt.get('retryable') is True and job['attempt'] < 3:
+                    self.store.transition(id, token, 'scheduled', error='Đang thử lại trước bước đăng')
+            else:
+                self.store.transition(id, token, 'unknown', receipt=receipt, error='Chưa xác nhận bài đăng; cần đối soát')
+        except asyncio.CancelledError:
+            state = self.store.get(id)['state']
+            self.store.transition(id, token, 'unknown' if state == 'submitting' or action == 'reconcile' else 'cancelled',
+                                  error='Đã dừng; cần đối soát' if state == 'submitting' else '')
+            raise
+        except Exception:
+            state = self.store.get(id)['state']
+            self.store.transition(id, token, 'unknown' if state in ('submitting', 'unknown') else 'failed',
+                                  error='Worker bị gián đoạn; kiểm tra trước khi thử lại')
+        finally:
+            if token not in self.blocked: self.store.release(token)
+            self.tasks.pop(id, None)
+
+    async def run_worker(self, account, token, action, job=None):
+        profile = self.root / 'profiles' / account['id']
+        profile.mkdir(parents=True, exist_ok=True, mode=0o700)
+        payload = {'action': action, 'profile': str(profile), 'username': account['username'],
+                   'platform': account['platform'], 'account_id': account['id'], 'token': token}
+        if job:
+            payload.update(video=str(self.root / 'jobs' / job['id'] / 'video.mp4'),
+                           video_sha256=job['payload']['video_sha256'], caption=job['payload']['caption'],
+                           created=job['created'], receipt=job['receipt'], made_for_kids=job['payload'].get('made_for_kids'))
+        env = {k: v for k, v in os.environ.items() if k in ('PATH', 'HOME', 'DISPLAY', 'XAUTHORITY', 'LANG',
+               'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'PLAYWRIGHT_BROWSERS_PATH', 'FLOWFIT_PLAYWRIGHT_MODULE')}
+        env['FLOWFIT_AUTOSOCIAL_WORKER'] = '1'
+        module = env.get('FLOWFIT_PLAYWRIGHT_MODULE')
+        if not module:
+            candidates = [ROOT.parent / 'node_modules/playwright/package.json',
+                          Path.home() / 'xT/desk/node_modules/playwright/package.json']
+            module = str(next((p for p in candidates if p.is_file()), ''))
+        if module:
+            env['FLOWFIT_PLAYWRIGHT_MODULE'] = module
+            env['NODE_PATH'] = str(Path(module).resolve().parent.parent)
+        spawn = asyncio.create_task(asyncio.create_subprocess_exec('node', str(self.worker), stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, start_new_session=True,
+                    limit=128 * 1024, env=env))
+        interrupted = False
+        try: process = await asyncio.shield(spawn)
+        except asyncio.CancelledError:
+            process = await spawn
+            interrupted = True
+        try:
+            self.processes[token] = process
+            self.store.attach(token, process.pid, process_start(process.pid))
+            if interrupted: raise asyncio.CancelledError
+            process.stdin.write((encoded(payload) + '\n').encode())
+            await process.stdin.drain()
+            receipt = None
+            async with asyncio.timeout(360 if action == 'login' else 600):
+                while line := await process.stdout.readline():
+                    event = json.loads(line)
+                    if event.get('phase') == 'submitting':
+                        if not job or action != 'publish': raise ValueError('Unexpected submit')
+                        if not self.store.transition(job['id'], token, 'submitting'): raise ValueError('Expired claim')
+                        process.stdin.write(b'{"ack":"submitting"}\n')
+                        await process.stdin.drain()
+                    elif 'status' in event:
+                        receipt = event
+                await process.wait()
+            if not receipt or process.returncode: raise ValueError('Incomplete worker receipt')
+            return receipt
+        finally:
+            async def drain():
+                try: os.killpg(process.pid, signal.SIGTERM)
+                except ProcessLookupError: pass
+                try: await asyncio.wait_for(process.wait(), 5)
+                except asyncio.TimeoutError:
+                    try: os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError: pass
+                    await process.wait()
+                if group_alive(process.pid):
+                    try: os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError: pass
+                    for _ in range(50):
+                        if not group_alive(process.pid): break
+                        await asyncio.sleep(.1)
+                    else: self.blocked.add(token)
+                self.processes.pop(token, None)
+            cleanup = asyncio.create_task(drain())
+            try: await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                await cleanup
+                raise
+
+    async def recover(self):
+        for claim in self.store.claims():
+            if claim['owner_pid'] and process_start(claim['owner_pid']) == claim['owner_start']:
+                continue  # Another live app process owns this profile; startup is not a takeover.
+            pid = claim['pid']
+            if pid and process_start(pid) == claim['process_start']:
+                try: os.killpg(pid, signal.SIGKILL)
+                except ProcessLookupError: pass
+                for _ in range(50):
+                    if not group_alive(pid): break
+                    await asyncio.sleep(.1)
+                else: continue  # Keep the profile fenced until its old worker has drained.
+            elif pid and group_alive(pid):
+                continue
+            if claim['job_id']:
+                self.store.transition(claim['job_id'], claim['token'], 'unknown', error='Phiên đăng bị gián đoạn; cần đối soát')
+            else:
+                self.store.account_status(claim['account_id'], 'disconnected', 'Phiên đăng nhập bị gián đoạn')
+            self.store.release(claim['token'])
+        self.store.fail_late(time.time(), tolerance=0)
+
+    def start_scheduler(self):
+        async def loop():
+            while not self.stopping:
+                try:
+                    await self.tick()
+                    for job in self.store.jobs():
+                        if job['state'] == 'published' and job['archive_pending']:
+                            try:
+                                self.archive(job['id'])
+                                self.store.archive_status(job['id'], False)
+                            except OSError: pass
+                except Exception:
+                    logger.exception('Publishing scheduler failed; no additional worker started')
+                await asyncio.sleep(2)
+        if self.enabled and not self.scheduler: self.scheduler = asyncio.create_task(loop())
+
+    async def close(self):
+        self.stopping = True
+        if self.scheduler: self.scheduler.cancel()
+        tasks = list(self.tasks.values())
+        for task in tasks: task.cancel()
+        await asyncio.gather(*tasks, *([self.scheduler] if self.scheduler else []), return_exceptions=True)
+
+
+def valid_receipt(receipt, account, job):
+    from urllib.parse import urlparse
+    post_id = receipt.get('post_id', '')
+    url = urlparse(str(receipt.get('post_url', '')))
+    if (receipt.get('username') != account['username'] or receipt.get('account_id') != account['id']
+            or receipt.get('video_sha256') != job['payload']['video_sha256'] or url.scheme != 'https' or url.fragment):
+        return False
+    if account['platform'] == 'instagram':
+        return (isinstance(post_id, str) and bool(re.fullmatch(r'\d{10,30}(?:_\d{1,30})?', post_id))
+                and url.netloc == 'www.instagram.com' and bool(re.fullmatch(r'/reel/[A-Za-z0-9_-]{5,30}/', url.path))
+                and not url.query and receipt.get('evidence') == 'publish-response')
+    if account['platform'] == 'youtube':
+        return (isinstance(post_id, str) and bool(re.fullmatch(r'[A-Za-z0-9_-]{11}', post_id))
+                and url.netloc == 'www.youtube.com' and url.path == '/watch' and url.query == f'v={post_id}'
+                and receipt.get('evidence') == 'publish-response-public-video')
+    return (isinstance(post_id, str) and post_id.isdigit() and 15 <= len(post_id) <= 25
+            and url.netloc == 'www.tiktok.com' and url.path == f"/@{account['username']}/video/{post_id}"
+            and not url.query and receipt.get('evidence') == 'publish-response')
