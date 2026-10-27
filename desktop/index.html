@@ -435,6 +435,39 @@
               </table>
             </div>
           </div>
+
+          <!-- Tài khoản AI agy: mặc định một dòng tóm tắt, ẩn khi server không có /admin/ai -->
+          <details class="card dx ai-sum hidden" id="aiAccBlock">
+            <summary>
+              <span class="dx-title"><i data-lucide="bot"></i>Tài khoản AI <span class="new-pill">Mới</span></span>
+              <span class="tb-sep"></span>
+              <label class="switch" data-stop title="Proxy xoay vòng 127.0.0.1:18639. Tắt thì agy báo proxy tắt">
+                <input type="checkbox" id="proxySwitch" /><span id="proxyState">Proxy tắt</span>
+              </label>
+              <span class="tb-sep"></span>
+              <span class="sum-stat" title="Tài khoản LIVE còn quota nhóm Gemini">Gemini <strong id="aiSumGemini">0/0</strong></span>
+              <span class="sum-stat" title="Tài khoản LIVE còn quota nhóm Claude / GPT-OSS">Claude <strong id="aiSumClaude">0/0</strong></span>
+              <span class="grow"></span>
+              <button class="icon-btn sm" data-stop id="btnAiCheckAll" title="Kiểm tra quota tất cả tài khoản AI"><i data-lucide="refresh-cw"></i></button>
+              <button class="btn btn-primary sm" data-stop id="btnAiAdd" title="Đăng nhập Google để thêm tài khoản AI"><i data-lucide="plus"></i><span>Thêm</span></button>
+              <i data-lucide="chevron-down" class="chev"></i>
+            </summary>
+            <div class="dx-body">
+              <table class="data-table acc-ai-table">
+                <thead>
+                  <tr>
+                    <th></th>
+                    <th>Email</th>
+                    <th>Trạng thái</th>
+                    <th title="Quota còn lại nhóm Gemini (mức thấp hơn của 5 giờ / tuần)">Gemini</th>
+                    <th title="Quota còn lại nhóm Claude / GPT-OSS (mức thấp hơn của 5 giờ / tuần)">Claude</th>
+                    <th style="width: 50px"></th>
+                  </tr>
+                </thead>
+                <tbody id="aiAccBody"></tbody>
+              </table>
+            </div>
+          </details>
         </section>
 
         <!-- VIEW: CHAT & SCRIPT -->
@@ -758,6 +791,16 @@
             </div>
           </div>
 
+          <div class="card">
+            <div class="card-head"><span class="card-title"><i data-lucide="bot"></i>AI agy <span class="new-pill">Mới</span></span></div>
+            <div class="field-grid two">
+              <label class="field">
+                <span class="field-label" title="Dùng cho đạo diễn, QC, trợ lý. Danh sách lấy từ agy models">Model mặc định</span>
+                <select id="setAiModel" class="select"><option value="">Chưa chọn</option></select>
+              </label>
+            </div>
+          </div>
+
           <details class="card fold">
             <summary class="card-head">
               <span class="card-title"><i data-lucide="terminal"></i>Ví dụ gọi API</span>
@@ -780,6 +823,39 @@
           </div>
         </div>
         <div class="modal-body" id="modalMediaBody"></div>
+      </div>
+    </div>
+
+    <!-- Hộp Thêm tài khoản AI -->
+    <div class="modal-backdrop ai-modal hidden" id="aiAddModal">
+      <div class="modal-box">
+        <div class="modal-header">
+          <span>Thêm tài khoản AI</span>
+          <button class="icon-btn" data-close-ai-modal title="Đóng"><i data-lucide="x"></i></button>
+        </div>
+        <div class="modal-body form">
+          <div class="step">
+            <span class="step-no">1</span>
+            <div class="step-body">
+              <span class="step-title">Đăng nhập Google</span>
+              <div><button class="btn" id="btnAiLoginOpen" title="Mở trang đăng nhập Google của Antigravity"><i data-lucide="external-link"></i><span>Mở trình duyệt</span></button></div>
+            </div>
+          </div>
+          <div class="step">
+            <span class="step-no">2</span>
+            <div class="step-body">
+              <span class="step-title" title="Đăng nhập xong, sao chép địa chỉ trên thanh URL (trang trắng / lỗi cũng được)">Dán URL <i data-lucide="info"></i></span>
+              <div class="input-row">
+                <input type="text" id="aiCallbackInput" class="input mono" placeholder="https://antigravity.google/oauth-callback?code=…" />
+                <button class="icon-btn" id="btnAiPaste" title="Dán"><i data-lucide="clipboard-paste"></i></button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-ghost" data-close-ai-modal>Hủy</button>
+          <button class="btn btn-primary" id="btnAiLoginSave" title="Đổi mã lấy token, đọc quota, thêm vào bảng"><i data-lucide="save"></i><span>Lưu</span></button>
+        </div>
       </div>
     </div>
 
