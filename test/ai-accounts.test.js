@@ -205,3 +205,70 @@ test("models: chạy agy models một lần, cache 10 phút", async () => {
   await ai.listModels();
   assert.strictEqual(runs, 2);
 });
+
+// Google giả trả quota cố định (status, body) trên mọi URL quota.
+async function fakeQuotaGoogle(status, body) {
+  const srv = http.createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      const ok = req.url === "/token";
+      res.writeHead(ok ? 200 : status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(ok ? { access_token: "at-1", expires_in: 3600 } : body));
+    });
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  return {
+    close: () => srv.close(),
+    endpoints: { tokenUrl: `${base}/token`, quotaUrls: [`${base}/daily`, `${base}/prod`] },
+  };
+}
+
+function seedAccount(dir, extra = {}) {
+  const acc = { id: "a1", email: "a1@gmail.com", refreshToken: "rt-1", status: "LIVE", uses: 0, quota: null, ...extra };
+  fs.writeFileSync(path.join(dir, "ai-accounts.json"), JSON.stringify({ accounts: [acc] }));
+  return acc;
+}
+
+test("quota 403 license: tài khoản thành NO_LICENSE, không còn LIVE, lastError nói rõ license", async () => {
+  const g = await fakeQuotaGoogle(403, {
+    error: { code: 403, message: "You do not have a valid license of this product", status: "PERMISSION_DENIED" },
+  });
+  const dir = tmpDir();
+  seedAccount(dir);
+  const ai = new AiAccounts({ dataDir: dir, endpoints: g.endpoints, env: {} });
+  try {
+    const after = await ai.checkQuota("a1");
+    assert.strictEqual(after.status, "NO_LICENSE");
+    assert.match(after.lastError, /license/i);
+  } finally {
+    g.close();
+  }
+});
+
+test("quota chỉ có nhóm Claude: quota.gemini là null, claude đọc đúng", async () => {
+  const g = await fakeQuotaGoogle(200, {
+    groups: [{
+      displayName: "Claude and GPT models",
+      buckets: [
+        { bucketId: "3p-weekly", window: "weekly", remainingFraction: 0.507, resetTime: "2026-11-02T00:00:00Z" },
+        { bucketId: "3p-5h", window: "5h", remainingFraction: 1, resetTime: "2026-10-27T13:00:00Z" },
+      ],
+    }],
+  });
+  const dir = tmpDir();
+  seedAccount(dir, { status: "NO_LICENSE", lastError: "license" });
+  const ai = new AiAccounts({ dataDir: dir, endpoints: g.endpoints, env: {} });
+  try {
+    const after = await ai.checkQuota("a1");
+    assert.strictEqual(after.quota.gemini, null);
+    assert.deepStrictEqual(after.quota.claude, {
+      "5h": { remaining: 100, reset: "2026-10-27T13:00:00Z" },
+      weekly: { remaining: 50.7, reset: "2026-11-02T00:00:00Z" },
+    });
+    assert.strictEqual(after.status, "LIVE");
+    assert.strictEqual(after.lastError, null);
+  } finally {
+    g.close();
+  }
+});

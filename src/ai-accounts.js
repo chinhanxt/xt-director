@@ -35,9 +35,10 @@ class AiError extends Error {
 }
 
 // Phản hồi retrieveUserQuotaSummary -> { gemini, claude } × { 5h, weekly } (% còn lại + giờ hồi).
+// Nhóm Google không trả về -> null (không rõ / không giới hạn, như switcher gốc coi là 100%), không phải 0.
 function parseQuota(data) {
   const empty = () => ({ "5h": { remaining: null, reset: null }, weekly: { remaining: null, reset: null } });
-  const out = { gemini: empty(), claude: empty() };
+  const out = { gemini: null, claude: null };
   for (const g of (data && data.groups) || []) {
     const name = String(g.displayName || "").toLowerCase();
     for (const b of g.buckets || []) {
@@ -48,6 +49,7 @@ function parseQuota(data) {
       const slot = win.includes("5h") || id.includes("5h") ? "5h"
         : win.includes("weekly") || id.includes("weekly") ? "weekly" : null;
       if (!group || !slot) continue;
+      out[group] = out[group] || empty();
       out[group][slot] = {
         remaining: Math.round((b.remainingFraction ?? 1) * 10000) / 100,
         reset: b.resetTime || null,
@@ -211,6 +213,7 @@ class AiAccounts {
       });
     }
     let data = null;
+    let license = null; // 403 "valid license" từ Google: tài khoản không dùng được agy
     for (const url of this.endpoints.quotaUrls) {
       try {
         const r = await fetch(url, {
@@ -220,13 +223,19 @@ class AiAccounts {
         });
         const body = await r.json();
         if (r.ok && body && body.groups) { data = body; break; }
+        const msg = String((body && body.error && body.error.message) || "");
+        if (r.status === 403 && /license/i.test(msg)) license = msg;
       } catch (_err) { /* thử URL kế */ }
     }
     return this._update(id, (a) => {
       if (a.status === "DIE") a.status = "LIVE";
       if (data) {
+        if (a.status === "NO_LICENSE") a.status = "LIVE";
         a.quota = { ...parseQuota(data), checkedAt: this.now() };
         a.lastError = null;
+      } else if (license) {
+        if (a.status !== "PAUSED") a.status = "NO_LICENSE";
+        a.lastError = `Không có license agy (Google 403): ${license}`;
       } else {
         a.lastError = "Không đọc được quota";
       }

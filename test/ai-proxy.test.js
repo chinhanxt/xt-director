@@ -310,3 +310,39 @@ test("429 ở lần thử cuối vẫn nghỉ theo Retry-After / retryDelay, kh�
     g.close();
   }
 });
+
+test("quota chỉ có nhóm Claude (gemini null) vẫn được chọn cho gemini-*; NO_LICENSE bị bỏ qua", async () => {
+  const { parseQuota } = require("../src/ai-accounts");
+  const g = await fakeGoogle();
+  const up = await fakeUpstream((req, body, res) => {
+    res.writeHead(200);
+    res.end(req.headers.authorization);
+  });
+  const quota = parseQuota({
+    groups: [{
+      displayName: "Claude and GPT models",
+      buckets: [
+        { bucketId: "3p-weekly", window: "weekly", remainingFraction: 0.507 },
+        { bucketId: "3p-5h", window: "5h", remainingFraction: 1 },
+      ],
+    }],
+  });
+  assert.strictEqual(quota.gemini, null);
+  const dir = setup([
+    acc(1, { status: "NO_LICENSE", lastError: "Không có license", lastUsedAt: 0 }),
+    acc(2, { quota, lastUsedAt: 5 }),
+  ]);
+  const accounts = new AiAccounts({ dataDir: dir, endpoints: g.endpoints, env: {} });
+  const proxy = new AiProxy({ accounts, upstream: up.base, port: 0 });
+  const base = await proxy.start();
+  try {
+    const gm = await post(base, "/x", { model: "gemini-3.8-pro" });
+    assert.strictEqual(gm.status, 200);
+    assert.strictEqual(gm.text, "Bearer at-2");
+    assert.strictEqual(proxy.status().ready.gemini, 1);
+  } finally {
+    await proxy.stop();
+    up.close();
+    g.close();
+  }
+});
