@@ -202,6 +202,8 @@ async function main() {
       fs.writeFileSync(path.join(OUT, name), Buffer.from(data, "base64"));
     };
     if (OUT) fs.mkdirSync(OUT, { recursive: true });
+    // ô trong Nâng cao đang gập: xét display của label (ẩn theo chế độ), không xét offsetParent.
+    const shown = (sel) => `getComputedStyle(document.querySelector('${sel}').closest('label')).display!=='none'`;
     const visible = (sel) => `(()=>{const e=document.querySelector('${sel}');return Boolean(e && e.offsetParent!==null)})()`;
 
     await waitFor(`document.readyState==='complete' && window.DirectorView && document.querySelectorAll('#bulkProductListBox .product-chip').length===1`);
@@ -228,11 +230,11 @@ async function main() {
         req: document.querySelector('#dirRequestInput').offsetParent!==null,
         fixedHidden: document.querySelector('#bulkVideoPromptsInput').offsetParent===null,
         write: [...document.querySelectorAll('#btnDirWrite span')].map(e=>e.textContent),
-        stitchDisabled: document.querySelector('#bulkMuseStitchCheck').disabled,
+        stitch: [${shown("#dirMuseStitchCheck")}, document.querySelector('#dirMuseStitchCheck').checked, ${shown("#bulkMuseStitchCheck")}],
         sb: document.querySelector('#dirSbTitle').textContent,
         runDisabled: document.querySelector('#btnDirRun').disabled,
       }`);
-      assert.deepStrictEqual(s, { director: true, skills: ["KOC review", "Unbox"], req: true, fixedHidden: true, write: ["2", "Viết storyboard"], stitchDisabled: true, sb: "Chưa có · bấm Viết storyboard", runDisabled: true });
+      assert.deepStrictEqual(s, { director: true, skills: ["KOC review", "Unbox"], req: true, fixedHidden: true, write: ["2", "Viết storyboard"], stitch: [true, false, false], sb: "Chưa có · bấm Viết storyboard", runDisabled: true });
     });
 
     await check("Viết storyboard: tải ảnh KOL + SP lên FlowFit, body đúng skill / yêu cầu / 3 clip × 10 giây", async () => {
@@ -285,7 +287,7 @@ async function main() {
       assert.deepStrictEqual(saved[2][1], "Medium shot, she tap");
     });
 
-    await check("Nâng cao mở: Âm thanh, Lời thoại theo storyboard, Muse ghép clip (khóa), Tự làm lại clip lỗi", async () => {
+    await check("Nâng cao mở: Âm thanh, Lời thoại theo storyboard, Muse ghép clip (tắt), Tự làm lại clip lỗi", async () => {
       await ev(`document.querySelector('#dirStoryboard summary').click();document.querySelector('#bulkAdvanced summary').click()`);
       await waitFor(`document.querySelector('#bulkAdvanced').open && !document.querySelector('#dirStoryboard').open`);
       const s = await ev(`return {sub:document.querySelector('#bulkAdvancedSub').textContent,
@@ -322,6 +324,22 @@ async function main() {
       assert.deepStrictEqual(rows, [{ id: "r1", plan: 3 }]);
     });
 
+    await check("Đạo diễn AI tích Muse ghép clip: payload có museStitch true + 3 clips; bỏ tích lại false", async () => {
+      await ev(`const c=document.querySelector('#dirMuseStitchCheck');c.click()`);
+      assert.strictEqual(await ev(`return document.querySelector('#bulkAdvancedSub').textContent`), "Có thoại · Muse ghép clip");
+      // chạy lại đúng luồng r1 (luồng xong thì Chạy sẽ tạo luồng mới)
+      await ev(`window.EmBongUI.getRows()[0].status='error';document.querySelector('#btnDirRun').click()`);
+      await waitFor(`window.__gen.length===2`);
+      const gen = await ev(`return window.__gen[1]`);
+      assert.strictEqual(gen.museStitch, true);
+      assert.strictEqual(gen.clips.length, 3);
+      await waitFor(`window.EmBongUI.getRows()[0].status==='done'`);
+      assert.strictEqual(museCalls[1].museStitch, true);
+      assert.deepStrictEqual(museCalls[1].clips, gen.clips);
+      await ev(`document.querySelector('#dirMuseStitchCheck').click()`);
+      assert.strictEqual(await ev(`return document.querySelector('#bulkAdvancedSub').textContent`), "Có thoại · Từng clip");
+    });
+
     await check("Prompt cố định y như cũ: Tạo luồng + chạy gửi prompt cố định, Muse ghép theo ô, không có clips", async () => {
       await ev(`document.querySelector('[data-dir-mode="prompt"]').click()`);
       const s = await ev(`return {fixed:document.querySelector('#bulkVideoPromptsInput').offsetParent!==null,stitch:!document.querySelector('#bulkMuseStitchCheck').disabled,sub:document.querySelector('#bulkAdvancedSub').textContent}`);
@@ -333,8 +351,8 @@ async function main() {
       assert.strictEqual(row2.prompt, fixed);
       assert.strictEqual(row2.clipPlan, undefined);
       await ev(`document.querySelector('[data-row-action="run"][data-id="${row2.id}"]').click()`);
-      await waitFor(`window.__gen.length===2`);
-      const gen = await ev(`return window.__gen[1]`);
+      await waitFor(`window.__gen.length===3`);
+      const gen = await ev(`return window.__gen[2]`);
       assert.strictEqual(gen.prompt, fixed);
       assert.strictEqual(gen.museStitch, true);
       assert.strictEqual("clips" in gen, false);
@@ -350,8 +368,8 @@ async function main() {
       const fixed = await ev(`return document.querySelector('#bulkVideoPromptsInput').value.trim()`);
       assert.strictEqual(await ev(`return window.EmBongUI.getRows()[0].prompt`), fixed);
       await ev(`document.querySelector('[data-row-action="run"][data-id="r1"]').click()`);
-      await waitFor(`window.__gen.length===3`);
-      const gen = await ev(`return window.__gen[2]`);
+      await waitFor(`window.__gen.length===4`);
+      const gen = await ev(`return window.__gen[3]`);
       assert.strictEqual(gen.rowId, "r1");
       assert.strictEqual(gen.prompt, fixed);
       assert.strictEqual(gen.museStitch, true);

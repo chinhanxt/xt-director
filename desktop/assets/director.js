@@ -84,19 +84,14 @@
     const director = st.mode === "director";
     $("#view-batch").classList.toggle("is-director", director);
     document.querySelectorAll("[data-dir-mode]").forEach((b) => b.classList.toggle("is-active", b.dataset.dirMode === st.mode));
-    // Storyboard luôn chạy từng clip (engine chỉ dùng clips khi không ghép): khóa ô Muse ghép trong chế độ này.
-    const stitch = $("#bulkMuseStitchCheck");
-    stitch.disabled = director;
-    stitch.closest("label").title = director
-      ? "Đạo diễn AI: mỗi clip một prompt, Muse tạo từng clip trong cùng cuộc chat, không ghép. Ghép ở tab Hậu kỳ"
-      : "Chỉ áp dụng cho video trên 10 giây. Bỏ tích: Muse tạo từng clip nối tiếp trong cùng cuộc chat (giữ nhân vật qua snapshot), app trả về từng clip, không ghép.";
     renderAdvancedSub();
     if (director && !st.skills.length) loadSkills();
   }
 
   function renderAdvancedSub() {
     const audio = AUDIO[$("#bulkAudioSelect").value] || "";
-    const stitch = st.mode === "director" ? "Từng clip" : $("#bulkMuseStitchCheck").checked ? "Muse ghép clip" : "Từng clip";
+    const box = st.mode === "director" ? "#dirMuseStitchCheck" : "#bulkMuseStitchCheck";
+    const stitch = $(box).checked ? "Muse ghép clip" : "Từng clip";
     $("#bulkAdvancedSub").textContent = `${audio} · ${stitch}`;
   }
 
@@ -279,6 +274,7 @@
     $("#dirSbBody").addEventListener("input", onEdit);
     $("#bulkAudioSelect").addEventListener("change", renderAdvancedSub);
     $("#bulkMuseStitchCheck").addEventListener("change", renderAdvancedSub);
+    $("#dirMuseStitchCheck").addEventListener("change", renderAdvancedSub);
   }
 
   function init() {

@@ -138,6 +138,65 @@ test("clips: mỗi clip một tin nhắn với đúng prompt + thoại riêng, t
   assert.strictEqual(out.threadUrl, "https://muse.ai/thread/fake", "kết quả phải lưu URL cuộc chat");
 });
 
+const STORY = [
+  { prompt: "PROMPT_A cô gái mở nắp nồi", dialogue: "THOAI_A xin chào cả nhà" },
+  { prompt: "PROMPT_B cơm chín bốc khói", dialogue: "THOAI_B cơm dẻo thơm" },
+  { prompt: "PROMPT_C cô gái cầm nồi cười", dialogue: "THOAI_C mua ngay nhé" },
+];
+
+test("clips + Muse ghép: 3 tin theo storyboard rồi 1 tin ghép, trả video ghép + 3 clips", async () => {
+  const f = fakeEngine();
+  try {
+    const out = await f.engine.generateVideo({
+      prompt: "Quảng cáo nồi điện",
+      duration: "30s",
+      audioMode: "on",
+      aspectRatio: "9:16",
+      quality: "4K",
+      referenceImages: [productImage],
+      museStitch: true,
+      clips: STORY,
+    });
+    assert.strictEqual(f.sent.length, 4, f.sent.join("\n---\n"));
+    STORY.forEach((c, i) => {
+      assert.ok(f.sent[i].includes(c.prompt) && f.sent[i].includes(c.dialogue), `tin ${i + 1} sai clip`);
+      assert.ok(f.sent[i].includes(`CLIP ${i + 1}/3`));
+      assert.strictEqual(f.sent[i].includes("resume_from_snapshot_id"), i > 0, `tin ${i + 1} resume_from_snapshot_id`);
+    });
+    const stitch = f.sent[3];
+    assert.ok(/ghép/i.test(stitch) && stitch.includes("3 clip") && /ffmpeg/i.test(stitch), stitch);
+    assert.ok(!stitch.includes("PROMPT_"), "tin ghép không tạo clip mới");
+    assert.strictEqual(out.clips.length, 3);
+    assert.ok(!out.clips.some((c) => c.filename === out.video.filename), "video phải là file ghép, không phải clip");
+    assert.ok(fs.existsSync(path.join(f.mediaDir, out.video.filename)), "file ghép phải nằm trong media");
+    for (const c of out.clips) assert.ok(fs.existsSync(path.join(f.mediaDir, c.filename)));
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("clips + Muse ghép: tin ghép không trả video thì vẫn trả 3 clips, video = clip 1, không lỗi", async () => {
+  const f = fakeEngine();
+  const logs = [];
+  f.engine.log = (m) => logs.push(String(m));
+  const wait = f.engine._waitForNewVideoClip;
+  let calls = 0;
+  f.engine._waitForNewVideoClip = async (args) => {
+    calls += 1;
+    if (calls === 4) throw new Error("Hết giờ chờ video");
+    return wait(args);
+  };
+  try {
+    const out = await f.engine.generateVideo({ prompt: "x", duration: "30s", museStitch: true, clips: STORY });
+    assert.strictEqual(f.sent.length, 4);
+    assert.strictEqual(out.clips.length, 3);
+    assert.strictEqual(out.video.filename, out.clips[0].filename);
+    assert.ok(logs.some((m) => m.includes("Muse không ghép được, dùng Hậu kỳ")), logs.join("\n"));
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("clips: số clip theo clips, không theo thời lượng", async () => {
   const { sent } = await runCase({
     prompt: "x",
@@ -153,6 +212,36 @@ test("không truyền clips: tin nhắn giống hệt ảnh chụp chuỗi promp
   const got = {};
   for (const [name, opts] of Object.entries(LEGACY_CASES)) {
     got[name] = (await runCase(opts)).sent;
+  }
+  if (process.env.UPDATE_SNAPSHOT === "1") {
+    fs.writeFileSync(fixture, `${JSON.stringify(got, null, 2)}\n`);
+  }
+  assert.deepStrictEqual(got, JSON.parse(fs.readFileSync(fixture, "utf8")));
+});
+
+// Chế độ Muse ghép (museStitch true) không có clips: chụp tin nhắn đầu tiên rồi dừng (không chờ Muse ghép).
+async function firstStitchPrompt(opts) {
+  const { engine, sent, cleanup } = fakeEngine();
+  engine._sendPromptToMuse = async (_cdp, prompt) => {
+    sent.push(prompt);
+    throw new Error("DUNG_TEST");
+  };
+  try {
+    await assert.rejects(
+      () => engine.generateVideo({ museStitch: true, aspectRatio: "9:16", quality: "4K", ...opts }),
+      /DUNG_TEST/
+    );
+    return sent;
+  } finally {
+    cleanup();
+  }
+}
+
+test("không truyền clips + Muse ghép: tin nhắn giống hệt ảnh chụp chuỗi prompt ghép cũ", async () => {
+  const fixture = path.join(__dirname, "fixtures", "clip-prompts-legacy-stitch.json");
+  const got = {};
+  for (const [name, opts] of Object.entries(LEGACY_CASES)) {
+    got[name] = await firstStitchPrompt(opts);
   }
   if (process.env.UPDATE_SNAPSHOT === "1") {
     fs.writeFileSync(fixture, `${JSON.stringify(got, null, 2)}\n`);

@@ -339,8 +339,12 @@
                     </label>
                   </div>
                   <div class="row-actions">
-                    <label class="check" title="Chỉ áp dụng cho video trên 10 giây. Bỏ tích: Muse tạo từng clip nối tiếp trong cùng cuộc chat (giữ nhân vật qua snapshot), app trả về từng clip, không ghép.">
+                    <label class="check prompt-only" title="Chỉ áp dụng cho video trên 10 giây. Bỏ tích: Muse tạo từng clip nối tiếp trong cùng cuộc chat (giữ nhân vật qua snapshot), app trả về từng clip, không ghép.">
                       <input type="checkbox" id="bulkMuseStitchCheck" checked />
+                      <span>Muse ghép clip</span>
+                    </label>
+                    <label class="check director-only" title="Tích: Muse tạo từng clip theo storyboard rồi ghép thành 1 video, vẫn giữ từng clip để Làm lại / Hậu kỳ. Ghép lỗi thì dùng Hậu kỳ">
+                      <input type="checkbox" id="dirMuseStitchCheck" />
                       <span>Muse ghép clip</span>
                     </label>
                     <label class="check" title="QC chấm từng clip khi luồng xong, dưới 7/10 thì tự làm lại theo câu sửa của QC, tối đa 2 lần · cần FlowFit">
