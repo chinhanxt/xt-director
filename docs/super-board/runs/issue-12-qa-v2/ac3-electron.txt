@@ -1,0 +1,7 @@
+smoke-test (venv thật) exit=0
+{"smoke":"ok","title":"Muse Studio","hasTable":true,"baseUrl":"http://127.0.0.1:45619"}
+after smoke-test quit, uvicorn left: []
+TERM: Electron pid 177224, uvicorn up: [177304 ]
+TERM: Electron alive after signal=no, uvicorn left: []
+INT: Electron pid 177432, uvicorn up: [177499 ]
+INT: Electron alive after signal=no, uvicorn left: []

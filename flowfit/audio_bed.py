@@ -65,39 +65,47 @@ def place(track: np.ndarray, clip: np.ndarray, start_s: float, gain_db: float):
     track[a0:a0 + part.size] += part * 10 ** (gain_db / 20)
 
 
-def plan(duration: float, cuts: list[float], spans: list[tuple[float, float]], sounds: dict) -> dict:
-    """Quyết định nhạc/SFX — tách riêng để test và để Reviewer đọc được."""
-    music_id = next((m for m in MUSIC_PREFERENCE if m in sounds), None)
+def plan(duration: float, cuts: list[float], spans: list[tuple[float, float]], sounds: dict,
+         music: str | None = 'auto', whoosh: bool = True, chime: bool = True, duck: bool = True) -> dict:
+    """Quyết định nhạc/SFX — tách riêng để test và để Reviewer đọc được.
+    music: 'auto' = bài đầu tiên trong MUSIC_PREFERENCE, id trong catalog = bài đó, None/'' = không nhạc."""
+    music_id = next((m for m in MUSIC_PREFERENCE if m in sounds), None) if music == 'auto' else (music or None)
     sfx = []
-    whoosh = 'whoosh-reverse-1s' if 'whoosh-reverse-1s' in sounds else 'whoosh-soft'
-    for cut in cuts:
-        length = sounds[whoosh]['duration_s']
-        sfx.append({'id': whoosh, 'at': round(max(0.0, cut - length + 0.03), 3), 'role': 'transition', 'under_voice_db': 12})
+    whoosh_id = 'whoosh-reverse-1s' if 'whoosh-reverse-1s' in sounds else 'whoosh-soft'
+    for cut in cuts if whoosh else []:
+        length = sounds[whoosh_id]['duration_s']
+        sfx.append({'id': whoosh_id, 'at': round(max(0.0, cut - length + 0.03), 3), 'role': 'transition', 'under_voice_db': 12})
     cta = 'cash-register-cha-ching' if 'cash-register-cha-ching' in sounds else 'success-2'
-    if spans:
+    if spans and chime:
         sfx.append({'id': cta, 'at': round(min(duration - 0.6, spans[-1][1] + 0.1), 3), 'role': 'cta', 'under_voice_db': 10})
-    return {'music': music_id, 'music_under_voice_db': MUSIC_UNDER_VOICE_DB, 'duck_db': DUCK_DB, 'sfx': sfx}
+    return {'music': music_id, 'music_under_voice_db': MUSIC_UNDER_VOICE_DB, 'duck_db': DUCK_DB if duck else 0.0, 'sfx': sfx}
 
 
-def mix(video: Path, dst: Path, cuts: list[float], spans: list[tuple[float, float]]) -> dict:
-    """Ghi dst = video với tiếng đã trộn nhạc/SFX và master. Trả về kế hoạch đã áp dụng (để log/QA)."""
+SILENT_DB, SILENT_REF_DB = -60.0, -20.0  # clip không có thoại: đặt nhạc/SFX theo mức tuyệt đối, master kéo về −14 LUFS
+
+
+def mix(video: Path, dst: Path, cuts: list[float], spans: list[tuple[float, float]], music: str | None = 'auto',
+        volume_db: float = 0.0, duck: bool = True, whoosh: bool = True, chime: bool = True) -> dict:
+    """Ghi dst = video với tiếng đã trộn nhạc/SFX và master. Trả về kế hoạch đã áp dụng (để log/QA).
+    volume_db cộng thêm vào mức nhạc nền (âm = nhỏ hơn); duck=False thì nhạc không tự hạ khi có thoại."""
     sounds = catalog()
     voice = read(video)
     n = voice.size
     duration = n / SR
-    decision = plan(duration, cuts, spans, sounds)
+    decision = plan(duration, cuts, spans, sounds, music=music, whoosh=whoosh, chime=chime, duck=duck)
     speech = np.concatenate([voice[int(a * SR):int(b * SR)] for a, b in spans]) if spans else voice
     voice_db = db(speech)
+    ref_db = voice_db if voice_db > SILENT_DB else SILENT_REF_DB
     out = voice.copy()
     if decision['music']:
-        music = read(LIBRARY / sounds[decision['music']]['file'])
-        bed = music_bed(n, music)
-        base = voice_db - MUSIC_UNDER_VOICE_DB - db(music)
-        gain = 10 ** (base / 20) * 10 ** (-DUCK_DB * speech_mask(n, spans) / 20)
+        track = read(LIBRARY / sounds[decision['music']]['file'])
+        bed = music_bed(n, track)
+        base = ref_db - MUSIC_UNDER_VOICE_DB + volume_db - db(track)
+        gain = 10 ** (base / 20) * 10 ** (-decision['duck_db'] * speech_mask(n, spans) / 20)
         out += bed * gain
     for cue in decision['sfx']:
         clip = read(LIBRARY / sounds[cue['id']]['file'])
-        place(out, clip, cue['at'], voice_db - cue['under_voice_db'] - db(clip))
+        place(out, clip, cue['at'], ref_db - cue['under_voice_db'] - db(clip))
     raw = dst.with_suffix('.bed.f32')
     raw.write_bytes(out.astype(np.float32).tobytes())
     try:
@@ -107,7 +115,7 @@ def mix(video: Path, dst: Path, cuts: list[float], spans: list[tuple[float, floa
     finally:
         raw.unlink(missing_ok=True)
     correct(dst)
-    decision.update(voice_db=round(voice_db, 1), duration=round(duration, 3), cuts=cuts, spans=spans, master=loudness(dst))
+    decision.update(voice_db=round(voice_db, 1), volume_db=volume_db, duration=round(duration, 3), cuts=cuts, spans=spans, master=loudness(dst))
     return decision
 
 

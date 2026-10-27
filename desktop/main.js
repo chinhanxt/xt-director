@@ -52,6 +52,7 @@ async function createMainWindow() {
     rootDir: path.resolve(__dirname, ".."),
     dataDir,
     port: Number(process.env.MUSE_PORT || 18638),
+    flowfit: true,
   });
   const baseUrl = await museServer.start();
 

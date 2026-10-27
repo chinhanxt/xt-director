@@ -1,0 +1,3 @@
+noexec (.venv/bin/python chmod 644): smoke-test exit=0 sau 2680ms (timeout 30s = 124)
+{"smoke":"ok","title":"Muse Studio","hasTable":true,"baseUrl":"http://127.0.0.1:40587"}
+uvicorn left: []

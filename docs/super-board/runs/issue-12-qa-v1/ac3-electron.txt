@@ -1,0 +1,5 @@
+after smoke-test quit, uvicorn left: []
+TERM: Electron pid 122224, uvicorn up: [122292 ]
+TERM: Electron alive after signal=no, uvicorn left: []
+INT: Electron pid 122469, uvicorn up: [122590 ]
+INT: Electron alive after signal=no, uvicorn left: []

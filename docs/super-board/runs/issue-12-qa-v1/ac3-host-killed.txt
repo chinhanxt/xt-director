@@ -1,0 +1,4 @@
+exit: host exit, uvicorn left: []
+SIGTERM: host exit, uvicorn left: [120453 ]
+SIGINT: host exit, uvicorn left: [120576 ]
+SIGKILL: host exit, uvicorn left: [120633 ]
