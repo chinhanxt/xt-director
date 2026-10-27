@@ -1,0 +1,14 @@
+$ GET /admin/ai/proxy
+{"ok":true,"on":false,"port":18639,"upstream":"https://daily-cloudcode-pa.googleapis.com","ready":{"gemini":0,"claude":0}}
+listen 18639: 0
+$ POST /admin/ai/proxy {"on":true}
+{"ok":true,"on":true,"port":18639,"upstream":"https://daily-cloudcode-pa.googleapis.com","ready":{"gemini":0,"claude":0}}
+listen 18639: 1
+$ POST /admin/ai/proxy {"on":false}
+{"ok":true,"on":false,"port":18639,"upstream":"https://daily-cloudcode-pa.googleapis.com","ready":{"gemini":0,"claude":0}}
+listen 18639: 0
+$ POST /admin/ai/proxy {"on":true}
+{"ok":true,"on":true,"port":18639,"upstream":"https://daily-cloudcode-pa.googleapis.com","ready":{"gemini":0,"claude":0}}
+listen 18639: 1
+$ POST :18639/x (model claude-x, không có tài khoản)
+{"error":{"code":503,"message":"Không còn tài khoản AI sẵn sàng cho nhóm claude"}} [HTTP 503]
