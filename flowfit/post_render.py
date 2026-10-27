@@ -3,6 +3,7 @@
 Phần xử lý tách khỏi UI: tab Hậu kỳ (và sau này timeline kiểu CapCut) chỉ gửi danh sách clip + tuỳ chọn âm thanh.
   POST /api/post/render       → {id}; job chạy tuần tự, một job một lúc
   GET  /api/post/render/{id}  → trạng thái, tiến độ 0..1, file MP4 (/files/...) khi xong
+  GET  /api/post/options      → nhạc CC0 + giọng mẫu cho tab Hậu kỳ; /music/{id}, /voice/{tên} để nghe thử
 Clip gốc chỉ được đọc: mọi bước làm trên bản cắt trong thư mục tạm của job.
 """
 import asyncio
@@ -17,6 +18,7 @@ from pathlib import Path
 from typing import Callable, Literal
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from flow_import import has_audio
@@ -163,6 +165,35 @@ def create_router(data: Path, assemble: Callable, probe: Callable, rel: Callable
         tasks.add(task)
         task.add_done_callback(tasks.discard)
         return {'id': job['id'], 'status': job['status']}
+
+    @router.get('/options')
+    async def options():
+        import audio_bed
+        try:
+            import voice_unify
+            voices = voice_unify.saved_voices()
+        except Exception:
+            voices = []
+        music = [{'id': s['id'], 'name': s['id'].removeprefix('music-').replace('-', ' ').title(),
+                  'duration': s.get('duration_s', 0)} for s in audio_bed.catalog().values() if s['id'].startswith('music-')]
+        return {'music': music, 'voices': voices}
+
+    @router.get('/music/{music_id}')
+    async def music_file(music_id: str):
+        import audio_bed
+        song = audio_bed.catalog().get(music_id)
+        if not song or not music_id.startswith('music-'):
+            raise HTTPException(404, 'Không có bài nhạc này')
+        return FileResponse(audio_bed.LIBRARY / song['file'])
+
+    @router.get('/voice/{name}')
+    async def voice_file(name: str):
+        import base64
+        import voice_unify
+        if name not in voice_unify.saved_voices():
+            raise HTTPException(404, 'Không có giọng mẫu này')
+        meta = json.loads((Path(voice_unify.VOICE_CLONE_DIR) / 'saved_voices' / f'{name}.json').read_text())
+        return Response(base64.b64decode(meta['audio_b64']), media_type='audio/wav')
 
     @router.get('/render/{job_id}')
     async def status(job_id: str):

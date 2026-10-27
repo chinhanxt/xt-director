@@ -6,6 +6,7 @@ const path = require("path");
 const html = fs.readFileSync(path.join(__dirname, "../desktop/index.html"), "utf8");
 const uiJs = fs.readFileSync(path.join(__dirname, "../desktop/assets/ui.js"), "utf8");
 const renderer = fs.readFileSync(path.join(__dirname, "../desktop/renderer.js"), "utf8");
+const postJs = fs.readFileSync(path.join(__dirname, "../desktop/assets/post.js"), "utf8");
 
 const navViews = [...html.matchAll(/class="nav-item[^"]*" data-view="([^"]+)"/g)].map((m) => m[1]);
 
@@ -30,14 +31,18 @@ test("mỗi mục sidebar có đúng một view-panel tương ứng", () => {
   }
 });
 
-test("4 view mới có tiêu đề và dòng Đang làm", () => {
-  const titles = { post: "Hậu kỳ", kol: "KOL", ref: "Video mẫu", publish: "Đăng bài" };
+test("3 view chưa làm có tiêu đề và dòng Đang làm; Hậu kỳ đã có màn thật", () => {
+  const titles = { kol: "KOL", ref: "Video mẫu", publish: "Đăng bài" };
   for (const [v, title] of Object.entries(titles)) {
     const start = html.indexOf(`id="view-${v}"`);
     const section = html.slice(start, html.indexOf("</section>", start));
     assert.match(section, new RegExp(`<h1 class="view-title">${title}</h1>`), v);
     assert.match(section, /Đang làm/, v);
   }
+  const start = html.indexOf('id="view-post"');
+  const post = html.slice(start, html.indexOf("</section>", start));
+  assert.match(post, /<h1 class="view-title">Hậu kỳ<\/h1>/);
+  assert.doesNotMatch(post, /Đang làm/);
 });
 
 test("dòng AI agy ẩn mặc định", () => {
@@ -48,6 +53,7 @@ test("mọi icon dùng trong HTML và thẻ Thư viện đều có trong bảng 
   const used = new Set([
     ...[...html.matchAll(/data-lucide="([^"]+)"/g)].map((m) => m[1]),
     "scissors", "send",
+    ...[...postJs.matchAll(/ic\("([^"]+)"\)|\["(?:trim|cut|fade)", "([^"]+)"/g)].map((m) => m[1] || m[2]),
   ]);
   for (const name of used) assert.ok(uiJs.includes(`"${name}":`), name);
 });
