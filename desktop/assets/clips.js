@@ -33,18 +33,21 @@
     };
   }
 
-  const needsRedo = (qc) => Boolean(qc) && Number(qc.score) < PASS;
+  // Không đạt = một tiêu chí sai (pass false, vd. đổi mặt dù 8 điểm) hoặc điểm dưới 7.
+  const needsRedo = (qc) => Boolean(qc) && (qc.pass === false || Number(qc.score) < PASS);
 
   function qcView(qc) {
     const score = Number(qc.score) || 0;
     const issues = String(qc.issues || "").trim();
     const fix = String(qc.fix || "").trim();
-    const ok = score >= PASS;
+    const heard = String(qc.transcript || "").trim();
+    const ok = !needsRedo(qc);
     const short = issues.split(/[,.;:\n]/)[0].trim().slice(0, 18);
+    const title = issues ? `QC: ${issues}${fix ? `\nCâu sửa: ${fix}` : ""}` : "QC: đạt";
     return {
       ok,
       text: ok || !short ? `${score}/10` : `${score}/10 · ${short}`,
-      title: issues ? `QC: ${issues}${fix ? `\nCâu sửa: ${fix}` : ""}` : "QC: đạt",
+      title: heard ? `${title}\nNghe được: «${heard}»` : title,
     };
   }
 
@@ -188,10 +191,13 @@
         kol_image: kol,
         product_images: product ? [product] : [],
         prompt: String(row.clipPlan?.[k]?.prompt || row.prompt || ""),
+        // Không có storyboard (luồng Prompt): null = thoại tự do, QC không bắt im lặng.
+        dialogue: row.clipPlan?.length ? String(row.clipPlan[k]?.dialogue || "").trim() : null,
+        audio_mode: $("#bulkAudioSelect")?.value || "on",
         model: $("#setAiModel")?.value || null,
       });
       const clip = row.clips[k];
-      clip.qc = { score: qc.score, pass: qc.pass, issues: qc.issues || "", fix: qc.fix || "" };
+      clip.qc = { score: qc.score, pass: qc.pass, issues: qc.issues || "", fix: qc.fix || "", transcript: qc.transcript || "" };
       save();
       return clip.qc;
     } catch (err) {
@@ -248,7 +254,7 @@
     }
   }
 
-  // Tự làm lại clip chưa đạt (Nâng cao): chấm QC từng clip, dưới 7/10 thì làm lại theo câu sửa của QC, tối đa 2 lần.
+  // Tự làm lại clip chưa đạt (Nâng cao): chấm QC từng clip, trượt tiêu chí hoặc dưới 7/10 thì làm lại theo câu sửa của QC, tối đa 2 lần.
   async function afterRun(row) {
     if (!hasClips(row) || !$("#bulkAutoRedoCheck")?.checked) return;
     for (let k = 0; k < row.clips.length; k++) {

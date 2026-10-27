@@ -68,6 +68,14 @@ test("chip QC: từ 7/10 là đạt, dưới 7 hiện lỗi ngắn; ghi chú đ�
   assert.strictEqual(bad.title, "QC: Tay méo, ngón dính nhau giây 4–6\nCâu sửa: Bàn tay khép tự nhiên");
   assert.strictEqual(Clips.needsRedo({ score: 6.5 }), true);
   assert.strictEqual(Clips.needsRedo({ score: 7 }), false);
+  assert.strictEqual(Clips.needsRedo({ score: 8, pass: false }), true); // tiêu chí sai (vd. đổi mặt) thì 8 điểm vẫn làm lại
+  assert.strictEqual(Clips.needsRedo({ score: 8, pass: true }), false);
+  const faceSwap = Clips.qcView({ score: 8, pass: false, issues: "Khung 4 đổi người", fix: "", transcript: "Váy này mát lắm" });
+  assert.strictEqual(faceSwap.ok, false);
+  assert.strictEqual(faceSwap.text, "8/10 · Khung 4 đổi người");
+  assert.strictEqual(faceSwap.title, "QC: Khung 4 đổi người\nNghe được: «Váy này mát lắm»");
+  assert.strictEqual(Clips.qcView({ score: 9, pass: true, transcript: "Chào cả nhà" }).title, "QC: đạt\nNghe được: «Chào cả nhà»");
+  assert.strictEqual(Clips.needsRedo({ score: 8 }), false); // QC cũ chưa có pass: theo điểm như trước
   assert.strictEqual(Clips.needsRedo(null), false);
 });
 

@@ -20,6 +20,7 @@ import uuid
 import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -528,11 +529,14 @@ class QcIn(BaseModel):
     feedback: str = ""
     faceless: bool = False
     model: str | None = None
+    dialogue: str | None = None  # None = không có storyboard: thoại tự do
+    audio_mode: Literal["on", "nodialogue", "off"] = "on"
 
 
 @app.post("/api/qc")
 async def qc_clip(body: QcIn):
-    """Chấm QC một clip Muse: contact sheet 6 khung + ảnh KOL / sản phẩm → {pass, score, issues, fix, sheet}."""
+    """Chấm QC một clip Muse: AI xem clip thật + contact sheet 6 khung + ảnh KOL / sản phẩm
+    → {pass, score, issues, fix, transcript, sheet}."""
     video = absf(body.clip) if body.clip.startswith("/files/") else Path(body.clip).expanduser()
     if not video.is_absolute() or not video.is_file():
         raise HTTPException(400, f"Không thấy clip: {body.clip}")
@@ -548,7 +552,8 @@ async def qc_clip(body: QcIn):
     except RuntimeError as e:
         raise HTTPException(400, f"Không đọc được clip: {e}")
     try:
-        qc = await AI.qc_video(sheet, refs, body.prompt, body.faceless, body.feedback, model=body.model)
+        qc = await AI.qc_video(sheet, refs, body.prompt, body.faceless, body.feedback, model=body.model,
+                               clip=video.resolve(), dialogue=body.dialogue, audio_mode=body.audio_mode)
     except AI.DirectorError as e:
         raise HTTPException(502, "AI QC thất bại: " + str(e).removeprefix("AI đạo diễn thất bại: "))
     return {"issues": "", "fix": "", **qc, "sheet": rel(sheet)}

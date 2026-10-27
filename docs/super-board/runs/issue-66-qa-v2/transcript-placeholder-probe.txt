@@ -1,0 +1,4 @@
+'' -> 0 syllables -> giữ nguyên
+'[nhạc nền]' -> 2 syllables -> dialogue_ok=False
+'(không có lời thoại)' -> 4 syllables -> dialogue_ok=False
+'♪♪' -> 0 syllables -> giữ nguyên
