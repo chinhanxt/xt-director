@@ -11,6 +11,7 @@ Electron + Node app làm video bán hàng trên Muse.ai (Chrome CDP), đang gộ
 | Server không UI | `npm run server` (cổng 18638) |
 | Kiểm cú pháp | `npm run check` |
 | Smoke test UI | `npm run smoke` |
+| Test Python FlowFit | `npm run check:py` (tự tạo `flowfit/.venv`) |
 
 ## Where things live
 
