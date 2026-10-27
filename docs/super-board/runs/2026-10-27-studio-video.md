@@ -39,3 +39,4 @@
 - 22:47 wave 22 (wsztcrey4): #59 merged (93b9ea3). Live: all 7 AI accounts now report Gemini quota (6×100%, 1×98.22%).
 - 23:20 #61 merged (a586f7f). #62 (stepn colour) + #64 (Antigravity label) merged by orchestrator via gate. Skills v2 PR #69 merged (69d4ea3) after review; post notes moved to craft/_hau-ky.md. Wave (w0vo1juib): #65, #66. Wave (wh6a0gv6e): #67 running. #68 blocked by #67.
 - 23:36 wave (w0vo1juib): #65 merged (81a8f65). #66 bounced at QA (Prompt-mode rows send dialogue '' + audio on → dialogue_ok fails).
+- 23:40 #67 merged (92d77f1). #68 → Ready.
