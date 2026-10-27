@@ -746,3 +746,13 @@ tr.xp-row:hover { background: transparent !important; }
 .xp .badge-running svg.lucide { animation: spin 1s linear infinite; }
 .qc-chip { cursor: pointer; }
 .qc-chip:hover { background: var(--surface-3); }
+
+/* Kịch bản AI (#28): 2 tab chat, thẻ tóm tắt Trợ lý, menu Mẫu */
+.chat-box[data-tab="muse"] .tab-agent, .chat-box[data-tab="agent"] .tab-muse { display: none !important; }
+.brief-card { align-self: flex-start; width: min(380px, 86%); border: 1px solid var(--outline); border-radius: var(--r-md); background: var(--bg); padding: 12px; display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; white-space: normal; }
+.brief-card .kv { display: grid; grid-template-columns: 74px 1fr; gap: 4px 10px; }
+.brief-card .kv span:nth-child(odd) { color: var(--muted); }
+.label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tpl-menu .menu { min-width: 250px; }
+.tpl-menu .menu-item small { margin-left: auto; }
+.tpl-menu .menu-item.is-empty { color: var(--faint); cursor: default; }

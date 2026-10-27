@@ -774,12 +774,25 @@ class MuseServer {
                 : `Ảnh AI (tỉ lệ ${aspectRatio}, chất lượng ${quality})`
             } về chủ đề: "${topic}".`;
 
+      // Skill (#28): file chủ đề của FlowFit, nối vào cuối prompt. Không chọn skill thì prompt y như cũ.
+      const skillId = String(body.skillId || "").trim();
+      let skillNote = "";
+      if (skillId) {
+        const skillFile = path.join(this.rootDir, "flowfit", "skills", `${skillId}.md`);
+        if (!/^[a-z0-9][a-z0-9-]*$/.test(skillId) || !fs.existsSync(skillFile)) {
+          return this._sendJson(res, 400, { ok: false, error: `Không có skill "${skillId}"` });
+        }
+        const raw = fs.readFileSync(skillFile, "utf8");
+        const name = (raw.match(/^name:\s*(.+)$/m) || [])[1] || skillId;
+        skillNote = `\nSkill "${name.trim()}" (cách dựng video, làm theo):\n${raw.replace(/^---\n[\s\S]*?\n---\n/, "").trim()}`;
+      }
+
       const systemPrompt = `Bạn là đạo diễn hình ảnh & biên kịch AI chuyên nghiệp của EM BÔNG AI Studio.
 Chủ đề kịch bản: "${topic}".${charNote}${prodNote}
 ${modeInstruction}
 Yêu cầu bắt buộc:
 - Mỗi dòng là 1 Prompt hoàn chỉnh (mô tả bối cảnh, nhân vật/sản phẩm, góc máy, ánh sáng điện ảnh ${quality}).${longVideoNote}
-- KHÔNG đánh số thứ tự đầu dòng, KHÔNG dùng dấu gạch đầu dòng, KHÔNG viết lời mở đầu hay kết thúc.`;
+- KHÔNG đánh số thứ tự đầu dòng, KHÔNG dùng dấu gạch đầu dòng, KHÔNG viết lời mở đầu hay kết thúc.` + skillNote;
 
       const parseGeneratedLines = (rawText) => {
         const cleaned = String(rawText || "")
@@ -896,19 +909,64 @@ Yêu cầu bắt buộc:
         }
       }
 
+      // Ảnh tham chiếu ra thư mục tạm cho CLI đọc (nhanvat_* = nhân vật, sanpham_* = sản phẩm).
+      const writeRefImages = (dir) => {
+        const refImgs = [];
+        if (characterImage && characterImage.b64) refImgs.push({ ...characterImage, role: "nhanvat" });
+        for (const pImg of productImages.slice(0, 6)) refImgs.push({ ...pImg, role: "sanpham" });
+        return refImgs.map((img, i) => {
+          const ext = /jpe?g/i.test(img.mime || "") ? ".jpg" : /webp/i.test(img.mime || "") ? ".webp" : ".png";
+          const p = path.join(dir, `${img.role}_${i + 1}${ext}`);
+          fs.writeFileSync(p, Buffer.from(img.b64, "base64"));
+          return p;
+        });
+      };
+
+      if (provider === "agy") {
+        // agy (Antigravity CLI) qua proxy xoay vòng tài khoản của app.
+        const model = String(body.model || this.store.settings.aiModel || "gemini-3.8-flash-high").trim();
+        const tmpDir = fs.mkdtempSync(path.join(require("os").tmpdir(), "embong-agy-"));
+        try {
+          const imgs = writeRefImages(tmpDir).map((p) => path.basename(p));
+          const imgNote = imgs.length ? `\n\nẢnh tham chiếu trong thư mục hiện tại, mở xem trước khi viết: ${imgs.join(", ")}` : "";
+          const prompt = `${systemPrompt}${imgNote}\n\nChỉ in ra các dòng prompt, không thêm gì khác.`;
+          const raw = await new Promise((resolve, reject) => {
+            const { execFile } = require("child_process");
+            execFile(
+              process.env.AGY_BIN || "agy",
+              ["-p", prompt, "--model", model, "--dangerously-skip-permissions", "--output-format", "json", "--print-timeout", "240s"],
+              {
+                cwd: tmpDir,
+                timeout: 270000,
+                maxBuffer: 8 * 1024 * 1024,
+                env: { ...process.env, CLOUD_CODE_URL: `http://127.0.0.1:${this.aiProxy.port}` },
+              },
+              (err, stdout, stderr) => {
+                if (err) return reject(new Error(String(stderr || err.message).trim().slice(0, 400)));
+                resolve(String(stdout || ""));
+              }
+            ).stdin?.end();
+          });
+          let data = null;
+          try {
+            data = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+          } catch (_err) {
+            throw new Error(`không phản hồi: ${raw.slice(-300)}`);
+          }
+          if (data.status !== "SUCCESS") throw new Error(JSON.stringify(data).slice(0, 300));
+          const parsed = parseGeneratedLines(data.response || "");
+          return this._sendJson(res, 200, { ok: true, provider: "agy", model, ...parsed });
+        } catch (err) {
+          return this._sendJson(res, 500, { ok: false, error: `Lỗi agy: ${err.message}` });
+        } finally {
+          fs.rmSync(tmpDir, { recursive: true, force: true });
+        }
+      }
+
       if (provider === "claude") {
         const tmpDir = fs.mkdtempSync(path.join(require("os").tmpdir(), "embong-claude-"));
         try {
-          const imgPaths = [];
-          const refImgs = [];
-          if (characterImage && characterImage.b64) refImgs.push({ ...characterImage, role: "nhanvat" });
-          for (const pImg of productImages.slice(0, 6)) refImgs.push({ ...pImg, role: "sanpham" });
-          refImgs.forEach((img, i) => {
-            const ext = /jpe?g/i.test(img.mime || "") ? ".jpg" : /webp/i.test(img.mime || "") ? ".webp" : ".png";
-            const p = path.join(tmpDir, `${img.role}_${i + 1}${ext}`);
-            fs.writeFileSync(p, Buffer.from(img.b64, "base64"));
-            imgPaths.push(p);
-          });
+          const imgPaths = writeRefImages(tmpDir);
           const imgNote = imgPaths.length
             ? `\n\nTrước khi viết, dùng tool Read xem các ảnh tham chiếu sau (nhanvat_* = nhân vật, sanpham_* = sản phẩm):\n${imgPaths.join("\n")}`
             : "";
