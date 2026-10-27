@@ -6,7 +6,7 @@ Head tested: e6e91cd (builder) + QA test commit.
 |---|---|---|
 | AC1 3 clip, prompt + thoại riêng, tin 2-3 có resume_from_snapshot_id | `test/engine-clip-plan.test.js` "clips: mỗi clip một tin nhắn…" (Muse giả chặn `_sendPromptToMuse`, `_waitForNewVideoClip`, `_saveMediaFromAttachment`) | pass; red trên origin/staging (3/4 test mới fail) |
 | AC2 không truyền clips thì tin nhắn giống hệt trước | snapshot `test/fixtures/clip-prompts-legacy.json`, sinh lại từ code origin/staging (không phải từ code mới); 5 kịch bản: on+thoại+ảnh, off, api, nodialogue, on không thoại | pass trên nhánh và trên staging |
-| AC3 npm test · check · smoke | `npm-test.log` 38/38 · `npm-check.log` 11 file · `npm-smoke.log` OK | pass |
+| AC3 npm test · check · smoke | `npm-test.txt` 38/38 · `npm-check.txt` 11 file · `npm-smoke.txt` OK | pass |
 
 QA thêm:
 - 2 kịch bản legacy (nodialogue, on không thoại) vào snapshot.
