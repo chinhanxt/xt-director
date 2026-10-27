@@ -183,3 +183,26 @@ async def test_storyboard_without_kol_image_sends_only_product_images(api):
     assert r.status_code == 200, r.text
     [call] = calls()
     assert "ref1_kol.jpg" not in call["files"] and "ref2_product.jpg" in call["files"]
+
+
+@pytest.mark.parametrize("skill_id", ["kol", "thu-do", "giau-mat"])
+def test_director_prompt_never_briefs_flow_keyframe_or_image_to_video(skill_id):
+    sys.path.insert(0, str(ROOT))
+    import director
+    prompt = director.build_director_prompt(director.get_skill(skill_id), "váy", [("kol.jpg", "KOL"), ("dress.jpg", "sản phẩm")],
+                                            2, 8, "9:16", "")
+    assert "keyframe_prompt" not in prompt
+    assert "image-to-video" not in prompt.lower()
+
+
+@pytest.mark.parametrize("scene", [
+    "cảnh là chuỗi",
+    {**clip(2), "video_prompt": 12345},
+    {**clip(2), "transition": ["continue"]},
+])
+def test_wrong_typed_scene_fields_become_repair_errors(scene):
+    sys.path.insert(0, str(ROOT))
+    import director
+    sb = json.loads(storyboard([clip(1), scene]).strip("`json\n"))
+    errs = director.validate_storyboard(sb, 2, 8, True)
+    assert any(e.startswith("cảnh 2") for e in errs)

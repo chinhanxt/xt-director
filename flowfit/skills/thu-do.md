@@ -35,7 +35,7 @@ Người xem phải **thấy rõ sản phẩm khi mặc lên người thật**: 
 
 **Chế độ thay đồ (khi người dùng nhắc "thay đồ", "biến hình", "before/after", hoặc có ≥2 sản phẩm cần mặc lần lượt):**
 - Cảnh 1 mặc đồ thường ngày (áo thun trơn + quần short/jean) cầm sản phẩm ướm trước người.
-- Cảnh 2 `transition: match_cut`: **cùng tư thế, cùng khung hình** nhưng đã mặc sản phẩm — `keyframe_prompt` phải ghi rõ "same pose, same framing and same room as reference image <khung trước>, now wearing exactly the [product] from reference image 2".
+- Cảnh 2 `transition: match_cut`: **cùng tư thế, cùng khung hình** nhưng đã mặc sản phẩm — `video_prompt` cảnh 2 phải ghi rõ "same pose, same framing and same room as the last frame of the previous clip, now wearing exactly the [product] from reference image 2".
 - Video_prompt cảnh 1 kết thúc bằng một động tác "che khung" tự nhiên nhẹ (ví dụ đưa sản phẩm lên trước người, hoặc xoay nửa vòng) để match cut mượt.
 - Không dùng match_cut ngoài chế độ này.
 
