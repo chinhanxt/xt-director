@@ -316,6 +316,9 @@ def read(args, kind='json', meta=None, recovering=False):
         raise ValueError('retry helper accepts read-only GitHub commands only')
     if not recovering:
         check_halt()
+    if kind == 'diff' and args[:2] == ['pr', 'diff'] and '--allow-escape-sequences' not in args:
+        # gh refuses diffs that carry ANSI colour (e.g. pasted pytest output in evidence files).
+        args = [*args, '--allow-escape-sequences']
     operation = {'args': args, 'kind': kind, 'meta': meta}
     last = 'GitHub read failed'
     shape_only = True  # every attempt reached GitHub and got a payload of the wrong shape
@@ -324,7 +327,7 @@ def read(args, kind='json', meta=None, recovering=False):
         if not recovering:
             check_halt()
         try:
-            result = subprocess.run(['gh', *args], capture_output=True, text=True, timeout=30)
+            result = subprocess.run(['gh', *args], capture_output=True, text=True, errors='replace', timeout=30)
             diagnostic = result.stderr
             if result.returncode:
                 diagnostic += result.stdout
