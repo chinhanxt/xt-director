@@ -10,7 +10,6 @@ import asyncio
 import json
 import shutil
 import subprocess
-import sys
 import time
 import traceback
 import uuid
@@ -73,10 +72,9 @@ def timeline(durations: list[float], joins: list[str]) -> list[float]:
 
 
 def whisper_spans(paths: list[Path]) -> list[dict]:
-    """Đoạn nói trong từng clip (Whisper CPU, tiến trình riêng như voice_unify)."""
-    out = subprocess.run([sys.executable, str(Path(__file__).with_name('voice_unify.py')), 'spans', *map(str, paths)],
-                         capture_output=True, text=True, check=True).stdout
-    return json.loads(out)
+    """Đoạn nói trong từng clip (Whisper local, tiến trình riêng)."""
+    import whisper_asr
+    return whisper_asr.run(paths)
 
 
 def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble: Callable, probe: Callable,
@@ -118,9 +116,10 @@ def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble
                 spans = [(round(s + sp['start'], 3), round(s + sp['end'], 3))
                          for s, sp in zip(starts, spans_fn(paths)) if sp.get('start') is not None]
             except Exception as exc:  # không đọc được thoại: vẫn trộn nhạc, chỉ bỏ tự hạ / chime
-                job['notes'].append(f'Không đọc được đoạn thoại, bỏ tự hạ nhạc và chime: {str(exc)[-160:]}')
-        job['audio'] = audio_bed.mix(assembled, final, cuts, spans, music=a.music or None, volume_db=a.volume_db,
-                                     duck=a.duck, whoosh=a.whoosh, chime=a.chime)
+                traceback.print_exc()
+                job['notes'].append(f'Không đọc được đoạn thoại, bỏ tự hạ nhạc và chime: {str(exc)[-200:]}')
+        job['audio'] = {**audio_bed.mix(assembled, final, cuts, spans, music=a.music or None, volume_db=a.volume_db,
+                                        duck=a.duck, whoosh=a.whoosh, chime=a.chime), 'speech': spans}
         return final
     finally:
         shutil.rmtree(work, ignore_errors=True)

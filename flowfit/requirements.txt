@@ -8,5 +8,7 @@ uvicorn==0.54.0
 pytest==9.1.1
 pytest-asyncio==1.4.0
 
-# Âm thanh (audio_bed, voice_unify)
+# Âm thanh (audio_bed, voice_unify, whisper_asr)
 numpy==2.4.6
+faster-whisper==1.2.1
+av==16.1.0  # faster-whisper 1.2.1 gọi av.open(metadata_errors=...), av 19 đã bỏ
