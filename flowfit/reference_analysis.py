@@ -3,7 +3,6 @@ import json
 import math
 import re
 import shutil
-import sys
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -39,6 +38,22 @@ class CreativeAnalysis(Strict):
     unknowns: list[str] = Field(default_factory=list, max_length=20)
 
 
+class Segment(Strict):
+    start: float = Field(ge=0)
+    end: float = Field(gt=0)
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class Heard(Strict):
+    language: str | None = Field(default=None, max_length=20)
+    segments: list[Segment] = Field(default_factory=list, max_length=200)
+
+
+class WatchedAnalysis(CreativeAnalysis):
+    """Analysis after watching video.mp4; transcript = speech the model heard (seconds of video.mp4)."""
+    transcript: Heard | None = None
+
+
 def validate_analysis(analysis, root):
     if analysis.get('version') != 1 or not re.fullmatch(r'[a-f0-9]{12}', analysis['source']['id']):
         raise ValueError('Reference analysis không đúng phiên bản/ID')
@@ -69,7 +84,7 @@ def validate_analysis(analysis, root):
         if item.frame not in by_name or abs(item.time - by_name[item.frame]['time']) > .025:
             raise ValueError('Phân tích phải viện dẫn đúng frame và timestamp đã trích')
     transcript = analysis['transcript']
-    if transcript['source'] not in ('native-captions', 'local-asr', 'none', 'unavailable'):
+    if transcript['source'] not in ('native-captions', 'model-listen', 'local-asr', 'none', 'unavailable'):
         raise ValueError('Transcript không rõ nguồn')
     from reference_captions import verify_provenance
     verify_provenance(transcript, analysis['source']['sha256'], analysis['window'])
@@ -130,15 +145,3 @@ def copy_snapshot(source: Path, target: Path):
         raise
     return analysis
 
-
-def transcribe(root):
-    from post_tools import transcribe as existing_transcribe
-    transcript = existing_transcribe(root, language=None)
-    item = transcript[0] if transcript else {'language': 'vi', 'segments': []}
-    write_json(root / 'speech.json', {'source': 'local-asr', 'language': item['language'],
-                                    'segments': [{k: s[k] for k in ('start', 'end', 'text')}
-                                                 for s in item['segments']]})
-
-
-if __name__ == '__main__':
-    transcribe(Path(sys.argv[1]))

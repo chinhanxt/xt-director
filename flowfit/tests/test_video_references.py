@@ -296,20 +296,6 @@ def test_proxy_requires_job_token():
         server.shutdown(); server.server_close(); thread.join()
 
 
-def test_reference_asr_reuses_local_helper_with_auto_language(tmp_path, monkeypatch):
-    import types
-    import reference_analysis
-    seen = []
-    def transcribe(root, language='vi'):
-        seen.append((root, language))
-        return [{'language': 'en', 'segments': [{'start': 0, 'end': .5, 'text': 'Hello'}]}]
-    # post_tools (ASR) chưa có trong flowfit/: giả module để giữ hợp đồng gọi.
-    monkeypatch.setitem(sys.modules, 'post_tools', types.SimpleNamespace(transcribe=transcribe))
-    reference_analysis.transcribe(tmp_path)
-    assert seen == [(tmp_path, None)]
-    assert read_json(tmp_path / 'speech.json')['language'] == 'en'
-
-
 def test_guarded_child_disables_network_bypass_external_commands_and_plugins(tmp_path, monkeypatch):
     import reference_captions
     monkeypatch.setattr(reference_captions, 'install', lambda *_args: lambda: None)
@@ -367,3 +353,93 @@ def test_recovery_cleans_only_owned_reference_files(service, tmp_path):
     assert (outside / 'private.txt').read_text() == 'preserve'
     with pytest.raises(ValueError, match='symlink'):
         restarted.cleanup({'id': 'b' * 12})
+
+
+@pytest.fixture
+def talking(tmp_path):
+    path = tmp_path / 'talking.mp4'
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=red:s=160x240:r=24:d=1',
+                    '-f', 'lavfi', '-i', 'color=blue:s=160x240:r=24:d=1', '-f', 'lavfi', '-i', 'sine=f=440:d=2',
+                    '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0[v]', '-map', '[v]', '-map', '2:a',
+                    '-c:v', 'libx264', '-c:a', 'aac', '-threads', '1', '-pix_fmt', 'yuv420p', str(path)], check=True)
+    return path
+
+
+def fake_agy(monkeypatch, calls, heard=None, fail_watch=False):
+    async def run_agy(prompt, files, model, *, workspace, **_kwargs):
+        evidence = read_json(workspace / 'evidence.json')
+        video = workspace / 'video.mp4'
+        seen = {'prompt': prompt, 'files': sorted(str(p.relative_to(workspace)) for p in workspace.rglob('*')),
+                'duration': None}
+        if video.is_file():
+            out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0',
+                                  str(video)], capture_output=True, text=True, check=True).stdout
+            seen['duration'] = float(out)
+        calls.append(seen)
+        if fail_watch and video.exists():
+            raise refs.AI.DirectorError('model không đọc được video')
+        first = evidence['frames'][0]
+        result = {'style': {k: 'Thấy trong video' for k in ['hook', 'pacing', 'camera', 'type', 'sound']},
+                  'observations': [{'time': first['time'], 'frame': first['file'], 'finding': 'Máy quay đứng yên'}],
+                  'unknowns': []}
+        if heard is not None and video.exists():
+            result['transcript'] = heard
+        write_json(workspace / 'analysis-result.json', result)
+        return ''
+    monkeypatch.setattr(refs.AI, 'run_agy', run_agy)
+
+
+@pytest.mark.asyncio
+async def test_analysis_watches_selected_clip_and_uses_heard_speech(tmp_path, talking, monkeypatch):
+    calls = []
+    heard = {'language': 'vi', 'segments': [{'start': .1, 'end': .9, 'text': 'Chào cả nhà'}]}
+    fake_agy(monkeypatch, calls, heard)
+    service = refs.VideoReferences(tmp_path / 'data')
+    job = await ready(service, talking, start='.5', end='1.6')
+    assert job['status'] == 'done', job['error']
+    watch = calls[0]
+    assert 'video.mp4' in watch['files'] and any(f.startswith('frames/') for f in watch['files'])
+    assert abs(watch['duration'] - 1.1) <= .2
+    assert 'XEM video.mp4' in watch['prompt'] and 'NGHE' in watch['prompt']
+    transcript = service.context(job['id'])['transcript']
+    assert transcript['source'] == 'model-listen'
+    assert transcript['segments'] == [{'start': .6, 'end': 1.4, 'text': 'Chào cả nhà'}]
+    assert not any('chuyển động' in u for u in job['analysis']['unknowns'])
+
+
+@pytest.mark.asyncio
+async def test_native_captions_win_over_heard_speech(tmp_path, talking, monkeypatch):
+    import reference_captions
+    calls = []
+    fake_agy(monkeypatch, calls, {'language': 'vi', 'segments': [{'start': 0, 'end': 1, 'text': 'Nghe nhầm'}]})
+    def native(_root, sha, duration, start, end):
+        return {'source': 'native-captions', 'language': 'vi',
+                'segments': [{'start': start, 'end': end, 'text': 'Phụ đề gốc'}],
+                'provenance': {'source_sha256': sha, 'caption_sha256': 'a' * 64, 'format': 'vtt',
+                               'automatic': False, 'window': {'start': start, 'end': end}}}
+    monkeypatch.setattr(reference_captions, 'load', native)
+    service = refs.VideoReferences(tmp_path / 'data')
+    job = await ready(service, talking)
+    assert job['status'] == 'done', job['error']
+    assert len(calls) == 1 and 'video.mp4' in calls[0]['files']
+    transcript = job['analysis']['transcript']
+    assert transcript['source'] == 'native-captions'
+    assert transcript['segments'][0]['text'] == 'Phụ đề gốc'
+
+
+@pytest.mark.asyncio
+async def test_failed_video_watch_falls_back_to_frames(tmp_path, talking, monkeypatch):
+    calls = []
+    fake_agy(monkeypatch, calls, fail_watch=True)
+    service = refs.VideoReferences(tmp_path / 'data')
+    job = await ready(service, talking)
+    assert job['status'] == 'done', job['error']
+    assert len(calls) == 2 and 'video.mp4' not in calls[1]['files']
+    assert job['analysis']['transcript']['source'] == 'unavailable'
+    assert any('Không xem được video' in u for u in job['analysis']['unknowns'])
+
+
+def test_reference_analysis_imports_without_post_tools():
+    root = Path(__file__).resolve().parents[1]
+    assert 'post_tools' not in (root / 'reference_analysis.py').read_text()
+    subprocess.run([sys.executable, '-c', 'import reference_analysis'], cwd=root, check=True)
