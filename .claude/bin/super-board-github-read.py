@@ -327,7 +327,7 @@ def read(args, kind='json', meta=None, recovering=False):
         if not recovering:
             check_halt()
         try:
-            result = subprocess.run(['gh', *args], capture_output=True, text=True, timeout=30)
+            result = subprocess.run(['gh', *args], capture_output=True, text=True, errors='replace', timeout=30)
             diagnostic = result.stderr
             if result.returncode:
                 diagnostic += result.stdout
