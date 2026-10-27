@@ -368,6 +368,22 @@ async function main() {
       assert.deepStrictEqual(r, { prompt: "Prompt sửa tay", plan: true });
     });
 
+    await check("gõ Prompt cố định bỏ storyboard cũ của luồng chưa chạy xong", async () => {
+      await ev(`const r=window.EmBongUI.getRows()[0];r.status='error';r.clipPlan=[{prompt:'a',dialogue:''}]`);
+      await ev(`const el=document.querySelector('#bulkVideoPromptsInput');el.value=el.value.trim()+' ';el.dispatchEvent(new Event('input',{bubbles:true}))`);
+      const fixed = await ev(`return document.querySelector('#bulkVideoPromptsInput').value.trim()`);
+      const r = await ev(`const r=window.EmBongUI.getRows()[0];return {prompt:r.prompt,plan:r.clipPlan===undefined}`);
+      assert.deepStrictEqual(r, { prompt: fixed, plan: true });
+    });
+
+    await check("đổi Thiết lập (Tỉ lệ) bỏ storyboard cũ của luồng chưa chạy xong", async () => {
+      await ev(`const r=window.EmBongUI.getRows()[0];r.status='error';r.clipPlan=[{prompt:'a',dialogue:''}];r.prompt='cũ'`);
+      await ev(`const s=document.querySelector('#bulkAspectSelect');s.value=[...s.options].map(o=>o.value).find(v=>v!==s.value);s.dispatchEvent(new Event('change'))`);
+      const fixed = await ev(`return document.querySelector('#bulkVideoPromptsInput').value.trim()`);
+      const r = await ev(`const r=window.EmBongUI.getRows()[0];return {prompt:r.prompt,plan:r.clipPlan===undefined}`);
+      assert.deepStrictEqual(r, { prompt: fixed, plan: true });
+    });
+
     await check("Cài đặt: dòng FlowFit đang chạy · cổng", async () => {
       await ev(`document.querySelector('.nav-item[data-view="api"]').click()`);
       await waitFor(`/Đang chạy/.test(document.querySelector('#setFlowfitLine').textContent)`);
