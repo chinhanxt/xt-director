@@ -23,8 +23,20 @@
     };
   }
 
+  // Ảnh của phiên Trợ lý (FlowFit /files/uploads/...) sang ô ảnh Sản xuất: ảnh đầu của mỗi SP, KOL là ảnh nhân vật.
+  function sessionImages(assets) {
+    const file = (url) => url.split("/").pop();
+    const model = assets?.model_image;
+    return {
+      character: model ? { name: file(model), url: `/flowfit${model}` } : null,
+      products: (assets?.products || [])
+        .filter((p) => p.images?.length)
+        .map((p) => ({ name: p.name || file(p.images[0]), url: `/flowfit${p.images[0]}` })),
+    };
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { optionsSummary, handoff };
+    module.exports = { optionsSummary, handoff, sessionImages };
     return;
   }
 
@@ -229,7 +241,7 @@
     box().innerHTML = "";
     bubble("assistant", GREETING);
     if (!s) return;
-    // App không có Google Flow Bridge: bỏ câu nhắc mở Flow của FlowFit, thẻ tóm tắt thay cho nó.
+    // Phiên cũ còn câu nhắc mở Google Flow (worker đã bỏ): ẩn đi, thẻ tóm tắt thay cho nó.
     for (const m of s.messages || []) if (!(m.role === "assistant" && /Google Flow/.test(m.text))) bubble(m.role, m.text);
     if (s.status === "ready" && s.plan?.ready) renderBrief(s);
     box().scrollTop = box().scrollHeight;
@@ -333,25 +345,55 @@
     }
   }
 
+  async function loadImage({ name, url }, role) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`không tải được ảnh ${name} (HTTP ${res.status})`);
+    const blob = await res.blob();
+    const dataUrl = await new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result));
+      fr.onerror = () => reject(fr.error);
+      fr.readAsDataURL(blob);
+    });
+    const id = `${role}_${Math.random().toString(36).slice(2, 9)}`;
+    return { id, name, mime: blob.type || "image/jpeg", dataUrl, b64: dataUrl.slice(dataUrl.indexOf(",") + 1), role };
+  }
+
+  // Tạo luồng: điền Đạo diễn AI theo brief, chuyển ảnh SP + KOL của phiên, rồi tự viết storyboard.
   async function createFlow() {
     const s = st.session;
-    if (!s?.plan?.ready) return;
-    const h = handoff(s.brief || {}, s.plan.settings, (s.messages || []).filter((m) => m.role === "user").map((m) => m.text));
-    ui().switchView("batch");
-    document.querySelector('[data-dir-mode="director"]')?.click();
-    await window.DirectorView?.loadSkills();
-    const set = (sel, value, ev = "change") => {
-      const el = $(sel);
-      if (!el || (el.tagName === "SELECT" && ![...el.options].some((o) => o.value === value))) return;
-      el.value = value;
-      el.dispatchEvent(new Event(ev, { bubbles: true }));
-    };
-    set("#dirSkillSelect", h.skillId);
-    set("#dirRequestInput", h.request, "input");
-    set("#bulkDurationSelect", h.duration);
-    set("#bulkAspectSelect", h.aspect);
-    set("#bulkAudioSelect", h.audio);
-    toast("Đã điền Đạo diễn AI theo tóm tắt · thêm ảnh SP nếu thiếu rồi bấm Viết storyboard");
+    if (!s?.plan?.ready || st.flowing) return;
+    st.flowing = true;
+    try {
+      const h = handoff(s.brief || {}, s.plan.settings, (s.messages || []).filter((m) => m.role === "user").map((m) => m.text));
+      const imgs = sessionImages(s.assets);
+      const [character, ...products] = await Promise.all([
+        imgs.character ? loadImage(imgs.character, "character") : null,
+        ...imgs.products.map((p) => loadImage(p, "product")),
+      ]);
+      ui().switchView("batch");
+      document.querySelector('[data-dir-mode="director"]')?.click();
+      await window.DirectorView?.loadSkills();
+      const set = (sel, value, ev = "change") => {
+        const el = $(sel);
+        if (!el || (el.tagName === "SELECT" && ![...el.options].some((o) => o.value === value))) return;
+        el.value = value;
+        el.dispatchEvent(new Event(ev, { bubbles: true }));
+      };
+      set("#dirSkillSelect", h.skillId);
+      set("#dirRequestInput", h.request, "input");
+      set("#bulkDurationSelect", h.duration);
+      set("#bulkAspectSelect", h.aspect);
+      set("#bulkAudioSelect", h.audio);
+      const [productRowId] = ui().addSessionImages({ character, products });
+      st.session = await api(`/flowfit/api/agent/sessions/${encodeURIComponent(st.sid)}/start`, { method: "POST" });
+      await window.DirectorView?.writeStoryboard({ productRowId });
+      if (window.DirectorView?.state.sb?.scenes?.length) $("#dirStoryboard").open = true; // mở sẵn để xem / sửa rồi Chạy
+    } catch (err) {
+      toast(`Tạo luồng lỗi: ${err.message}`, true);
+    } finally {
+      st.flowing = false;
+    }
   }
 
   function bindAgent() {

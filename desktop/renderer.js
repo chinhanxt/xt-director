@@ -443,6 +443,28 @@
     return runSingleRow(row);
   }
 
+  // Trợ lý · Tạo luồng (assets/script-ai.js): ảnh KOL + SP của phiên vào ô ảnh Sản xuất.
+  // SP đã có dòng (cùng ảnh) thì dùng lại dòng đó; trả id dòng theo thứ tự SP.
+  function addSessionImages({ character, products = [] }) {
+    if (character) {
+      state.bulkCharacterImage = { ...character };
+      if ($("#bulkCharacterThumb")) $("#bulkCharacterThumb").src = character.dataUrl;
+      if ($("#bulkCharacterName")) $("#bulkCharacterName").textContent = character.name;
+      if ($("#bulkCharacterPreviewBox")) $("#bulkCharacterPreviewBox").style.display = "inline-flex";
+    }
+    const ids = products.map((p) => {
+      const same = state.batchRows.find((r) => r.productImage?.dataUrl === p.dataUrl);
+      if (same) return same.id;
+      const row = pushStreamRow(getFixedVideoPrompt() || DEFAULT_FIXED_VIDEO_PROMPT);
+      row.productImage = { ...p, id: row.streamId };
+      return row.id;
+    });
+    renderProductChips();
+    saveBatchRows();
+    renderBatchTable();
+    return ids;
+  }
+
   function sortBatchRowsByStream() {
     state.batchRows = state.batchRows.filter((r) => r.mode !== "image");
     state.batchRows.forEach((r, idx) => {
@@ -3083,6 +3105,7 @@ curl ${baseUrlV1}/videos \\
     // Kịch bản AI (assets/script-ai.js): Trợ lý gửi ảnh tham chiếu của khung viết kịch bản.
     getScriptImages: () => ({ character: state.scriptCharacterImage, products: state.scriptProductImages || [] }),
     runPlannedRow,
+    addSessionImages,
     renderRows: renderBatchTable,
     saveRows: saveBatchRows,
   };

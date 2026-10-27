@@ -140,38 +140,20 @@ class SessionService:
             out[f"context_{i + 1}.jpg"] = self.attachment(im)
         return out
 
-    async def start(self, s: dict):
-        if s["batch_id"]:
-            return  # persisted link makes start idempotent
-        plan = s["plan"]
-        if not plan or not plan["ready"]:
-            raise HTTPException(409, "Cần trả lời các thông tin còn thiếu trước")
+    def ready(self, s: dict):
+        """Brief đủ: chờ người dùng bấm Tạo luồng (Đạo diễn AI chạy trên Muse), không tạo lô sản xuất."""
         if not s["assets"]["products"] and s["brief"]["skill_id"] != "study":
             self.say(s, "Cần ảnh sản phẩm để giữ đúng chi tiết. Thêm ảnh bằng nút đính kèm rồi gửi tiếp.")
             s["status"] = "collecting"
             return
-        if self.rt.state.get("flow") is not True:
-            s["status"] = "ready"
-            self.say(s, "Brief đã đủ. Mở Google Flow và bật Flow Bridge, rồi bấm Bắt đầu sản xuất.")
-            return
-        assets, brief = s["assets"], s["brief"]
-        notes = "\n".join(m["text"] for m in s["messages"] if m["role"] == "user")
-        prompt = notes + "\n\nBrief đã thống nhất: " + json.dumps(brief, ensure_ascii=False)
-        prompt += ("\nKHÔNG CÓ THOẠI: dialogue rỗng ở mọi cảnh; không nói hoặc thuyết minh." if brief["dialogue"] == "none"
-                   else "\nThoại tiếng Việt, bám đúng nội dung user cung cấp và ngân sách từng cảnh.")
-        body = self.rt.batch_model(name=s["title"], prompt=prompt, skill_id=brief["skill_id"],
-                                   **{k: v for k, v in plan["settings"].items() if k != "actual_seconds"},
-                                   model_image=assets["model_image"], shared=assets["context_images"],
-                                   products=assets["products"] or [{"name": brief["goal"], "images": []}],
-                                   auto_assemble=True, strict_qc=True,
-                                   reference_id=assets.get('reference_id'),
-                                   agent_session_id=f"{s['id']}:{len(s.get('versions', []))}")
-        # create_batch does not yield before linking the in-memory result.
-        b = await self.rt.create_batch(body)
-        s.update(batch_id=b["id"], status="producing", error="")
-        self.save()
-        self.say(s, f"Bắt đầu sản xuất {len(b['videos'])} video, khoảng {plan['settings']['actual_seconds']} giây/video, "
-                 f"khung {brief['aspect']}. Tôi sẽ kiểm tra và tự ghép khi các cảnh đạt yêu cầu.")
+        s["status"] = "ready"
+        self.say(s, "Brief đã đủ. Bấm Tạo luồng để chạy trên Muse.")
+
+    def handoff(self, s: dict):
+        """Nút Tạo luồng đã chuyển brief sang Đạo diễn AI; góp ý sau đó đi qua dòng luồng."""
+        if s["status"] != "ready" or not (s["plan"] or {}).get("ready"):
+            raise HTTPException(409, "Brief chưa đủ để tạo luồng")
+        s["flowed"] = True
 
     async def refine(self, s: dict):
         b = self.rt.get_batch(s["batch_id"])
@@ -233,8 +215,7 @@ class SessionService:
         s["brief"] = s["plan"]["brief"]
         s["title"] = short_title(str(s["brief"].get("goal") or s["messages"][-1]["text"]))
         if s["plan"]["ready"]:
-            s["status"] = "ready"
-            await self.start(s)
+            self.ready(s)
         else:
             s["status"] = "collecting"
             self.say(s, "Để dựng đúng ý, bạn cho biết thêm:\n" + "\n".join("• " + q for q in s["plan"]["questions"])
@@ -255,7 +236,11 @@ class SessionService:
             s.update(status="thinking", error="")
             self.save()
             try:
-                if s["batch_id"]:
+                if s.get("flowed"):
+                    s["status"] = "ready"
+                    self.say(s, "Luồng đã chuyển sang Đạo diễn AI trong Sản xuất. Muốn sửa clip nào thì bấm Góp ý hoặc "
+                                "Làm lại ở dòng luồng đó. Muốn làm video khác thì xóa hội thoại để bắt đầu mới.")
+                elif s["batch_id"]:
                     await self.refine(s)
                 else:
                     await self.plan(s)
@@ -324,7 +309,7 @@ def create_router(runtime: Runtime) -> APIRouter:
         if lock.locked():
             raise HTTPException(409, "Agent đang xử lý")
         async with lock:
-            await service.start(s)
+            service.handoff(s)
             service.save()
             return service.public(s)
 

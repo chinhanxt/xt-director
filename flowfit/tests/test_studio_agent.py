@@ -26,7 +26,7 @@ def setup(monkeypatch, tmp_path):
     batch = {"id": "batch-one", "paused": False, "videos": [{"id": "video", "status": "done",
              "product": {"name": "Áo"}, "scenes": [{"idx": 0, "purpose": "Mở đầu", "status": "done"}]}]}
     redo = AsyncMock()
-    rt = mod.Runtime(tmp_path, create, Body, lambda bid: batch, redo, Body, {"flow": True}, lambda: None)
+    rt = mod.Runtime(tmp_path, create, Body, lambda bid: batch, redo, Body, {}, lambda: None)
     service = mod.SessionService(rt)
     s = service.create(mod.SessionIn(products=[{"images": ["/files/uploads/product.jpg"]}],
                                      model_image="/files/uploads/model.jpg"))
@@ -34,20 +34,49 @@ def setup(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_complete_prompt_starts_once_and_preserves_model(setup, monkeypatch):
+async def test_complete_brief_is_ready_for_muse_flow_without_batch(setup, monkeypatch):
     mod, service, s, created, _, _ = setup
     monkeypatch.setattr(mod.planner, "interpret", AsyncMock(return_value={"goal": "Review áo", "skill_id": "review",
                         "total_seconds": 30, "aspect": "16:9", "dialogue": "none"}))
     msg = mod.MessageIn(text="Review áo 30 giây ngang không thoại", request_id="request-1")
     result = await service.message(s["id"], msg)
     await service.message(s["id"], msg)
-    assert len(created) == 1
-    assert created[0].model_image == "/files/uploads/model.jpg"
-    assert created[0].auto_assemble and created[0].strict_qc
-    assert created[0].scenes * created[0].duration == 30
-    assert result["batch_id"] == "batch-one"
+    assert not created
+    assert result["status"] == "ready" and result["batch_id"] is None
+    assert result["messages"][-1]["text"] == "Brief đã đủ. Bấm Tạo luồng để chạy trên Muse."
+    assert sum("Tạo luồng" in m["text"] for m in result["messages"]) == 1
     restored = mod.SessionService(service.rt)
-    assert restored.get(s["id"])["batch_id"] == "batch-one"
+    assert restored.get(s["id"])["status"] == "ready"
+
+
+@pytest.mark.asyncio
+async def test_brief_without_product_images_asks_for_them_first(setup, monkeypatch):
+    mod, service, _, created, _, _ = setup
+    session = service.create(mod.SessionIn())
+    monkeypatch.setattr(mod.planner, "interpret", AsyncMock(return_value={"goal": "Review áo", "skill_id": "review",
+                        "total_seconds": 20, "aspect": "9:16", "dialogue": "vi"}))
+    result = await service.message(session["id"], mod.MessageIn(text="Review áo 20 giây dọc", request_id="no-image-1"))
+    assert result["status"] == "collecting" and not created
+    assert "ảnh sản phẩm" in result["messages"][-1]["text"]
+    with pytest.raises(HTTPException) as e:
+        service.handoff(service.get(session["id"]))
+    assert e.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_feedback_after_flow_created_points_to_flow_row(setup, monkeypatch):
+    mod, service, s, created, redo, _ = setup
+    monkeypatch.setattr(mod.planner, "interpret", AsyncMock(return_value={"goal": "Review áo", "skill_id": "review",
+                        "total_seconds": 20, "aspect": "9:16", "dialogue": "vi"}))
+    await service.message(s["id"], mod.MessageIn(text="Review áo 20 giây dọc", request_id="flow-request-1"))
+    service.handoff(service.get(s["id"]))
+    interpret, revision = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(mod.planner, "interpret", interpret)
+    monkeypatch.setattr(mod.planner, "revision", revision)
+    result = await service.message(s["id"], mod.MessageIn(text="Cảnh 2 tối quá", request_id="flow-request-2"))
+    assert "Góp ý" in result["messages"][-1]["text"] and "Làm lại" in result["messages"][-1]["text"]
+    assert result["flowed"] and result["status"] == "ready"
+    assert not interpret.called and not revision.called and not redo.called and not created
 
 
 @pytest.mark.asyncio
@@ -63,8 +92,7 @@ async def test_reference_reaches_planner_and_batch_without_changing_image_roles(
     await service.message(session['id'], mod.MessageIn(text='Review 20 giây ngang tiếng Việt', request_id='reference-one'))
     assert interpret.await_args.kwargs['reference'] == reference
     assert list(interpret.await_args.args[2]) == ['product_1_1.jpg']
-    assert created[0].reference_id == 'a'*12
-    assert created[0].scenes * created[0].duration == 20
+    assert service.get(session['id'])['status'] == 'ready' and not created
 
 
 def test_reference_not_ready_prevents_creating_session(setup):
@@ -96,7 +124,7 @@ async def test_only_user_can_delegate(setup, monkeypatch):
     await service.message(s["id"], mod.MessageIn(text="Review áo", request_id="request-1"))
     assert not created
     result = await service.message(s["id"], mod.MessageIn(text="Toàn quyền bạn quyết định", request_id="request-2"))
-    assert len(created) == 1 and result["autonomous"]
+    assert result["status"] == "ready" and result["autonomous"] and not created
 
 
 def test_attachment_traversal_and_remote_url_rejected(setup):
@@ -139,8 +167,9 @@ async def test_rebuild_preserves_previously_generated_character(setup, monkeypat
     monkeypatch.setattr(mod.planner, 'revision', AsyncMock(return_value={'action': 'rebuild'}))
     monkeypatch.setattr(mod.planner, 'interpret', AsyncMock(return_value={'goal': 'Review áo', 'skill_id': 'review',
                         'total_seconds': 30, 'aspect': '9:16', 'dialogue': 'vi'}))
-    await service.message(s['id'], mod.MessageIn(text='Đổi cấu trúc thành 30 giây', request_id='rebuild-request'))
-    assert created[0].model_image == '/files/uploads/model.jpg'
+    result = await service.message(s['id'], mod.MessageIn(text='Đổi cấu trúc thành 30 giây', request_id='rebuild-request'))
+    assert result['assets']['model_image'] == '/files/uploads/model.jpg'
+    assert result['status'] == 'ready' and not created
 
 
 @pytest.mark.asyncio
@@ -167,15 +196,6 @@ async def test_invalid_revision_is_validated_before_any_mutation(setup, monkeypa
 
 
 @pytest.mark.asyncio
-async def test_offline_flow_keeps_ready_brief_without_creating_batch(setup, monkeypatch):
-    mod, service, s, created, _, _ = setup
-    service.rt.state["flow"] = False
-    monkeypatch.setattr(mod.planner, "interpret", AsyncMock(return_value={"goal": "Review", "skill_id": "review"}))
-    result = await service.message(s["id"], mod.MessageIn(text="Toàn quyền bạn quyết định", request_id="request-1"))
-    assert result["status"] == "ready" and not created
-
-
-@pytest.mark.asyncio
 async def test_independent_revision_targets_are_not_discarded(setup, monkeypatch):
     mod, service, s, _, redo, batch = setup
     batch["videos"][0]["scenes"] += [{"idx": 1, "purpose": "Chi tiết", "status": "done"},
@@ -196,14 +216,13 @@ async def test_full_structure_change_keeps_previous_version(setup, monkeypatch):
     monkeypatch.setattr(mod.planner, "interpret", AsyncMock(return_value={"goal": "Review áo", "skill_id": "review",
                         "total_seconds": 30, "aspect": "16:9", "dialogue": "none"}))
     result = await service.message(s["id"], mod.MessageIn(text="Đổi thành video ngang 30 giây", request_id="request-1"))
-    assert len(created) == 1 and created[0].aspect == "16:9"
+    assert result["status"] == "ready" and result["brief"]["aspect"] == "16:9" and not created
     assert result["versions"][0]["batch_id"] == "batch-one" and not redo.called
 
 
 @pytest.mark.asyncio
 async def test_revoking_delegation_does_not_promote_defaults_into_requirements(setup, monkeypatch):
     mod, service, s, created, _, _ = setup
-    service.rt.state["flow"] = False
     fake = AsyncMock(return_value={"goal": "Review áo", "skill_id": "review"})
     monkeypatch.setattr(mod.planner, "interpret", fake)
     await service.message(s["id"], mod.MessageIn(text="Toàn quyền bạn quyết định", request_id="request-1"))
