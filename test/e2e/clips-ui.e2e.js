@@ -270,6 +270,8 @@ async function main() {
         kol_image: "/files/uploads/Linh.jpg",
         product_images: ["/files/uploads/son-05.jpg"],
         prompt: PLAN[1].prompt,
+        dialogue: PLAN[1].dialogue,
+        audio_mode: "on",
         model: fake.calls.qc[1].model,
       });
       assert.strictEqual(fake.calls.uploads, 2, "ảnh KOL / SP chỉ tải lên FlowFit một lần");

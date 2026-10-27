@@ -1,4 +1,4 @@
-"""POST /api/qc: chấm QC một clip Muse qua contact sheet + agy (#15)."""
+"""POST /api/qc: chấm QC một clip Muse — AI xem clip.mp4 thật, dự phòng contact sheet (#15, #66)."""
 import importlib.util
 import json
 import stat
@@ -29,13 +29,21 @@ reply = responses[min(n, len(responses) - 1)]
 print(json.dumps(reply if isinstance(reply, dict) else {{"status": "SUCCESS", "response": reply}}))
 """
 
-GOOD = "```json\n" + json.dumps({
+VERDICT = {"watched": True, "face_stable": True, "product_stable": True, "anatomy_ok": True, "motion_ok": True,
+           "end_frame_ok": True, "dialogue_ok": True, "audio_ok": True, "transcript": "", "score": 8, "issues": "",
+           "fix": ""}
+
+
+def reply(**changes) -> str:
+    return "```json\n" + json.dumps({**VERDICT, **changes}, ensure_ascii=False) + "\n```"
+
+
+GOOD = reply()
+BAD_HANDS = reply(anatomy_ok=False, score=4, issues="tay trái 6 ngón ở khung 3",
+                  fix="Keep both hands natural with five fingers.")
+FRAMES_ONLY = "```json\n" + json.dumps({
     "face_stable": True, "product_stable": True, "anatomy_ok": True, "motion_ok": True, "end_frame_ok": True,
     "score": 8, "issues": "", "fix": ""}) + "\n```"
-BAD_HANDS = "```json\n" + json.dumps({
-    "face_stable": True, "product_stable": True, "anatomy_ok": False, "motion_ok": True, "end_frame_ok": True,
-    "score": 4, "issues": "tay trái 6 ngón ở khung 3", "fix": "Keep both hands natural with five fingers."},
-    ensure_ascii=False) + "\n```"
 
 
 def make_clip(path: Path, seconds: float = 3):
@@ -89,9 +97,73 @@ async def test_qc_builds_six_frame_sheet_and_returns_verdict(api):
     sheet = module.DATA / out["sheet"].removeprefix("/files/")
     assert sheet.is_file()
     [call] = calls()
-    assert {"frames.jpg", "ref1_kol.jpg", "ref2_product.jpg"} <= set(call["files"])
+    assert {"clip.mp4", "frames.jpg", "ref1_kol.jpg", "ref2_product.jpg"} <= set(call["files"])
     assert call["sheet_size"] == "1080,1280"  # 3 cột x 2 hàng khung 360x640 = 6 khung
     assert "The model turns slowly" in call["prompt"]
+
+
+@pytest.mark.asyncio
+async def test_qc_sends_real_clip_with_expected_dialogue_and_audio_mode(api):
+    module, client, respond, calls, body = api
+    respond(reply(transcript="Váy này mặc mát lắm"))
+    async with client:
+        r = await client.post("/api/qc", json={**body, "dialogue": "Váy này mặc mát lắm", "audio_mode": "on"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["pass"] is True and out["transcript"] == "Váy này mặc mát lắm"
+    [call] = calls()
+    assert "clip.mp4" in call["files"]
+    assert "«Váy này mặc mát lắm»" in call["prompt"]
+    assert "`on`" in call["prompt"]
+
+
+@pytest.mark.asyncio
+async def test_qc_any_false_criterion_fails_even_with_good_score(api):
+    module, client, respond, calls, body = api
+    respond(reply(face_stable=False, score=8, issues="khung 4 đổi người"))
+    async with client:
+        r = await client.post("/api/qc", json=body)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["score"] == 8 and out["pass"] is False
+
+
+@pytest.mark.asyncio
+async def test_qc_falls_back_to_contact_sheet_when_video_watch_fails(api):
+    module, client, respond, calls, body = api
+    respond({"status": "ERROR", "error": "video not supported"}, FRAMES_ONLY)
+    async with client:
+        r = await client.post("/api/qc", json={**body, "dialogue": "Xin chào", "audio_mode": "on"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["pass"] is True and out["score"] == 8
+    assert out["dialogue_ok"] is True and out["audio_ok"] is True and out["watched"] is False
+    assert "chưa nghe được" in out["issues"].lower()
+    first, second = calls()
+    assert "clip.mp4" in first["files"]
+    assert "clip.mp4" not in second["files"] and "frames.jpg" in second["files"]
+
+
+@pytest.mark.asyncio
+async def test_qc_falls_back_when_ai_says_it_could_not_open_the_video(api):
+    module, client, respond, calls, body = api
+    respond(reply(watched=False), FRAMES_ONLY)
+    async with client:
+        r = await client.post("/api/qc", json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["watched"] is False
+    assert len(calls()) == 2
+
+
+@pytest.mark.asyncio
+async def test_qc_speech_in_no_dialogue_mode_fails_dialogue(api):
+    module, client, respond, calls, body = api
+    respond(reply(transcript="Chào cả nhà, hôm nay mình review", score=9))
+    async with client:
+        r = await client.post("/api/qc", json={**body, "audio_mode": "nodialogue"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["dialogue_ok"] is False and out["pass"] is False
 
 
 @pytest.mark.asyncio
@@ -118,7 +190,7 @@ async def test_qc_agy_error_returns_clear_502(api):
     assert r.status_code == 502
     assert r.json()["detail"].startswith("AI QC thất bại")
     assert "quota exhausted" in r.json()["detail"]
-    assert len(calls()) == 2
+    assert len(calls()) == 3  # 1 lần xem video + 2 lần chấm contact sheet
 
 
 @pytest.mark.asyncio
@@ -152,7 +224,7 @@ async def test_qc_real_hanging_agy_is_killed_and_returns_502(api, tmp_path, monk
     assert r.status_code == 502
     assert "quá thời gian" in r.json()["detail"]
     pids = [int(x) for x in (tmp_path / "hang.pid").read_text().split()]
-    assert len(pids) == 2  # ask_json thử 2 lần, mỗi lần đều bị cắt
+    assert len(pids) == 3  # 1 lần xem video + 2 lần contact sheet, lần nào cũng bị cắt
     alive = []
     for pid in pids:
         try:

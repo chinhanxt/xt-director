@@ -354,6 +354,21 @@ Trả về DUY NHẤT một khối ```json:
 
 
 VIDEO_QC_SPEC = """{
+  "watched": true/false,         // bạn đã mở được clip.mp4: xem chuyển động thật và nghe tiếng (false nếu không mở được)
+  "face_stable": true/false,     // mặt KOL giữ nguyên suốt clip (bỏ qua nếu giấu mặt → true)
+  "product_stable": true/false,  // sản phẩm không đổi màu/hoạ tiết/hình dạng trong clip
+  "anatomy_ok": true/false,      // không tay/chân/ngón biến dạng, không người tan chảy
+  "motion_ok": true/false,       // chuyển động đúng ý prompt, không đứng im cả clip, không giật cục
+  "end_frame_ok": true/false,    // khung cuối rõ nét, thấy mặt + sản phẩm (để nối cảnh sau)
+  "dialogue_ok": true/false,     // lời nói đúng yêu cầu âm thanh (xem mục ÂM THANH)
+  "audio_ok": true/false,        // tiếng rõ, không méo, nhạc nền đúng chế độ
+  "transcript": "nguyên văn lời nói nghe được (tiếng gốc), rỗng nếu không ai nói",
+  "score": 0-10,
+  "issues": "lỗi cụ thể (tiếng Việt), rỗng nếu không có",
+  "fix": "1 câu tiếng Anh thêm vào prompt chuyển động để sửa (rỗng nếu đạt)"
+}"""
+
+FRAMES_QC_SPEC = """{
   "face_stable": true/false,     // mặt KOL giữ nguyên suốt các khung (bỏ qua nếu giấu mặt → true)
   "product_stable": true/false,  // sản phẩm không đổi màu/hoạ tiết/hình dạng giữa các khung
   "anatomy_ok": true/false,      // không tay/chân/ngón biến dạng, không người tan chảy
@@ -364,31 +379,81 @@ VIDEO_QC_SPEC = """{
   "fix": "1 câu tiếng Anh thêm vào prompt chuyển động để sửa (rỗng nếu đạt)"
 }"""
 
+FRAME_KEYS = ("face_stable", "product_stable", "anatomy_ok", "motion_ok", "end_frame_ok")
+AUDIO_KEYS = ("dialogue_ok", "audio_ok")
+NOT_HEARD = "Chưa nghe được tiếng: AI không xem được video, chỉ chấm theo khung hình."
+
+
+def audio_brief(dialogue: str, audio_mode: str) -> str:
+    if audio_mode == "off":
+        want = "TẮT TIẾNG: không ai được nói; clip câm hoặc chỉ tiếng môi trường nhỏ."
+    elif audio_mode == "nodialogue":
+        want = "KHÔNG THOẠI: không ai được nói, không thuyết minh; nhạc nền và tiếng môi trường là đúng yêu cầu."
+    elif dialogue.strip():
+        want = (f"CÓ THOẠI: nhân vật phải nói ĐÚNG NGUYÊN VĂN «{dialogue.strip()}» — đủ câu, không thêm bớt, "
+                "không bị cắt ở cuối clip, khẩu hình khớp tương đối. Nhạc nền lấn giọng là sai.")
+    else:
+        want = "CÓ THOẠI nhưng clip này không có câu nào: không ai được nói. Nhạc nền lấn tiếng là sai."
+    return f"## ÂM THANH (chế độ `{audio_mode}`)\n{want}"
+
+
+def validate_video_qc(data: dict) -> list[str]:
+    problems = validate_qc(data, ("watched",) + FRAME_KEYS + AUDIO_KEYS)
+    if not isinstance(data.get("transcript"), str):
+        problems.append("transcript phải là chuỗi (rỗng nếu không ai nói)")
+    return problems
+
 
 async def qc_video(sheet: Path, refs: dict[str, Path], video_prompt: str, faceless: bool,
-                   complaint: str = "", model: str | None = None) -> dict:
-    files = dict(refs)
-    files["frames.jpg"] = sheet
+                   complaint: str = "", model: str | None = None, *, clip: Path | None = None,
+                   dialogue: str = "", audio_mode: str = "on") -> dict:
+    """QC một clip: AI xem `clip.mp4` thật (chuyển động + tiếng); không xem được thì chấm bằng contact sheet."""
     names = "\n".join(f"- `{k}`" for k in refs)
-    prompt = f"""{qc_rubric()}
+    models = [model] if model else None
+
+    def prompt(watch: bool) -> str:
+        if watch:
+            what = ("`clip.mp4` là clip cần chấm: MỞ VÀ XEM HẾT video, NGHE tiếng, chép lại lời nói nghe được. "
+                    "`frames.jpg` là 6 khung lấy đều từ clip (trái → phải, trên → dưới), chỉ để đối chiếu.")
+            audio, spec = "\n" + audio_brief(dialogue, audio_mode) + "\n", VIDEO_QC_SPEC
+        else:
+            what = ("`frames.jpg` là các khung hình lấy đều theo thời gian của 1 clip (đọc trái → phải, trên → dưới; "
+                    "khung cuối cùng là khung kết thúc).")
+            audio, spec = "", FRAMES_QC_SPEC
+        return f"""{qc_rubric()}
 
 # NHIỆM VỤ: KIỂM TRA VIDEO
 
-`frames.jpg` là các khung hình lấy đều theo thời gian của 1 clip (đọc trái → phải, trên → dưới; khung cuối cùng là khung kết thúc).
+{what}
 So với ảnh tham chiếu:
 {names}
 
 Prompt chuyển động đã dùng:
 «{video_prompt}»
-
+{audio}
 {'Đây là cảnh GIẤU MẶT: mặt KHÔNG được xuất hiện.' if faceless else ''}
 {must_fix_block(complaint)}
 Trả về DUY NHẤT một khối ```json:
-{VIDEO_QC_SPEC}"""
-    keys = ("face_stable", "product_stable", "anatomy_ok", "motion_ok", "end_frame_ok")
-    data = await ask_json(prompt, files, lambda d: validate_qc(d, keys), attempts=2,
-                          models=[model] if model else None)
-    data["pass"] = all(bool(data.get(k, True)) for k in keys) and float(data.get("score", 0)) >= 6
+{spec}"""
+
+    data = None
+    if clip is not None:
+        try:
+            data = await ask_json(prompt(True), {**refs, "frames.jpg": sheet, "clip.mp4": clip},
+                                  validate_video_qc, attempts=1, models=models)
+        except DirectorError:
+            data = None
+        if data is not None and not data["watched"]:
+            data = None
+        if data is not None and audio_mode in ("nodialogue", "off") and count_syllables(data["transcript"]):
+            data["dialogue_ok"] = False
+    if data is None:
+        data = await ask_json(prompt(False), {**refs, "frames.jpg": sheet}, lambda d: validate_qc(d, FRAME_KEYS),
+                              attempts=2, models=models)
+        issues = str(data.get("issues") or "").strip()
+        data.update(watched=False, dialogue_ok=True, audio_ok=True, transcript="",
+                    issues=f"{issues} · {NOT_HEARD}" if issues else NOT_HEARD)
+    data["pass"] = all(bool(data.get(k, True)) for k in FRAME_KEYS + AUDIO_KEYS) and float(data.get("score", 0)) >= 7
     return data
 
 
