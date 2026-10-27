@@ -2,8 +2,8 @@
 
 | AC | Kết quả | Bằng chứng |
 |---|---|---|
-| 3 clip cắt + nối hòa: thời lượng = tổng − cắt − 0,25 s mỗi mối hòa ±0,1 s | ✅ | `flowfit/tests/test_post_render.py:72` (5,6 s) · mutant bỏ `trim_end` → đỏ (lệch 0,726 s) |
-| Nhạc nền: có tiếng, −14 LUFS ±1 LU, clip gốc giữ hash | ✅ | `flowfit/tests/test_post_render.py:91` · mutant bỏ bước trộn nhạc → đỏ (−34,5 LUFS) |
+| 3 clip cắt + nối hòa: thời lượng = tổng − cắt − 0,25 s mỗi mối hòa ±0,1 s | ✅ | `flowfit/tests/test_post_render.py:86` (5,6 s) · mutant bỏ `trim_end` → đỏ (lệch 0,726 s) |
+| Nhạc nền: có tiếng, −14 LUFS ±1 LU, clip gốc giữ hash | ✅ | `flowfit/tests/test_post_render.py:103` · mutant bỏ bước trộn nhạc → đỏ (−34,5 LUFS) |
 | `npm run check:py` pass | ✅ | 176 passed (`verify.log`) |
 
 Thêm: `npm run check` + `npm run smoke` xanh (`verify.log`). Không có UI: không chụp màn hình.
