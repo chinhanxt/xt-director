@@ -646,19 +646,11 @@
     return badges[acc.status] || `<span class="badge badge-idle">${escapeHtml(acc.status || "?")}</span>`;
   }
 
+  // Dòng mở: 4 ô hạn mức (desktop/assets/ai-quota.js) + một dòng nhỏ lượt dùng / quota đọc lúc nào / lỗi.
   function aiDetail(acc) {
     const q = acc.quota || {};
-    const fmt = (g, noWeekly = "") => {
-      const pct = (w) => (g && g[w] && g[w].remaining != null ? `${g[w].remaining}%`
-        : w === "weekly" && noWeekly ? `<span title="${noWeekly}">—</span>` : "—");
-      return g ? `5h <b>${pct("5h")}</b> · tuần <b>${pct("weekly")}</b>` : `<span title="không giới hạn / chưa rõ">—</span>`;
-    };
-    const restAt = (g) => (aiQuotaMin(q[g]) === 0 ? aiResetAt(q[g]) : "");
-    return `<div class="kv-line">
-      <span>Gemini ${fmt(q.gemini, "Google chưa trả hạn mức tuần của Gemini cho tài khoản này")}</span>
-      <span>Claude ${fmt(q.claude)}</span>
-      ${restAt("gemini") ? `<span>Hồi Gemini <b>${restAt("gemini")}</b></span>` : ""}
-      ${restAt("claude") ? `<span>Hồi Claude <b>${restAt("claude")}</b></span>` : ""}
+    return `${window.AiQuota.groups(q)}
+    <div class="kv-line">
       <span><b>${acc.uses || 0}</b> lượt</span>
       <span>Dùng ${acc.lastUsedAt ? formatTimeAgo(Math.floor(acc.lastUsedAt / 1000)) : "chưa từng"}</span>
       ${q.checkedAt ? `<span>Quota đọc ${formatTimeAgo(Math.floor(q.checkedAt / 1000))}</span>` : ""}
@@ -666,7 +658,18 @@
     </div>`;
   }
 
+  // Thời gian còn lại tự đếm lùi mỗi phút trên dòng đang mở (vẽ lại từ dữ liệu đã có, không gọi Google).
+  let aiAccountsCache = [];
+  setInterval(() => {
+    for (const acc of aiAccountsCache) {
+      if (!aiOpenRows.has(acc.id)) continue;
+      const td = document.querySelector(`tr[data-ai-detail="${CSS.escape(acc.id)}"] > td`);
+      if (td) td.innerHTML = aiDetail(acc);
+    }
+  }, 60000);
+
   function renderAiAccounts(accounts, proxy) {
+    aiAccountsCache = accounts;
     const total = accounts.length;
     const ready = proxy.ready || {};
     aiProxyOn = Boolean(proxy.on);
