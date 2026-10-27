@@ -8,6 +8,8 @@
   },
   "scripts": {
     "start": "electron . --no-sandbox",
-    "server": "node src/cli.js"
+    "server": "node src/cli.js",
+    "check": "bash scripts/check.sh",
+    "smoke": "bash scripts/smoke.sh"
   }
 }
