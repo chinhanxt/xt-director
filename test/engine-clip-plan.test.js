@@ -262,6 +262,15 @@ test("không truyền clips + Muse ghép: tin nhắn giống hệt ảnh chụp 
   assert.deepStrictEqual(got, JSON.parse(fs.readFileSync(fixture, "utf8")));
 });
 
+test("Không thoại (#71): xin Muse chỉ tiếng môi trường, không nhạc nền", async () => {
+  for (const sent of [(await runCase(LEGACY_CASES["20s-khong-thoai"])).sent, await firstStitchPrompt(LEGACY_CASES["20s-khong-thoai"])]) {
+    for (const msg of sent) {
+      assert.ok(msg.includes("no music"), msg);
+      assert.ok(!msg.includes("background music") && !msg.includes("nhạc nền và"), msg);
+    }
+  }
+});
+
 test("clips toàn prompt rỗng: chạy y như không truyền clips", async () => {
   const opts = { prompt: "Mèo chơi bóng", duration: "20s" };
   const base = (await runCase(opts)).sent;
