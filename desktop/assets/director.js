@@ -128,13 +128,14 @@
     return (await api("/flowfit/api/uploads", { method: "POST", body: fd })).image;
   }
 
-  async function writeStoryboard() {
+  // productRowId: Trợ lý · Tạo luồng chọn đúng SP của phiên; bấm nút thì dùng SP đầu.
+  async function writeStoryboard(opts) {
     if (st.busy) return;
     if (!st.skills.length) await loadSkills(); // FlowFit có thể bật sau app
     const skillId = $("#dirSkillSelect").value;
     if (!skillId) return toast("Chưa có skill: FlowFit chưa chạy", true);
     const { character, products } = ui().getBulkImages();
-    const product = products[0];
+    const product = products.find((p) => opts?.productRowId && p.rowId === opts.productRowId) || products[0];
     if (!product) return toast("Cần ít nhất 1 ảnh sản phẩm", true);
     const duration = $("#bulkDurationSelect").value;
     const model = $("#setAiModel")?.value || "";
@@ -288,5 +289,5 @@
   }
 
   document.addEventListener("DOMContentLoaded", init);
-  window.DirectorView = { state: st, loadSkills, renderStoryboard };
+  window.DirectorView = { state: st, loadSkills, renderStoryboard, writeStoryboard };
 })();

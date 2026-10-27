@@ -39,9 +39,9 @@ process.stdout.write(JSON.stringify({ status: "SUCCESS", response: ${JSON.string
   return bin;
 }
 
-// FlowFit giả: skills, scripts (mẫu), uploads, agent sessions.
-function fakeFlowfit() {
-  const calls = { uploads: 0, agent: [] };
+// FlowFit giả: skills, scripts (mẫu), uploads + /files, agent sessions, storyboard.
+function fakeFlowfit(images) {
+  const calls = { uploads: 0, agent: [], files: [], storyboard: [] };
   const templates = [
     { id: "a1b2c3d4e5f6", title: "Son lì · văn phòng", content: SCRIPT.join("\n"), skill_id: "koc-review", created: Date.parse("2026-10-26T09:00:00Z") / 1000 },
     { id: "b1b2c3d4e5f6", title: "Unbox tai nghe", content: "Mở hộp tai nghe, cận cảnh hộp sạc, đeo thử và cười.", skill_id: "unbox", created: Date.parse("2026-10-24T09:00:00Z") / 1000 },
@@ -79,6 +79,27 @@ function fakeFlowfit() {
         const name = raw.toString("latin1").match(/filename="([^"]+)"/)[1];
         return send(200, { image: `/files/uploads/${name}` });
       }
+      const file = req.url.match(/^\/files\/uploads\/([\w.-]+)$/);
+      if (file && images[file[1]]) {
+        calls.files.push(file[1]);
+        res.writeHead(200, { "Content-Type": "image/jpeg" });
+        return res.end(Buffer.from(images[file[1]], "base64"));
+      }
+      if (req.url === "/api/storyboard" && req.method === "POST") {
+        calls.storyboard.push(json());
+        return setTimeout(() => send(200, {
+          title: "Velvet 05 · môi khô",
+          caption: "Son lì không khô môi",
+          kol_bible: "Linh, 25 tuổi, tóc ngang vai",
+          product_bible: "Son kem lì Velvet 05, vỏ đỏ đô",
+          scenes: SCRIPT.map((t, i) => ({ purpose: ["Hook", "Demo", "CTA"][i], video_prompt: t, dialogue: `Câu ${i + 1}`, end_state: "giữ son" })),
+        }), 200);
+      }
+      if (req.url === `/api/agent/sessions/${session.id}/start` && req.method === "POST") {
+        calls.agent.push(["start"]);
+        session.flowed = true;
+        return send(200, session);
+      }
       if (req.url === "/api/agent/sessions" && req.method === "POST") {
         session.assets = { ...session.assets, ...json() };
         calls.agent.push(["create", json()]);
@@ -95,7 +116,7 @@ function fakeFlowfit() {
           session.brief = { goal: "Review son kem lì Velvet 05", skill_id: "koc-review", total_seconds: 30, aspect: "9:16", dialogue: "vi" };
           session.plan = { ready: true, settings: { scenes: 3, duration: 10, actual_seconds: 30 } };
           session.status = "ready";
-          session.messages.push({ role: "assistant", text: "Brief đã đủ. Mở Google Flow và bật Flow Bridge, rồi bấm Bắt đầu sản xuất." });
+          session.messages.push({ role: "assistant", text: "Brief đã đủ. Bấm Tạo luồng để chạy trên Muse." });
         }
         return setTimeout(() => send(200, session), 200);
       }
@@ -157,6 +178,7 @@ async function main() {
   const agyDir = fs.mkdtempSync(path.join(os.tmpdir(), "qa28-agy-"));
   process.env.AGY_BIN = fakeAgy(agyDir);
   const son = jpg("0x9c2f3a");
+  const kol = jpg("0xe8c4a8");
   const store = new Store(dataDir);
   store.saveSettings({ aiModel: "gemini-3.8-flash-high" });
   const engine = {
@@ -165,7 +187,7 @@ async function main() {
   };
   const server = new MuseServer({ rootDir: ROOT, dataDir, port: 0, engine, store });
   server.aiAccounts.listModels = async () => ["gemini-3.8-flash-high", "gemini-3.8-flash-medium", "gemini-3.8-flash-low", "claude-sonnet-4-6"];
-  const fake = await fakeFlowfit();
+  const fake = await fakeFlowfit({ "son-05.jpg": son, "kol-linh.jpg": kol });
   server.flowfit = { status: () => ({ running: true, port: fake.port }), start: async () => true, stop: async () => {} };
   const base = await server.start();
 
@@ -277,30 +299,37 @@ async function main() {
       await ev(`const e=document.querySelector('#scriptProviderSelect');e.value='agy';e.dispatchEvent(new Event('change',{bubbles:true}))`);
     });
 
-    await check("tab Trợ lý: gửi 2 tin, tải ảnh SP lên FlowFit, thẻ tóm tắt + Tạo luồng, bỏ câu nhắc Google Flow", async () => {
+    await check("tab Trợ lý: gửi 2 tin, tải ảnh SP + KOL lên FlowFit, chưa đủ brief thì không có Tạo luồng, đủ thì thẻ tóm tắt + Tạo luồng", async () => {
       await ev(`document.querySelector('[data-chat-tab="agent"]').click()`);
       const tabs = await ev(`return [${shown("#agentMessagesBox")}, ${shown("#chatMessagesBox")}, ${shown("#chatModelSelect")}]`);
       assert.deepStrictEqual(tabs, [true, false, false]);
       // ảnh SP của khung viết kịch bản
-      await ev(`const st=window.EmBongUI.getScriptImages();st.products.push({id:'p1',name:'son-05.jpg',mime:'image/jpeg',b64:'${son}',dataUrl:'data:image/jpeg;base64,${son}'})`);
+      await ev(`const st=window.EmBongUI.getScriptImages();st.products.push({id:'p1',name:'son-05.jpg',mime:'image/jpeg',b64:'${son}',dataUrl:'data:image/jpeg;base64,${son}'});
+        document.querySelector('#btnUploadScriptCharacter').click();
+        const bytes=Uint8Array.from(atob('${kol}'),(c)=>c.charCodeAt(0));const dt=new DataTransfer();
+        dt.items.add(new File([bytes],'kol-linh.jpg',{type:'image/jpeg'}));
+        const inp=document.querySelector('#hiddenCharacterImageInput');inp.files=dt.files;inp.dispatchEvent(new Event('change',{bubbles:true}))`);
+      await waitFor(`window.EmBongUI.getScriptImages().character`);
       const say = async (t, n) => {
         await ev(`const i=document.querySelector('#chatPromptInput');i.value=${JSON.stringify(t)};document.querySelector('#btnSendChat').click()`);
         await waitFor(`document.querySelectorAll('#agentMessagesBox .chat-msg').length>=${n} && !/đang đọc/.test(document.querySelector('#agentMessagesBox').textContent)`);
       };
       await say("3 video 30s review son kem lì Velvet 05, KOL Linh", 3);
-      await say("Có thoại. Ảnh đây", 4);
+      assert.strictEqual(await ev(`return document.querySelectorAll('#agentMessagesBox .brief-card, [data-brief-flow]').length`), 0);
+      await say("Có thoại. Ảnh đây", 5);
       await waitFor(`document.querySelector('#agentMessagesBox .brief-card')`);
-      assert.strictEqual(fake.calls.uploads, 1);
-      assert.deepStrictEqual(fake.calls.agent[0], ["create", { products: [{ name: "son-05", images: ["/files/uploads/son-05.jpg"] }], model_image: null }]);
+      assert.strictEqual(fake.calls.uploads, 2);
+      assert.deepStrictEqual(fake.calls.agent[0], ["create", { products: [{ name: "son-05", images: ["/files/uploads/son-05.jpg"] }], model_image: "/files/uploads/kol-linh.jpg" }]);
       const s = await ev(`return {
         msgs: [...document.querySelectorAll('#agentMessagesBox .chat-msg')].map(m=>m.textContent),
         kv: [...document.querySelectorAll('#agentMessagesBox .brief-card .kv span')].map(e=>e.textContent),
         museUntouched: document.querySelectorAll('#chatMessagesBox .chat-msg').length }`);
-      assert.deepStrictEqual(s.msgs, ["Bạn muốn làm video gì?", "3 video 30s review son kem lì Velvet 05, KOL Linh", "Có thoại không? Gửi mình ảnh sản phẩm nhé.", "Có thoại. Ảnh đây"]);
+      assert.deepStrictEqual(s.msgs, ["Bạn muốn làm video gì?", "3 video 30s review son kem lì Velvet 05, KOL Linh", "Có thoại không? Gửi mình ảnh sản phẩm nhé.", "Có thoại. Ảnh đây", "Brief đã đủ. Bấm Tạo luồng để chạy trên Muse."]);
       assert.deepStrictEqual(s.kv, ["Mục tiêu", "Review son kem lì Velvet 05", "Sản phẩm", "son-05", "Skill", "KOC review có thoại", "Video", "30s · 9:16", "Thoại", "Có thoại"]);
       assert.strictEqual(s.museUntouched, 1);
       await ev(`document.querySelector('#scriptOptions').open=false`);
       await shot("06-kich-ban-ai.png");
+      await shot("06c-tro-ly-tom-tat.png");
     });
 
     await check("menu Mẫu: liệt kê mẫu FlowFit, Lưu thành mẫu, Quản lý mẫu", async () => {
@@ -328,12 +357,26 @@ async function main() {
       assert.deepStrictEqual(s, ["Unbox tai nghe", "Mở hộp tai nghe, cận cảnh hộp sạc, đeo thử và cười.", "agy · Unbox · 3 cảnh · 30s"]);
     });
 
-    await check("Tạo luồng: sang Sản xuất · Đạo diễn AI, điền skill, yêu cầu, 30 giây, 9:16, có thoại", async () => {
+    await check("Tạo luồng: sang Đạo diễn AI, điền brief, chuyển ảnh SP + KOL của phiên, tự viết storyboard 1 lần", async () => {
       await ev(`document.querySelector('.nav-item[data-view="chat"]').click();document.querySelector('[data-brief-flow]').click()`);
       await waitFor(`document.querySelector('#view-batch').classList.contains('is-director') && document.querySelector('#dirSkillSelect').value==='koc-review'`);
+      await waitFor(`document.querySelectorAll("#dirSbBody .clip-card").length===3 && document.querySelector("#dirStoryboard").open`);
       const s = await ev(`return [document.querySelector('#view-batch').classList.contains('active'), document.querySelector('#dirRequestInput').value,
         document.querySelector('#bulkDurationSelect').value, document.querySelector('#bulkAspectSelect').value, document.querySelector('#bulkAudioSelect').value]`);
       assert.deepStrictEqual(s, [true, "Review son kem lì Velvet 05\n3 video 30s review son kem lì Velvet 05, KOL Linh\nCó thoại. Ảnh đây", "30s", "9:16", "on"]);
+      const imgs = await ev(`const b=window.EmBongUI.getBulkImages();return {kol:b.character&&[b.character.name,b.character.b64.length],
+        sp:b.products.map(p=>[p.name,p.b64.length]), kolShown:${shown("#bulkCharacterPreviewBox")},
+        chips:document.querySelectorAll('#bulkProductListBox .product-chip').length,
+        title:document.querySelector('#dirSbTitle').textContent}`);
+      assert.deepStrictEqual(imgs, {
+        kol: ["kol-linh.jpg", kol.length], sp: [["son-05", son.length]], kolShown: true, chips: 1, title: "Velvet 05 · môi khô",
+      });
+      assert.deepStrictEqual(fake.calls.files.sort(), ["kol-linh.jpg", "son-05.jpg"]);
+      assert.strictEqual(fake.calls.storyboard.length, 1);
+      const sb = fake.calls.storyboard[0];
+      assert.deepStrictEqual([sb.skill_id, sb.clips, sb.duration, sb.aspect, Boolean(sb.kol_image), sb.product_images.length], ["koc-review", 3, 10, "9:16", true, 1]);
+      assert.deepStrictEqual(fake.calls.agent.at(-1), ["start"]);
+      await shot("04c-dao-dien-ai-tu-tro-ly.png");
     });
 
     await check("tải lại trang: nhớ tab Trợ lý và hội thoại; xóa hội thoại về lời chào", async () => {
