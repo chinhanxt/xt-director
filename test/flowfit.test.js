@@ -245,3 +245,25 @@ test("pidfile trỏ tiến trình khác (không phải uvicorn): không bị kil
     other.kill("SIGKILL");
   }
 });
+
+test("pidfile trỏ uvicorn server:app của thư mục KHÁC: không bị kill", { timeout: 40000, skip: skipPy }, async () => {
+  const { FlowfitService } = require("../src/flowfit");
+  const otherDir = fakeFlowfit();
+  const dir = fakeFlowfit();
+  const otherData = tmp("flowfit-data-");
+  const dataDir = tmp("flowfit-data-");
+  const other = new FlowfitService({ flowfitDir: otherDir, dataDir: otherData });
+  const svc = new FlowfitService({ flowfitDir: dir, dataDir });
+  try {
+    assert.strictEqual(await other.start(), true);
+    const otherPid = other.child.pid;
+    fs.writeFileSync(path.join(dataDir, "flowfit.pid"), String(otherPid));
+    assert.strictEqual(await svc.start(), true);
+    assert.ok(alive(otherPid), "uvicorn của thư mục khác bị kill nhầm");
+    assert.deepStrictEqual(uvicornsIn(otherDir), [otherPid]);
+    assert.deepStrictEqual(uvicornsIn(dir), [svc.child.pid]);
+  } finally {
+    await other.stop();
+    await svc.stop();
+  }
+});
