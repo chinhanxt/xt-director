@@ -1,0 +1,1 @@
+check: 10 file JS hợp lệ
