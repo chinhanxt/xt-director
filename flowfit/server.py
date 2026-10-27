@@ -32,6 +32,7 @@ from studio_agent import Runtime, create_router, local_upload
 from project_names import display_name, short_title
 from script_templates import create_router as script_router
 from flow_import import create_router as flow_import_router
+from post_render import create_router as post_router
 from video_references import VideoReferences
 from publishing import Publishing
 from local_actions import local_actions
@@ -414,6 +415,7 @@ app.include_router(publishing.router)
 app.include_router(script_router(DATA))
 flow_import = flow_import_router(db, save_db, OUT, rel, new_id, now, log, step_assemble, absf=absf)
 app.include_router(flow_import)
+app.include_router(post_router(DATA, assemble, probe_duration, rel, absf))
 app.mount("/files", StaticFiles(directory=DATA), name="files")
 
 

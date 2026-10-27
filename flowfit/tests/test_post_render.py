@@ -1,0 +1,136 @@
+"""Hậu kỳ (#16): POST /api/post/render ghép clip + âm thanh thành MP4, GET trả tiến độ; clip gốc không đổi."""
+import hashlib
+import importlib.util
+import json
+import subprocess
+import sys
+import time
+import types
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def clip(path: Path, seconds: float, color: str = 'gray', audio: bool = True):
+    """Hình màu 24 fps; tiếng giả là sine 220 Hz −12 dB (như giọng nói)."""
+    sound = ['-f', 'lavfi', '-i', f'sine=frequency=220:sample_rate=48000:duration={seconds}', '-af', 'volume=-12dB',
+             '-c:a', 'aac'] if audio else []
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', f'color=c={color}:s=180x320:r=24:d={seconds}',
+                    *sound, '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(path)], check=True)
+
+
+def sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def audio_streams(path: Path) -> list:
+    out = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=codec_type',
+                          '-of', 'json', str(path)], capture_output=True, text=True, check=True).stdout
+    return json.loads(out)['streams']
+
+
+@pytest.fixture
+def server(monkeypatch, tmp_path):
+    monkeypatch.setenv('KOL_DATA_DIR', str(tmp_path / 'data'))
+    monkeypatch.syspath_prepend(str(ROOT))
+    spec = importlib.util.spec_from_file_location('flowfit_server_post_test', ROOT / 'server.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def post(server, tmp_path):
+    import post_render
+    app = FastAPI()
+    app.include_router(post_render.create_router(server.DATA, server.assemble, server.probe_duration, server.rel,
+                                                 server.absf))
+    with TestClient(app) as client:
+        yield client, server
+
+
+def wait(client, job_id: str, timeout: float = 120) -> dict:
+    end = time.time() + timeout
+    while time.time() < end:
+        job = client.get(f'/api/post/render/{job_id}').json()
+        if job['status'] in ('done', 'failed'):
+            return job
+        time.sleep(0.3)
+    raise AssertionError(f'job {job_id} chưa xong sau {timeout}s')
+
+
+def test_server_exposes_post_render_routes(server):
+    paths = server.app.openapi()['paths']
+    assert 'post' in paths['/api/post/render'] and 'get' in paths['/api/post/render/{job_id}']
+
+
+def test_three_clips_trimmed_and_faded_have_formula_length(post, tmp_path):
+    client, server = post
+    clips = [tmp_path / 'a.mp4', tmp_path / 'b.mp4', tmp_path / 'c.mp4']
+    for path, seconds, color in zip(clips, (2.0, 2.5, 3.0), ('red', 'green', 'blue')):
+        clip(path, seconds, color)
+    body = {'clips': [{'path': str(clips[0]), 'trim_start': 0.2, 'trim_end': 0.3},
+                      {'path': str(clips[1]), 'trim_start': 0.5, 'join': 'fade'},
+                      {'path': str(clips[2]), 'trim_end': 0.4, 'join': 'fade'}]}
+    started = client.post('/api/post/render', json=body)
+    assert started.status_code == 200, started.text
+    job = wait(client, started.json()['id'])
+    assert job['status'] == 'done', job
+    assert job['progress'] == 1.0 and job['file'].startswith('/files/')
+    out = server.absf(job['file'])
+    expected = (2.0 + 2.5 + 3.0) - (0.2 + 0.3 + 0.5 + 0.4) - 2 * 0.25  # 5.6 s
+    assert abs(server.probe_duration(out) - expected) <= 0.1
+
+
+def test_music_bed_gives_audio_at_minus_14_lufs_and_keeps_sources(post, tmp_path):
+    client, server = post
+    import audio_bed
+    clips = [tmp_path / 'a.mp4', tmp_path / 'b.mp4']
+    clip(clips[0], 2.0, 'red')
+    clip(clips[1], 2.0, 'blue', audio=False)
+    before = [sha(p) for p in clips]
+    body = {'clips': [{'path': str(clips[0]), 'trim_end': 0.5}, {'path': str(clips[1]), 'trim_start': 0.3}],
+            'audio': {'music': 'music-cozy-acoustic', 'volume_db': -3, 'duck': False, 'whoosh': True}}
+    job = wait(client, client.post('/api/post/render', json=body).json()['id'])
+    assert job['status'] == 'done', job
+    out = server.absf(job['file'])
+    assert len(audio_streams(out)) == 1
+    lufs = audio_bed.loudness(out)['lufs']
+    assert lufs is not None and abs(lufs - (-14.0)) <= 1.0
+    assert job['audio']['music'] == 'music-cozy-acoustic' and [c['role'] for c in job['audio']['sfx']] == ['transition']
+    assert [sha(p) for p in clips] == before
+
+
+def test_voice_lock_revoices_trimmed_copies_with_chosen_voice(post, tmp_path, monkeypatch):
+    client, server = post
+    calls = []
+
+    def unify(paths, texts, folder, voice=None):
+        calls.append(([(p, p.is_file()) for p in paths], voice))
+        return list(paths)
+
+    monkeypatch.setitem(sys.modules, 'voice_unify', types.SimpleNamespace(unify=unify))
+    src = tmp_path / 'a.mp4'
+    clip(src, 1.5)
+    body = {'clips': [{'path': str(src)}], 'audio': {'voice_lock': True, 'voice': 'Chị gái'}}
+    job = wait(client, client.post('/api/post/render', json=body).json()['id'])
+    assert job['status'] == 'done', job
+    (paths, voice), = calls
+    assert voice == 'Chị gái' and paths[0][0] != src and paths[0][1]
+
+
+def test_bad_requests_are_refused(post, tmp_path):
+    client, _ = post
+    src = tmp_path / 'a.mp4'
+    clip(src, 1.0)
+    assert client.post('/api/post/render', json={'clips': []}).status_code == 422
+    assert client.post('/api/post/render', json={'clips': [{'path': str(tmp_path / 'none.mp4')}]}).status_code == 400
+    too_much = {'clips': [{'path': str(src), 'trim_start': 0.6, 'trim_end': 0.5}]}
+    assert client.post('/api/post/render', json=too_much).status_code == 400
+    unknown = {'clips': [{'path': str(src)}], 'audio': {'music': 'khong-co'}}
+    assert client.post('/api/post/render', json=unknown).status_code == 400
+    assert client.get('/api/post/render/khong-co').status_code == 404

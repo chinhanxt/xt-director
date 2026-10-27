@@ -1,0 +1,16 @@
+
+> em-bong-ai-muse-studio@1.2.0 check
+> bash scripts/check.sh
+
+check: 11 file JS hợp lệ
+
+> em-bong-ai-muse-studio@1.2.0 smoke
+> bash scripts/smoke.sh
+
+smoke: server + UI + /admin/status OK (cổng 40345)
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/chinhan/projects/em-bong-studio/.claude/worktrees/issue-16-qa/flowfit/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+176 passed, 1 warning in 23.56s
