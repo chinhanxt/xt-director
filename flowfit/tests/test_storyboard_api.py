@@ -147,3 +147,39 @@ async def test_skills_are_listed(api):
         r = await client.get("/api/skills")
     assert r.status_code == 200
     assert "kol" in [s["id"] for s in r.json()]
+
+
+@pytest.mark.asyncio
+async def test_non_string_dialogue_is_sent_back_for_repair(api):
+    """AI trả dialogue dạng list (nhiều câu) thì phải được gọi sửa, không văng lỗi 500."""
+    module, client, respond, calls = api
+    bad = storyboard([{**clip(1), "dialogue": ["Chiếc váy này", "mặc đi chơi rất xinh"]}, clip(2)])
+    respond(bad, storyboard([clip(1), clip(2)]))
+    async with client:
+        r = await client.post("/api/storyboard", json=BODY)
+    assert r.status_code == 200, r.text
+    assert len(calls()) == 2
+    assert "cảnh 1: thiếu 'dialogue'" in calls()[1]["prompt"]
+
+
+@pytest.mark.asyncio
+async def test_ai_failing_every_attempt_returns_502(api):
+    module, client, respond, calls = api
+    respond('{"kol_bible": "cut off')
+    async with client:
+        r = await client.post("/api/storyboard", json=BODY)
+    assert r.status_code == 502
+    assert r.json()["detail"].startswith("AI đạo diễn thất bại")
+    assert len(calls()) == 3
+
+
+@pytest.mark.asyncio
+async def test_storyboard_without_kol_image_sends_only_product_images(api):
+    module, client, respond, calls = api
+    respond(storyboard([clip(1), clip(2)]))
+    body = {k: v for k, v in BODY.items() if k != "kol_image"}
+    async with client:
+        r = await client.post("/api/storyboard", json=body)
+    assert r.status_code == 200, r.text
+    [call] = calls()
+    assert "ref1_kol.jpg" not in call["files"] and "ref2_product.jpg" in call["files"]
