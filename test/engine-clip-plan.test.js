@@ -348,3 +348,59 @@ test("/admin/generate có redo: gọi engine.redoClip, trả clips đã cập nh
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("làm lại clip: threadUrl không phải muse.ai/thread thì không điều hướng tới, dùng khung cuối", async () => {
+  const f = fakeEngine();
+  try {
+    const clips = seedClips(f.mediaDir);
+    for (const bad of ["https://evil.example/thread/abc", "http://muse.ai/thread/abc", "https://muse.ai/thread/new"]) {
+      f.navigated.length = 0;
+      f.sent.length = 0;
+      f.attached.length = 0;
+      await f.engine.redoClip({ clipIndex: 2, threadUrl: bad, clips, duration: "30s" });
+      assert.ok(!f.navigated.includes(bad) || bad.endsWith("/thread/new"), `đã điều hướng tới ${bad}`);
+      assert.ok(!f.sent[0].includes("resume_from_snapshot_id"), bad);
+      assert.strictEqual(f.attached.length, 1, `${bad}: phải kèm khung cuối clip 1`);
+    }
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("làm lại clip: clipIndex ngoài danh sách thì báo lỗi, không mở Chrome, không gửi Muse", async () => {
+  const f = fakeEngine();
+  let opened = 0;
+  f.engine._openSessionPage = async () => {
+    opened += 1;
+    throw new Error("không được mở Chrome");
+  };
+  try {
+    const clips = seedClips(f.mediaDir);
+    for (const idx of [0, 4, "abc", -1]) {
+      await assert.rejects(() => f.engine.redoClip({ clipIndex: idx, threadUrl: "https://muse.ai/thread/a", clips }), /Không có clip/);
+    }
+    assert.strictEqual(opened, 0);
+    assert.strictEqual(f.sent.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("làm lại clip: tên file clip có ../ chỉ được đọc trong thư mục media", async () => {
+  const f = fakeEngine({ threadOpens: false });
+  try {
+    const clips = seedClips(f.mediaDir);
+    // Một video thật nằm NGOÀI media, đường dẫn tương đối từ media trỏ tới nó.
+    const outside = path.join(f.dataDir, "ngoai.mp4");
+    fs.copyFileSync(path.join(f.mediaDir, clips[0].filename), outside);
+    const evil = [{ url: "/x", filename: "../ngoai.mp4" }, clips[1]];
+    await assert.rejects(
+      () => f.engine.redoClip({ clipIndex: 2, threadUrl: "https://muse.ai/thread/a", clips: evil }),
+      /Không tìm thấy file clip 1/
+    );
+    assert.strictEqual(f.sent.length, 0);
+    assert.strictEqual(f.attached.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
