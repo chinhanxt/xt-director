@@ -596,27 +596,36 @@
   let aiProxyOn = false;
 
   // Mức còn lại thấp hơn của 5h / tuần; null khi Google không trả nhóm / khung nào.
+  // Dạng phẳng { remaining, resetAt }: Gemini đọc từ danh sách model.
   function aiQuotaMin(q) {
     if (!q) return null;
+    if (q.remaining != null) return q.remaining;
     const vals = ["5h", "weekly"].map((w) => q[w] && q[w].remaining).filter((v) => v != null);
     return vals.length ? Math.min(...vals) : null;
   }
 
-  function aiResetAt(q) {
-    const slot = q && ["5h", "weekly"].map((w) => q[w]).find((x) => x && x.remaining === 0 && x.reset);
-    if (!slot) return "";
-    const d = new Date(slot.reset);
+  function aiTime(iso) {
+    const d = new Date(iso || "");
     return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
   }
 
-  function aiQuotaBar(q, name) {
+  function aiResetAt(q) {
+    if (q && q.remaining === 0) return aiTime(q.resetAt);
+    const slot = q && ["5h", "weekly"].map((w) => q[w]).find((x) => x && x.remaining === 0 && x.reset);
+    return slot ? aiTime(slot.reset) : "";
+  }
+
+  function aiQuotaBar(q, name, models) {
     const v = aiQuotaMin(q);
     if (v == null) {
       return `<span class="qb off" title="${name}: không giới hạn / chưa rõ"><span class="bar"></span><span class="v">—</span></span>`;
     }
     const pct = (w) => (q[w] && q[w].remaining != null ? `${q[w].remaining}%` : "—");
     const cls = v === 0 ? "zero" : v < 20 ? "low" : "";
-    return `<span class="qb" title="${name} còn: 5 giờ ${pct("5h")} · tuần ${pct("weekly")}"><span class="bar"><i class="${cls}" style="width:${v}%"></i></span><span class="v ${cls}">${Math.round(v)}%</span></span>`;
+    const tip = q.remaining != null
+      ? `${name} còn: ${Object.entries(models || {}).filter(([m]) => /^gemini-/i.test(m)).map(([m, p]) => `${m} ${p}%`).join(" · ") || `${v}%`}`
+      : `${name} còn: 5 giờ ${pct("5h")} · tuần ${pct("weekly")}`;
+    return `<span class="qb" title="${escapeHtml(tip)}"><span class="bar"><i class="${cls}" style="width:${v}%"></i></span><span class="v ${cls}">${Math.round(v)}%</span></span>`;
   }
 
   function aiBadge(acc) {
@@ -642,6 +651,10 @@
   function aiDetail(acc) {
     const q = acc.quota || {};
     const fmt = (g) => {
+      if (g && g.remaining != null) {
+        const at = aiTime(g.resetAt);
+        return `<b>${g.remaining}%</b>${at ? ` · hồi <b>${at}</b>` : ""}`;
+      }
       const pct = (w) => (g && g[w] && g[w].remaining != null ? `${g[w].remaining}%` : "—");
       return g ? `5h <b>${pct("5h")}</b> · tuần <b>${pct("weekly")}</b>` : `<span title="không giới hạn / chưa rõ">—</span>`;
     };
@@ -680,7 +693,7 @@
         <td><span class="xp-ic">${ic("chevron-right")}</span></td>
         <td><strong>${escapeHtml(acc.email)}</strong></td>
         <td>${aiBadge(acc)}</td>
-        <td>${aiQuotaBar((acc.quota || {}).gemini, "Gemini")}</td>
+        <td>${aiQuotaBar((acc.quota || {}).gemini, "Gemini", (acc.quota || {}).models)}</td>
         <td>${aiQuotaBar((acc.quota || {}).claude, "Claude")}</td>
         <td>
           <div class="menu-wrap">

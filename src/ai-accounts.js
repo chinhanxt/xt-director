@@ -59,6 +59,26 @@ function parseQuota(data) {
   return out;
 }
 
+// Phản hồi fetchAvailableModels -> { gemini: { remaining, resetAt } | null, models: { tên: % còn } }.
+// Bỏ model nội bộ (không resetTime: tab_*, chat_*). Gemini = model gemini-* (trừ *-image) còn ít nhất.
+// remainingFraction vắng mặt khi có resetTime = 0 (proto3 JSON bỏ giá trị 0).
+function parseModelsQuota(data) {
+  const models = {};
+  let gemini = null;
+  for (const [name, m] of Object.entries((data && data.models) || {})) {
+    const info = (m && m.quotaInfo) || {};
+    if (!info.resetTime) continue;
+    const remaining = Math.round((info.remainingFraction ?? 0) * 10000) / 100;
+    models[name] = remaining;
+    if (!/^gemini-/i.test(name) || /-image$/i.test(name)) continue;
+    if (!gemini || remaining < gemini.remaining
+      || (remaining === gemini.remaining && Date.parse(info.resetTime) < Date.parse(gemini.resetAt))) {
+      gemini = { remaining, resetAt: info.resetTime };
+    }
+  }
+  return { gemini, models };
+}
+
 function publicView(acc) {
   const { refreshToken, ...rest } = acc;
   return rest;
@@ -76,6 +96,34 @@ class AiAccounts {
     }));
     this.pending = new Map(); // state -> code_verifier
     this.modelsCache = null;
+    this.projects = new Map(); // id tài khoản -> cloudaicompanionProject
+  }
+
+  async _rpc(url, access, body) {
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json", "User-Agent": "antigravity/1.1.12" },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }
+
+  // Quota từng model qua loadCodeAssist (project, cache theo tài khoản) + fetchAvailableModels. Lỗi -> null.
+  async _modelsQuota(id, access, quotaUrl) {
+    const rpc = (method) => quotaUrl.replace(/retrieveUserQuotaSummary$/, method);
+    try {
+      let project = this.projects.get(id);
+      if (!project) {
+        const p = (await this._rpc(rpc("loadCodeAssist"), access, { metadata: { ideType: "ANTIGRAVITY" } })).cloudaicompanionProject;
+        project = p && typeof p === "object" ? p.id : p;
+        if (!project) return null;
+        this.projects.set(id, project);
+      }
+      return parseModelsQuota(await this._rpc(rpc("fetchAvailableModels"), access, { project }));
+    } catch (_err) {
+      return null;
+    }
   }
 
   _oauth() {
@@ -213,6 +261,7 @@ class AiAccounts {
       });
     }
     let data = null;
+    let dataUrl = null;
     let license = null; // 403 "valid license" từ Google: tài khoản không dùng được agy
     for (const url of this.endpoints.quotaUrls) {
       try {
@@ -222,16 +271,21 @@ class AiAccounts {
           body: "{}",
         });
         const body = await r.json();
-        if (r.ok && body && body.groups) { data = body; break; }
+        if (r.ok && body && body.groups) { data = body; dataUrl = url; break; }
         const msg = String((body && body.error && body.error.message) || "");
         if (r.status === 403 && /license/i.test(msg)) license = msg;
       } catch (_err) { /* thử URL kế */ }
     }
+    let quota = data && parseQuota(data);
+    if (quota && !quota.gemini) {
+      const extra = await this._modelsQuota(id, access, dataUrl);
+      if (extra) quota = { ...quota, gemini: extra.gemini, models: extra.models };
+    }
     return this._update(id, (a) => {
       if (a.status === "DIE") a.status = "LIVE";
-      if (data) {
+      if (quota) {
         if (a.status === "NO_LICENSE") a.status = "LIVE";
-        a.quota = { ...parseQuota(data), checkedAt: this.now() };
+        a.quota = { ...quota, checkedAt: this.now() };
         a.lastError = null;
       } else if (license) {
         if (a.status !== "PAUSED") a.status = "NO_LICENSE";
@@ -288,4 +342,4 @@ class AiAccounts {
   }
 }
 
-module.exports = { AiAccounts, AiError, parseQuota };
+module.exports = { AiAccounts, AiError, parseQuota, parseModelsQuota };

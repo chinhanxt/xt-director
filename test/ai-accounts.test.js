@@ -272,3 +272,94 @@ test("quota chỉ có nhóm Claude: quota.gemini là null, claude đọc đúng"
     g.close();
   }
 });
+
+// Google giả cho quota Gemini: summary chỉ nhóm Claude; loadCodeAssist trả project; fetchAvailableModels theo `models`.
+async function fakeModelsGoogle(models) {
+  const seen = [];
+  const srv = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      seen.push({ url: req.url, body });
+      const send = (status, data) => {
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(data));
+      };
+      if (req.url === "/token") return send(200, { access_token: "at-1", expires_in: 3600 });
+      if (req.url.endsWith(":retrieveUserQuotaSummary")) {
+        return send(200, {
+          groups: [{
+            displayName: "Claude and GPT models",
+            buckets: [
+              { bucketId: "3p-5h", window: "5h", remainingFraction: 0.8, resetTime: "2026-10-27T13:00:00Z" },
+              { bucketId: "3p-weekly", window: "weekly", remainingFraction: 0.5, resetTime: "2026-11-02T00:00:00Z" },
+            ],
+          }],
+        });
+      }
+      if (req.url.endsWith(":loadCodeAssist")) return send(200, { cloudaicompanionProject: "proj-123" });
+      if (req.url.endsWith(":fetchAvailableModels")) {
+        return models ? send(200, { models }) : send(500, { error: { message: "boom" } });
+      }
+      send(404, {});
+    });
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  return {
+    seen,
+    close: () => srv.close(),
+    endpoints: { tokenUrl: `${base}/token`, quotaUrls: [`${base}/v1internal:retrieveUserQuotaSummary`] },
+  };
+}
+
+test("quota Gemini từ fetchAvailableModels: mức thấp nhất model gemini-* có resetTime, giờ hồi của model đó", async () => {
+  const g = await fakeModelsGoogle({
+    "gemini-3-flash": { quotaInfo: { remainingFraction: 0.4, resetTime: "2026-10-27T15:00:00Z" } },
+    "gemini-2.5-pro": { quotaInfo: { remainingFraction: 0.9, resetTime: "2026-10-27T11:00:00Z" } },
+    "gemini-3-pro-image": { quotaInfo: { remainingFraction: 0.05, resetTime: "2026-10-27T10:00:00Z" } },
+    tab_x: { quotaInfo: { remainingFraction: 0.1 } },
+    "claude-opus-5-5-high": { quotaInfo: { remainingFraction: 0.7, resetTime: "2026-10-27T12:00:00Z" } },
+  });
+  const dir = tmpDir();
+  seedAccount(dir);
+  const ai = new AiAccounts({ dataDir: dir, endpoints: g.endpoints, env: {} });
+  try {
+    const after = await ai.checkQuota("a1");
+    assert.deepStrictEqual(after.quota.gemini, { remaining: 40, resetAt: "2026-10-27T15:00:00Z" });
+    assert.strictEqual(after.quota.models["gemini-3-flash"], 40);
+    assert.strictEqual(after.quota.models["gemini-2.5-pro"], 90);
+    assert.ok(!("tab_x" in after.quota.models));
+    assert.strictEqual(after.quota.claude["5h"].remaining, 80);
+    assert.strictEqual(after.lastError, null);
+    const models = g.seen.find((s) => s.url.endsWith(":fetchAvailableModels"));
+    assert.deepStrictEqual(JSON.parse(models.body), { project: "proj-123" });
+    const load = g.seen.find((s) => s.url.endsWith(":loadCodeAssist"));
+    assert.deepStrictEqual(JSON.parse(load.body), { metadata: { ideType: "ANTIGRAVITY" } });
+
+    // project cache theo tài khoản: lần đọc thứ 2 không gọi lại loadCodeAssist
+    await ai.checkQuota("a1");
+    assert.strictEqual(g.seen.filter((s) => s.url.endsWith(":loadCodeAssist")).length, 1);
+  } finally {
+    g.close();
+  }
+});
+
+test("fetchAvailableModels lỗi: quota.gemini null, claude vẫn đúng, không lastError", async () => {
+  const g = await fakeModelsGoogle(null);
+  const dir = tmpDir();
+  seedAccount(dir);
+  const ai = new AiAccounts({ dataDir: dir, endpoints: g.endpoints, env: {} });
+  try {
+    const after = await ai.checkQuota("a1");
+    assert.strictEqual(after.quota.gemini, null);
+    assert.deepStrictEqual(after.quota.claude, {
+      "5h": { remaining: 80, reset: "2026-10-27T13:00:00Z" },
+      weekly: { remaining: 50, reset: "2026-11-02T00:00:00Z" },
+    });
+    assert.strictEqual(after.status, "LIVE");
+    assert.strictEqual(after.lastError, null);
+  } finally {
+    g.close();
+  }
+});

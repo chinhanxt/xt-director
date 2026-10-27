@@ -346,3 +346,29 @@ test("quota chỉ có nhóm Claude (gemini null) vẫn được chọn cho gemin
     g.close();
   }
 });
+
+test("Gemini 0% (từ danh sách model) bị bỏ qua cho gemini-* tới giờ hồi, vẫn dùng cho claude-*", async () => {
+  const g = await fakeGoogle();
+  const up = await fakeUpstream((req, body, res) => {
+    res.writeHead(200);
+    res.end(req.headers.authorization);
+  });
+  const dir = setup([
+    acc(1, { quota: { gemini: { remaining: 0, resetAt: "2999-01-01T00:00:00Z" }, claude: null }, lastUsedAt: 0 }),
+    acc(2, { quota: { gemini: { remaining: 0, resetAt: "2000-01-01T00:00:00Z" }, claude: null }, lastUsedAt: 5 }),
+  ]);
+  const accounts = new AiAccounts({ dataDir: dir, endpoints: g.endpoints, env: {} });
+  const proxy = new AiProxy({ accounts, upstream: up.base, port: 0 });
+  const base = await proxy.start();
+  try {
+    assert.strictEqual(proxy.status().ready.gemini, 1);
+    const gm = await post(base, "/x", { model: "gemini-3-flash" });
+    assert.strictEqual(gm.text, "Bearer at-2");
+    const cl = await post(base, "/x", { model: "claude-opus-5-5-high" });
+    assert.strictEqual(cl.text, "Bearer at-1");
+  } finally {
+    await proxy.stop();
+    up.close();
+    g.close();
+  }
+});

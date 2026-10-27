@@ -54,6 +54,8 @@ class AiProxy {
   _exhausted(acc, group) {
     const q = acc.quota && acc.quota[group];
     if (!q) return false;
+    // Dạng phẳng { remaining, resetAt } (Gemini từ danh sách model): hết thì nghỉ tới giờ hồi.
+    if (q.remaining === 0) return !q.resetAt || Date.parse(q.resetAt) > this.now();
     return ["5h", "weekly"].some((w) => {
       const slot = q[w];
       if (!slot || slot.remaining !== 0) return false; // null = Google không báo -> coi là còn
