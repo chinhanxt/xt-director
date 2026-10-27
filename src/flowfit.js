@@ -37,6 +37,26 @@ function killGroup(pid, signal) {
   }
 }
 
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (_err) {
+    return false;
+  }
+}
+
+// PID có đúng là `uvicorn server:app` chạy trong thư mục flowfitDir này không (Linux /proc)
+function isOurUvicorn(pid, flowfitDir) {
+  try {
+    const argv = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+    if (!argv.includes("uvicorn") || !argv.includes("server:app")) return false;
+    return fs.realpathSync(`/proc/${pid}/cwd`) === fs.realpathSync(flowfitDir);
+  } catch (_err) {
+    return false;
+  }
+}
+
 class FlowfitService {
   constructor({ flowfitDir, dataDir, log = () => {}, readyTimeoutMs = 60000 }) {
     this.flowfitDir = flowfitDir;
@@ -47,7 +67,36 @@ class FlowfitService {
     this.port = null;
     this.running = false;
     this.stopped = false;
+    this.pidFile = path.join(dataDir, "flowfit.pid");
     this._killOnExit = () => this.child && killGroup(this.child.pid, "SIGKILL");
+  }
+
+  // uvicorn mồ côi từ lần app chết đột ngột trước: tắt cả nhóm trước khi bật mới
+  async _reapStale() {
+    let pid;
+    try {
+      pid = Number(fs.readFileSync(this.pidFile, "utf8").trim());
+    } catch (_err) {
+      return;
+    }
+    if (pid > 0 && isOurUvicorn(pid, this.flowfitDir)) {
+      this.log(`FlowFit: tắt dịch vụ Python cũ còn sót (PID ${pid})`, "warn");
+      killGroup(pid, "SIGTERM");
+      const deadline = Date.now() + 5000;
+      while (isAlive(pid) && isOurUvicorn(pid, this.flowfitDir) && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      killGroup(pid, "SIGKILL");
+    }
+    fs.rmSync(this.pidFile, { force: true });
+  }
+
+  _clearPidFile(pid) {
+    try {
+      if (fs.readFileSync(this.pidFile, "utf8").trim() === String(pid)) fs.rmSync(this.pidFile, { force: true });
+    } catch (_err) {
+      // không có pidfile
+    }
   }
 
   status() {
@@ -63,21 +112,24 @@ class FlowfitService {
     }
     fs.mkdirSync(this.dataDir, { recursive: true });
     this.stopped = false;
+    await this._reapStale();
     this.port = await freePort();
     if (this.stopped) return false;
     const child = spawn(python, ["-m", "uvicorn", "server:app", "--host", "127.0.0.1", "--port", String(this.port)], {
       cwd: this.flowfitDir,
-      env: { ...process.env, KOL_DATA_DIR: this.dataDir, CLOUD_CODE_URL: "http://127.0.0.1:18639", AGYXT_BIN: "agy" },
+      env: { ...process.env, KOL_DATA_DIR: this.dataDir, CLOUD_CODE_URL: "http://127.0.0.1:18639", AGYXT_BIN: "agy", FLOWFIT_PARENT_PID: String(process.pid) },
       detached: true,
       stdio: ["ignore", "ignore", "pipe"],
     });
     this.child = child;
+    if (child.pid) fs.writeFileSync(this.pidFile, String(child.pid));
     process.on("exit", this._killOnExit);
     let stderr = "";
     child.stderr.on("data", (c) => (stderr = (stderr + c).slice(-2000)));
     // spawn lỗi (EACCES, ENOENT…) chỉ phát `error`, không phát `exit`: cả hai đều coi là đã dừng
     child.gone = new Promise((resolve) => {
       const done = (why) => {
+        this._clearPidFile(child.pid);
         if (this.child === child) {
           this.child = null;
           this.running = false;
