@@ -334,6 +334,9 @@ def read(args, kind='json', meta=None, recovering=False):
                     diagnostic += json.dumps([p.get('errors', []) for p in (payload if isinstance(payload, list) else [payload]) if isinstance(p, dict)])
                 except ValueError:
                     pass
+            if result.returncode and 'Unknown JSON field' in result.stderr and not os.environ.get('SB_GITHUB_READ_STRICT'):
+                # The caller asked for a field gh does not have: its mistake, not an outage.
+                raise ValueError(f'this call failed, the run continues: {result.stderr.strip()[:600]}')
             if permanent_error(diagnostic):
                 halt('GitHub rejected a required read (query, authentication, or permission error); fix it before restarting', attempt, operation)
             if result.returncode:
