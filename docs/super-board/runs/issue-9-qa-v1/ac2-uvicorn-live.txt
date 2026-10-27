@@ -1,0 +1,5 @@
+port=60137 KOL_DATA_DIR=flowfit/data
+GET /api/status -> 200 {"active":0,"busy":null}
+GET /api/skills -> 200 [{"id":"dao-pho","name":"Lookbook dạo phố","category":"Thời trang","desc":"Outfit đi phố giờ vàng — sải bước, ngoái lại cười, gió nh�
+GET /api/kols -> 200 []
+GET /api/flow/accounts -> 404 {"detail":"Not Found"}
