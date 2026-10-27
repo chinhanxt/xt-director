@@ -21,13 +21,20 @@ const q = (g5, gw, c5, cw, reset) => ({
   checkedAt: Date.now() - 120000,
 });
 
+// Gemini đọc từ danh sách model (#59): dạng phẳng { remaining, resetAt } + quota.models.
+const qModels = (gemini, resetAt, c5, cw) => ({
+  ...q(null, null, c5, cw),
+  gemini: { remaining: gemini, resetAt },
+  models: { "gemini-3-flash": gemini, "gemini-2.5-pro": 90, "claude-opus-5-5-high": 70 },
+});
+
 function fakeAccounts() {
   const reset = new Date(Date.now() + 3 * 3600 * 1000).toISOString();
   const accounts = [
     { id: "a1", email: "nhan.live1@gmail.com", status: "LIVE", uses: 12, quota: q(80, 64, 72, 55) },
     { id: "a2", email: "nhan.live2@gmail.com", status: "LIVE", uses: 3, quota: q(null, null, 90, 88) },
     { id: "a3", email: "nhan.nghi@gmail.com", status: "LIVE", uses: 40, quota: q(null, null, 0, 30, reset) },
-    { id: "a4", email: "nhan.thap@gmail.com", status: "LIVE", uses: 7, quota: q(15, 40, 12, 60) },
+    { id: "a4", email: "nhan.thap@gmail.com", status: "LIVE", uses: 7, quota: qModels(15, reset, 12, 60) },
     { id: "a5", email: "nhan.pause@gmail.com", status: "PAUSED", uses: 1, quota: q(100, 100, 100, 100) },
     { id: "a6", email: "nhan.die@gmail.com", status: "DIE", uses: 0, quota: null, lastError: "invalid_grant" },
     { id: "a7", email: "nhan.nolic@gmail.com", status: "NO_LICENSE", uses: 0, quota: null, lastError: "Tài khoản không có license Antigravity" },
@@ -220,12 +227,18 @@ async function main() {
       assert.strictEqual(by["nhan.nghi"].badge, "Nghỉ Claude");
       assert.strictEqual(by["nhan.nghi"].c, "0%");
       assert.strictEqual(by["nhan.live1"].g, "64%", "mức thấp hơn của 5h / tuần");
+      assert.strictEqual(by["nhan.thap"].g, "15%", "Gemini từ danh sách model có thanh + %");
+      assert.match(by["nhan.thap"].gTitle, /gemini-3-flash 15% · gemini-2\.5-pro 90%/);
+      assert.ok(!by["nhan.thap"].gTitle.includes("claude"), "tooltip Gemini chỉ liệt kê model gemini-*");
       assert.strictEqual(by["nhan.pause"].badge, "Tạm dừng");
       assert.strictEqual(by["nhan.die"].badge, "DIE");
       await ev(`document.querySelector('#aiAccBody tr.ai-row[data-ai-id="a3"] td:nth-child(2)').click()`);
       const detail = await ev(`const d=document.querySelector('tr[data-ai-detail="a3"]');return {hidden:d.classList.contains('hidden'),text:d.textContent.replace(/\\s+/g,' ')}`);
       assert.strictEqual(detail.hidden, false);
       assert.match(detail.text, /Hồi Claude/);
+      await ev(`document.querySelector('#aiAccBody tr.ai-row[data-ai-id="a4"] td:nth-child(2)').click()`);
+      const d4 = await ev(`return document.querySelector('tr[data-ai-detail="a4"]').textContent.replace(/\\s+/g,' ')`);
+      assert.match(d4, /Gemini 15% · hồi \d{2}:\d{2}/);
       await ev(`document.querySelector('#aiAccBlock').scrollIntoView({block:'start'})`);
       await shot("02b-tai-khoan-mo.png");
     });
