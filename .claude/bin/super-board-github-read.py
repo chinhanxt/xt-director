@@ -290,6 +290,27 @@ def validate(text, kind, meta=None):
     return value
 
 
+def complete_pr_files(args, text):
+    """`gh pr view --json files` stops at 100; fill the rest from the REST list."""
+    value = json.loads(text)
+    if not (isinstance(value, dict) and isinstance(value.get('files'), list)
+            and type(value.get('changedFiles')) is int and value['changedFiles'] > len(value['files']) >= 100):
+        return text
+    repo = '{owner}/{repo}'
+    for flag in ('--repo', '-R'):
+        if flag in args and args.index(flag) + 1 < len(args):
+            repo = args[args.index(flag) + 1]
+    number = next(a for a in args[2:] if a.isdigit())
+    result = subprocess.run(['gh', 'api', f'repos/{repo}/pulls/{number}/files?per_page=100', '--paginate', '--slurp'],
+                            capture_output=True, text=True, timeout=60)
+    if result.returncode:
+        return text
+    pages = json.loads(result.stdout)
+    value['files'] = [{'path': f['filename'], 'additions': f.get('additions', 0), 'deletions': f.get('deletions', 0)}
+                      for page in pages for f in page]
+    return json.dumps(value)
+
+
 def read(args, kind='json', meta=None, recovering=False):
     if not read_only(args):
         raise ValueError('retry helper accepts read-only GitHub commands only')
@@ -321,6 +342,8 @@ def read(args, kind='json', meta=None, recovering=False):
                 last = 'GitHub required read failed' + (f' ({status[0]})' if status else '')
             else:
                 try:
+                    if kind == 'metadata':
+                        result.stdout = complete_pr_files(args, result.stdout)
                     value = validate(result.stdout, kind, meta)
                     if not recovering:
                         check_halt()
