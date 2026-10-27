@@ -85,3 +85,13 @@ test("Thiết lập có Chế độ (Prompt cố định mặc định | Đạo 
 test("Cài đặt có dòng FlowFit", () => {
   assert.match(html, /id="setFlowfitLine"/);
 });
+
+test("Đạo diễn AI có ô Muse ghép clip riêng: mặc định tắt, có title; ô cũ chỉ ở Prompt cố định", () => {
+  const dir = html.match(/<label class="check director-only" title="([^"]+)">\s*<input type="checkbox" id="dirMuseStitchCheck"( checked)? \/>/);
+  assert.ok(dir, "thiếu ô #dirMuseStitchCheck director-only");
+  assert.strictEqual(dir[2], undefined, "ô ghép của Đạo diễn AI phải mặc định tắt");
+  assert.ok(/ghép/.test(dir[1]) && /Hậu kỳ/.test(dir[1]), dir[1]);
+  assert.match(html, /<label class="check prompt-only"[^>]*>\s*<input type="checkbox" id="bulkMuseStitchCheck" checked \/>/);
+  const renderer = fs.readFileSync(path.join(__dirname, "../desktop/renderer.js"), "utf8");
+  assert.match(renderer, /museStitch: plan \? Boolean\(\$\("#dirMuseStitchCheck"\)\?\.checked\)/);
+});

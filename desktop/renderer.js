@@ -1531,8 +1531,8 @@ curl ${baseUrlV1}/videos \\
           referenceImages: refImgs,
           linkedImageFilename: row.referenceImage?.linkedFilename || "",
           accountId: row.accountId || "",
-          // Luồng có storyboard: engine chỉ dùng clips khi tạo từng clip (không ghép); thoại nằm trong từng clip.
-          museStitch: plan ? false : $("#bulkMuseStitchCheck") ? $("#bulkMuseStitchCheck").checked : true,
+          // Luồng có storyboard: luôn tạo từng clip; ô "Muse ghép clip" của Đạo diễn AI nhờ Muse ghép thêm. Thoại nằm trong từng clip.
+          museStitch: plan ? Boolean($("#dirMuseStitchCheck")?.checked) : $("#bulkMuseStitchCheck") ? $("#bulkMuseStitchCheck").checked : true,
           audioMode: $("#bulkAudioSelect")?.value || "on",
           dialogue: plan ? "" : ($("#bulkDialogueInput")?.value || "").trim(),
           ...(plan ? { clips: plan } : {}),

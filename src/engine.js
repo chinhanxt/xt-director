@@ -2732,11 +2732,13 @@ foreach ($p in $procs) {
     // Muse's own snapshot_id -> resume_from_snapshot_id so characters / product / scene stay consistent.
     // Optional per-clip plan [{prompt, dialogue}] (Đạo diễn AI): one message per entry instead of
     // splitting the shared prompt. Without it the clip messages stay exactly as before.
+    // Plan + "Muse ghép" ticked: same clip chain, then one extra message asks Muse to stitch them (stitchClips).
     const clipPlan = (Array.isArray(clips) ? clips : [])
       .map((c) => ({ prompt: String(c?.prompt || "").trim(), dialogue: String(c?.dialogue || "").trim() }))
       .filter((c) => c.prompt);
     const hasClipPlan = expect === "video" && clipPlan.length > 0;
-    const clipMode = expect === "video" && (isLongVideo || hasClipPlan) && museStitch === false;
+    const stitchClips = hasClipPlan && museStitch !== false;
+    const clipMode = expect === "video" && ((isLongVideo && museStitch === false) || hasClipPlan);
     const clipTotal = hasClipPlan ? clipPlan.length : clipCount10s;
     const clipSec = Math.min(10, Math.max(5, Math.round(targetDurationSec / clipTotal)));
     const clipSpecs = specs
@@ -2906,7 +2908,7 @@ foreach ($p in $procs) {
       this.log(
         `[${account.name}] [Luồng #${(streamSlot || 0) + 1}] Đã gửi lệnh vào ô chat Muse.ai${
           clipMode
-            ? ` (Chế độ clip: tạo lần lượt ${clipTotal} clip, không ghép)`
+            ? ` (Chế độ clip: tạo lần lượt ${clipTotal} clip, ${stitchClips ? "xong thì nhờ Muse ghép" : "không ghép"})`
             : isLongVideo
             ? ` (Yêu cầu tạo ${clipCount10s} phân cảnh & ghép video ${targetDurationSec}s)`
             : ""
@@ -2975,12 +2977,12 @@ foreach ($p in $procs) {
           (productRefImg ? this._normalizeProductVideoTitle(clipTitle, fallbackProductFileBase) : "") ||
           tmpBase;
 
-        for (let i = 0; i < clips.length; i += 1) {
-          const c = clips[i];
+        // Rename a downloaded file to its final name; "Tắt tiếng" strips the audio track.
+        const finalizeMedia = (c, name, label) => {
           const ext = path.extname(c.filename) || ".mp4";
-          let finalName = `${clipNameBase} - clip ${i + 1}${ext}`;
+          let finalName = `${name}${ext}`;
           if (fs.existsSync(path.join(this.store.mediaDir, finalName))) {
-            finalName = `${clipNameBase} - clip ${i + 1} (${Date.now()})${ext}`;
+            finalName = `${name} (${Date.now()})${ext}`;
           }
           const finalPath = path.join(this.store.mediaDir, finalName);
           try {
@@ -3001,8 +3003,46 @@ foreach ($p in $procs) {
               c.size = fs.statSync(c.fullPath).size;
             } catch (err) {
               try { fs.unlinkSync(tmpPath); } catch (_e) { /* ignore */ }
-              this.log(`[${account.name}] Không gỡ được âm thanh clip ${i + 1}: ${err.message}`, "warn");
+              this.log(`[${account.name}] Không gỡ được âm thanh ${label}: ${err.message}`, "warn");
             }
+          }
+        };
+        clips.forEach((c, i) => finalizeMedia(c, `${clipNameBase} - clip ${i + 1}`, `clip ${i + 1}`));
+
+        // Muse ghép: one more message in the same chat asks Muse to concatenate every clip in order.
+        // Failure or timeout keeps the clips; the user stitches them in Hậu kỳ instead.
+        let stitched = null;
+        if (stitchClips) {
+          try {
+            const agentNow = (await cdp.evaluate(JS_POLL_AGENT_STATUS)) || { cnt: 0 };
+            baseAgentCnt = Number(agentNow.cnt || 0);
+            await this._withAccountSendLock(account.id, async () => {
+              await cdp.evaluate(JS_CLEAR_ATTACHMENTS).catch(() => {});
+              await this._sendPromptToMuse(
+                cdp,
+                `[GHÉP ${clipTotal} CLIP]: Ghép ${clipTotal} clip vừa tạo trong cuộc trò chuyện này theo đúng thứ tự (clip 1 đến clip ${clipTotal}) thành MỘT video MP4 duy nhất. ` +
+                  `KHÔNG tạo clip mới, KHÔNG sửa nội dung clip.\n` +
+                  `(Please run ffmpeg right now in your workspace to concatenate all ${clipTotal} video clips generated above in sequential order into ONE single MP4 file named final_stitched.mp4, and attach/present that final stitched MP4 video in the chat.)`
+              );
+            });
+            this.log(`[${account.name}] [Luồng #${(streamSlot || 0) + 1}] 🎞️ Đã gửi lệnh ghép ${clipTotal} clip...`);
+            const att = await this._waitForNewVideoClip({
+              cdp,
+              account,
+              streamSlot,
+              baselineSources,
+              baseAgentCnt,
+              timeoutSec: perClipTimeoutSec,
+              nudgePrompt: `Hãy chạy ffmpeg NGAY để ghép ${clipTotal} clip theo thứ tự thành 1 file MP4 và đính kèm vào chat (KHÔNG tạo clip mới).`,
+              onTick: (elapsedSec, info) =>
+                reportProgress(94, `Muse đang ghép ${clipTotal} clip (${elapsedSec}s)${info ? ` · ${info}` : ""}`),
+            });
+            reportProgress(95, "Đang tải video ghép về máy...");
+            stitched = await this._saveMediaFromAttachment(cdp, att.vSrc || att.src || "", "video", `${tmpBase}_stitched`);
+            finalizeMedia(stitched, clipNameBase, "video ghép");
+          } catch (err) {
+            stitched = null;
+            this.log(`[${account.name}] Muse không ghép được, dùng Hậu kỳ: ${err.message}`, "warn");
           }
         }
 
@@ -3012,15 +3052,16 @@ foreach ($p in $procs) {
         await this._syncRefreshedCookies(cdp, account, "RUNNING");
         this.store.markLive(account.id, { vm_state: "RUNNING" });
         const clipList = clips.map((c) => ({ url: c.url, filename: c.filename, size: c.size }));
-        this.store.finishTask(task.id, { video: clipList[0], clips: clipList, productTitle: clipNameBase, threadUrl });
-        this.log(`[${account.name}] 🎉 Đã tạo xong ${clips.length} clip (không ghép): ${clipNameBase}`);
+        const video = stitched ? { url: stitched.url, filename: stitched.filename, size: stitched.size } : clipList[0];
+        this.store.finishTask(task.id, { video, clips: clipList, productTitle: clipNameBase, threadUrl });
+        this.log(`[${account.name}] 🎉 Đã tạo xong ${clips.length} clip (${stitched ? "Muse đã ghép" : "không ghép"}): ${clipNameBase}`);
         return {
           taskId: task.id,
           accountId: account.id,
           accountName: account.name,
           productTitle: clipNameBase,
           threadUrl,
-          video: clips[0],
+          video: stitched || clips[0],
           clips: clipList,
         };
       }
