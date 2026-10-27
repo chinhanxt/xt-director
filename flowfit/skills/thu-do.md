@@ -2,64 +2,79 @@
 id: thu-do
 name: Thử đồ / Thay đồ
 category: Thời trang
-desc: KOC mặc thử, khoe phom dáng, chất vải. Có thể "chớp mắt đổi đồ" (match cut). Hợp váy, áo, quần, set đồ.
+desc: KOC mặc thử khoe phom, độ rủ, chất vải trên người thật; có chế độ "chớp mắt đổi đồ" (match cut). Hợp váy, áo, quần, set đồ.
 default_scenes: 3
 allow_match_cut: true
 ---
 
-# Skill: Thử đồ / Thay đồ (Try-on)
+# Skill: Thử đồ / Thay đồ (try-on)
 
-## Mục tiêu
-Người xem phải **thấy rõ sản phẩm khi mặc lên người thật**: phom, độ dài, độ ôm, độ rủ, chất vải, và cảm giác "mình mặc chắc cũng đẹp". Đây là định dạng bán quần áo hiệu quả nhất trên TikTok Shop.
+## Khi dùng
+Bán quần áo cần người xem thấy **phom, độ dài, độ ôm, độ rủ, chất vải khi mặc lên người thật**. Định dạng bán quần áo hiệu quả nhất trên TikTok Shop. Có hai chế độ: thử đồ (mặc định) và thay đồ (khi brief nói "thay đồ", "biến hình", "trước sau", hoặc có từ hai sản phẩm mặc lần lượt).
 
-## Bối cảnh khuyên dùng (chọn 1, giữ suốt video)
-- Phòng ngủ sáng sủa, gương đứng lớn, rèm trắng, sàn gỗ — cảm giác "đồ mới về thử liền".
-- Phòng thay đồ/góc tủ đồ gọn gàng, ánh sáng cửa sổ.
-- Nếu người dùng nói bối cảnh khác (đi chơi, văn phòng…) thì theo người dùng.
+## Lời hứa cảm xúc
+"Người giống mình mặc lên đẹp như vậy, mình mặc chắc cũng đẹp."
 
-## Khung hình
-- Ưu tiên **medium-full shot (từ đầu gối/toàn thân)** để thấy phom. Camera ở ngang ngực, như đang quay bằng điện thoại đặt trên chân máy hoặc người khác cầm.
-- Chừa khoảng trống hai bên để xoay nửa vòng không bị cắt.
+## Bối cảnh (chọn 1, giữ suốt video)
+- **Phòng ngủ sáng**: rèm vải lanh trắng, sàn gỗ sồi sáng, gương đứng lớn bên trái khung, cửa sổ bên phải. `soft daylight from a window at frame right`. Hợp hầu hết đồ.
+- **Góc tủ đồ gọn**: thanh treo vài móc đồ trung tính, tường be, đèn trần trắng ấm + cửa sổ. Hợp đồ công sở, set đồ.
+- **Phòng khách tối giản**: sofa be, cây xanh lớn, sàn sáng, nắng chiều qua rèm mỏng. Hợp đồ mặc nhà, đồ đi chơi.
+Brief nói bối cảnh khác thì theo brief.
 
-## Mạch cảnh
-**2 cảnh:**
-1. Hook + khoe tổng thể: đã mặc sẵn, bước nhẹ vào giữa khung, xoè/vuốt nhẹ trang phục, cười, câu hook.
-2. Chi tiết + chốt: xoay nửa vòng chậm khoe bên hông/phía sau rồi quay lại, chạm nhẹ chất vải, câu chốt.
+## Khung hình theo nhịp
+- Hook và phom: `medium-full shot` hoặc `full shot`, máy ngang ngực hơi thấp, `35mm lens feel`, chừa khoảng trống hai bên cho xoay.
+- Chi tiết vải: người mẫu bước lại gần máy một bước, cỡ cảnh thành `medium shot` nhờ chính bước đi, không cắt cận.
+- Váy dài, quần ống rộng: luôn `full shot` để thấy gấu.
 
-**3 cảnh (mặc định):**
-1. Hook: đứng trước gương/giữa phòng, chỉnh nhẹ trang phục, nhìn camera, câu hook gây tò mò về phom/màu.
-2. Chứng minh phom: xoay nửa vòng chậm (front → side → back nửa vòng → quay lại front), vải chuyển động tự nhiên.
-3. Chi tiết + chốt: bước gần camera hơn một chút, chạm/vuốt chất vải hoặc chi tiết đặc trưng (cổ, eo, tà), câu chốt nhẹ.
+## Beat sheet
+**2 cảnh**
+1. Hook + phom: đã mặc sẵn, đang vuốt váy/chỉnh áo, ngẩng lên cười, máy push-in chậm. Người xem học: dáng tổng thể và màu thật.
+2. Xoay nửa vòng + chạm chất vải + chốt. Người xem học: phom bên hông/sau lưng và độ rủ.
+**3 cảnh (mặc định)**
+1. Hook: chỉnh nhẹ trang phục trước gương, nhìn máy. Học: tổng thể, màu, độ dài.
+2. Chứng minh phom: xoay nửa vòng chậm rồi quay lại. Học: bên hông, sau lưng, vải chuyển động.
+3. Chi tiết + chốt: bước gần máy, chạm vải ở eo/cổ/tà. Học: chất liệu, đường may, chi tiết đặc trưng.
+**4 cảnh**: chèn sau cảnh 2 một cảnh "đi lại vài bước trong phòng" hoặc "ngồi xuống mép giường" để thấy độ co giãn và độ rủ khi chuyển động. Học: mặc đi lại có thoải mái không (chỉ thể hiện bằng hình).
 
-**4 cảnh:** thêm 1 cảnh giữa "cách phối / dáng ngồi / bước đi vài bước" — luôn trong cùng phòng.
+**Chế độ thay đồ (match cut)**
+- Cảnh 1: mặc đồ thường (áo thun trắng trơn + quần jean xanh) cầm sản phẩm trên móc ướm trước người; kết bằng động tác giơ sản phẩm lên che thân.
+- Cảnh 2 `match_cut`: **cùng tư thế, cùng cỡ cảnh, cùng phòng, cùng ánh sáng**, nay đã mặc sản phẩm; `video_prompt` tả lại sản phẩm đầy đủ theo `product_bible` vì không có ảnh kèm. Mở bằng "Same pose, framing, room and light as the end of the previous shot, now wearing…".
+- Cảnh 3 (nếu có) là `continue` khoe phom.
+- Không dùng match cut ngoài chế độ này.
 
-**Chế độ thay đồ (khi người dùng nhắc "thay đồ", "biến hình", "before/after", hoặc có ≥2 sản phẩm cần mặc lần lượt):**
-- Cảnh 1 mặc đồ thường ngày (áo thun trơn + quần short/jean) cầm sản phẩm ướm trước người.
-- Cảnh 2 `transition: match_cut`: **cùng tư thế, cùng khung hình** nhưng đã mặc sản phẩm — `video_prompt` cảnh 2 phải ghi rõ "same pose, same framing and same room as the last frame of the previous clip, now wearing exactly the [product] from reference image 2".
-- Video_prompt cảnh 1 kết thúc bằng một động tác "che khung" tự nhiên nhẹ (ví dụ đưa sản phẩm lên trước người, hoặc xoay nửa vòng) để match cut mượt.
-- Không dùng match_cut ngoài chế độ này.
+## Từ vựng chuyển động
+- `smooths the skirt at her hips with both hands, fabric settles naturally`
+- `slow half-turn to her left to show the side and back, then turns back to face the camera within about two seconds`
+- `lightly pinches the fabric at the waist to show the drape, then lets it fall`
+- `takes one small step toward the camera, the hem sways gently`
+- `satin catches a soft sheen` · `matte cotton holds its shape` · `pleats open and close as she moves`
+- Tránh: xoay vòng tròn, nhảy, giơ tay cao quá vai, ngồi xổm, kéo căng vải, cầm điện thoại che người.
 
-## Chuyển động đẹp cho thời trang
-- "slow half-turn to show the side and back, then turns back to face the camera"
-- "lightly pinches the fabric at the waist to show the drape, then lets it fall"
-- "smooths the skirt with both hands, fabric sways gently"
-- "takes one small step toward the camera, hem moves naturally"
-- Tránh: xoay vòng nhanh, nhảy, kéo căng vải, giơ tay cao (lộ nách/biến dạng áo), ngồi xổm.
+## Ngân hàng thoại
+Hook
+- «Mọi người ơi, em này lên dáng xinh lắm luôn!»
+- «Ai dáng nhỏ như tui thì coi cái này nè.»
+- «Đồ mới về, thử liền cho mọi người coi nha.»
+- «Màu này ngoài đời còn tươi hơn trong hình á.»
+- «Mặc thử cái váy ai cũng hỏi nè.»
+Thân
+- «Phom suông nhẹ, che bụng khéo lắm luôn.»
+- «Xoay một vòng là thấy vải rủ mềm cỡ nào.»
+- «Eo chiết vừa xinh, nhìn người gọn hẳn.»
+- «Vải mềm mà vẫn đứng phom nha.»
+- «Chiều dài tới bắp chân, đi làm cũng hợp.»
+Chốt
+- «Ưng quá trời, mình để ở giỏ hàng nha.»
+- «Đi làm đi chơi đều xinh, ghé giỏ hàng nè.»
+- «Ai hỏi size thì bình luận cho mình nha.»
+- «Lưu lại để lựa màu cho dễ nha.»
+- «Thích màu nào thì ghé giỏ hàng coi thử nè.»
+Chỉ nói chất liệu, độ co giãn, công năng (che bụng, tôn dáng) khi ảnh thể hiện rõ hoặc brief có.
 
-## Thoại (giọng chị em thân thiết, hào hứng nhưng thật)
-Hook mẫu (≤ ngân sách cảnh):
-- "Mọi người ơi, em này lên dáng đỉnh lắm luôn!"
-- "Ai chân ngắn như tui thì xem cái này nè."
-- "Đồ mới về, thử liền cho mọi người coi nha."
-Chứng minh:
-- "Phom ôm vừa xinh, che bụng cực kỳ luôn."
-- "Vải mềm mà đứng phom, không nhăn nha."
-Chốt:
-- "Ưng quá trời, link ở giỏ hàng nha."
-- "Mặc đi chơi hay đi làm đều xinh, chốt liền nè."
-→ Chỉ khen điều nhìn thấy được trong ảnh sản phẩm. Không nói "chất cotton 100%" nếu không có thông tin.
-
-## Lỗi hay gặp cần tránh
-- Máy đổi màu/hoạ tiết khi xoay → luôn nhắc màu + hoạ tiết trong video_prompt.
-- Váy dài bị cắt chân trong khung → khung toàn thân.
-- KOL quay lưng lâu → mặt đổi khi quay lại → chỉ xoay nửa vòng, quay lại nhanh.
+## Lỗi hay gặp và câu chặn
+- Màu/hoạ tiết đổi khi xoay → nhắc màu chính xác + hoạ tiết trong mọi cảnh: `the same deep ruby-red satin, no print`.
+- Gấu váy/chân bị cắt → `full shot, hem and shoes inside the frame`.
+- Mặt đổi sau khi quay lưng → chỉ xoay nửa vòng, `turns back to face the camera within about two seconds`.
+- Vải nhăn méo, kéo giãn lạ → `fabric drapes naturally, no stretching`.
+- Gương phản chiếu người thứ hai → `one person, the mirror shows only her reflection` hoặc để gương ở rìa khung.
+- Match cut lệch tư thế → chép nguyên `end_state` cảnh trước vào câu mở.
