@@ -2737,7 +2737,7 @@ foreach ($p in $procs) {
       .map((c) => ({ prompt: String(c?.prompt || "").trim(), dialogue: String(c?.dialogue || "").trim() }))
       .filter((c) => c.prompt);
     const hasClipPlan = expect === "video" && clipPlan.length > 0;
-    const stitchClips = hasClipPlan && museStitch !== false;
+    const stitchClips = hasClipPlan && museStitch !== false && clipPlan.length >= 2; // 1 clip: nothing to stitch
     const clipMode = expect === "video" && ((isLongVideo && museStitch === false) || hasClipPlan);
     const clipTotal = hasClipPlan ? clipPlan.length : clipCount10s;
     const clipSec = Math.min(10, Math.max(5, Math.round(targetDurationSec / clipTotal)));
