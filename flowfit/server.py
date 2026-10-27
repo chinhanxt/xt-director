@@ -511,6 +511,8 @@ async def agy_text(body: AgyTextIn):
             text = await AI.run_agy(body.prompt, files, body.model or AI.AGY_MODELS[0], timeout=timeout, on_start=on_start)
         except (AI.DirectorError, json.JSONDecodeError) as e:
             raise HTTPException(502, str(e))
+        except Exception as e:  # lỗi lạ: trả tiếng Việt, không lộ traceback
+            raise HTTPException(500, f"agy gặp lỗi không rõ ({type(e).__name__}), thử lại sau")
         finally:
             if not started:
                 state["agy_waiting"] -= 1
