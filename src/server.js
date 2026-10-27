@@ -941,7 +941,9 @@ Yêu cầu bắt buộc:
       const body = await this._readJson(req);
       const mode = String(body.mode || "video").toLowerCase();
       const prompt = String(body.prompt || "").trim();
-      if (!prompt) {
+      // Redo one clip of an earlier clip-mode run: {clipIndex (1-based), threadUrl, prompt?, note?, clips}.
+      const redo = body.redo && typeof body.redo === "object" ? body.redo : null;
+      if (!prompt && !(redo && mode === "video")) {
         return this._sendJson(res, 400, { ok: false, error: "Prompt không được để trống" });
       }
 
@@ -1019,6 +1021,37 @@ Yêu cầu bắt buộc:
           };
         }
 
+        const videoResult = (out) => ({
+          ok: true,
+          mode: "video",
+          taskId: out.taskId,
+          accountName: out.accountName,
+          productTitle: out.productTitle || "",
+          threadUrl: out.threadUrl || "",
+          mediaUrl: out.video?.url || "",
+          filename: out.video?.filename || "",
+          video: { url: out.video?.url, filename: out.video?.filename },
+          clips: Array.isArray(out.clips) ? out.clips.map((c) => ({ url: c.url, filename: c.filename })) : [],
+        });
+
+        if (redo) {
+          return videoResult(
+            await this.engine.redoClip({
+              clipIndex: redo.clipIndex,
+              threadUrl: String(redo.threadUrl || ""),
+              prompt: String(redo.prompt || "").trim(),
+              note: String(redo.note || "").trim(),
+              clips: Array.isArray(redo.clips) ? redo.clips : [],
+              referenceImages: refList,
+              accountId: body.accountId || "",
+              aspectRatio: body.aspectRatio || "9:16",
+              duration: body.duration || "",
+              quality: body.quality || "4K",
+              audioMode: body.audioMode || "",
+            })
+          );
+        }
+
         const out = await this.engine.generateVideo({
           prompt,
           model: body.model || "muse-video",
@@ -1033,17 +1066,7 @@ Yêu cầu bắt buộc:
           museStitch: body.museStitch !== false,
           clips: Array.isArray(body.clips) ? body.clips : null,
         });
-        return {
-          ok: true,
-          mode: "video",
-          taskId: out.taskId,
-          accountName: out.accountName,
-          productTitle: out.productTitle || "",
-          mediaUrl: out.video?.url || "",
-          filename: out.video?.filename || "",
-          video: { url: out.video?.url, filename: out.video?.filename },
-          clips: Array.isArray(out.clips) ? out.clips.map((c) => ({ url: c.url, filename: c.filename })) : [],
-        };
+        return videoResult(out);
       };
 
       if (body.async) {

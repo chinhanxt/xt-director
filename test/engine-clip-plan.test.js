@@ -3,10 +3,11 @@ const assert = require("node:assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { execFileSync } = require("child_process");
 const { MuseEngine } = require("../src/engine");
 
 // Muse giả: chặn trình duyệt + gửi/chờ/tải, chỉ ghi lại các tin nhắn gửi vào ô chat.
-function fakeEngine() {
+function fakeEngine({ threadOpens = true } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "clip-plan-"));
   const mediaDir = path.join(dataDir, "media");
   fs.mkdirSync(mediaDir, { recursive: true });
@@ -27,10 +28,20 @@ function fakeEngine() {
   };
   const engine = new MuseEngine(store);
   const sent = [];
+  const navigated = [];
+  const attached = [];
+  let href = "https://muse.ai/thread/fake";
   const cdp = {
-    send: async () => ({}),
+    send: async (method, params) => {
+      if (method === "Page.navigate") {
+        navigated.push(params.url);
+        // Thread không mở được: Muse đẩy về chat mới.
+        href = threadOpens || params.url.endsWith("/thread/new") ? params.url : "https://muse.ai/thread/new";
+      }
+      return {};
+    },
     evaluate: async (js) => {
-      if (js === "location.href") return "https://www.meta.ai/thread/fake";
+      if (js === "location.href") return href;
       return null;
     },
   };
@@ -39,7 +50,9 @@ function fakeEngine() {
   engine._openSessionPage = async () => ({ cdp, streamSlot: 0 });
   engine._closeSessionPage = async () => {};
   engine._waitWsReady = async () => ({ ok: true });
-  engine._attachReferenceImages = async () => {};
+  engine._attachReferenceImages = async (_cdp, imgs) => {
+    attached.push(...imgs);
+  };
   engine._syncRefreshedCookies = async () => {};
   engine._extractProductTitleFallback = async () => "";
   engine._sendPromptToMuse = async (_cdp, prompt) => {
@@ -54,7 +67,15 @@ function fakeEngine() {
     fs.writeFileSync(fullPath, "x");
     return { filename: `${base}.mp4`, fullPath, url: `/v1/media/${base}.mp4`, size: 1 };
   };
-  return { engine, sent, cleanup: () => fs.rmSync(dataDir, { recursive: true, force: true }) };
+  return {
+    engine,
+    sent,
+    navigated,
+    attached,
+    dataDir,
+    mediaDir,
+    cleanup: () => fs.rmSync(dataDir, { recursive: true, force: true }),
+  };
 }
 
 const productImage = { b64: "aGVsbG8=", mime: "image/png", name: "Nồi điện.png", role: "product" };
@@ -114,6 +135,7 @@ test("clips: mỗi clip một tin nhắn với đúng prompt + thoại riêng, t
     }
   });
   assert.ok(sent[0].includes("strictly preserve the exact appearance"), "tin 1 vẫn kèm ảnh sản phẩm");
+  assert.strictEqual(out.threadUrl, "https://muse.ai/thread/fake", "kết quả phải lưu URL cuộc chat");
 });
 
 test("clips: số clip theo clips, không theo thời lượng", async () => {
@@ -204,6 +226,123 @@ test("/admin/generate chuyển clips sang engine; không gửi clips thì engine
     assert.strictEqual((await post({ prompt: "x", museStitch: false })).ok, true);
     assert.deepStrictEqual(calls[0].clips, clips);
     assert.strictEqual(calls[1].clips, null);
+  } finally {
+    await server.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Ba clip đã có của một lượt chạy; clip 1 là video thật để ffmpeg cắt được khung cuối.
+function seedClips(mediaDir) {
+  const clips = [1, 2, 3].map((i) => {
+    const filename = `Nồi điện - clip ${i}.mp4`;
+    return { url: `/v1/media/${encodeURIComponent(filename)}`, filename };
+  });
+  execFileSync("ffmpeg", [
+    "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=64x64:d=1",
+    "-pix_fmt", "yuv420p", path.join(mediaDir, clips[0].filename),
+  ]);
+  for (const c of clips.slice(1)) fs.writeFileSync(path.join(mediaDir, c.filename), "old");
+  return clips;
+}
+
+test("làm lại clip 2 trong đúng thread: nối snapshot clip 1, chỉ clip 2 đổi file", async () => {
+  const f = fakeEngine();
+  try {
+    const clips = seedClips(f.mediaDir);
+    const threadUrl = "https://muse.ai/thread/abc123";
+    const out = await f.engine.redoClip({
+      clipIndex: 2,
+      threadUrl,
+      clips,
+      duration: "30s",
+      prompt: "PROMPT_MOI cơm chín",
+      note: "GOP_Y cười tươi hơn",
+    });
+    assert.ok(f.navigated.includes(threadUrl), `không mở lại thread: ${f.navigated}`);
+    assert.strictEqual(f.sent.length, 1);
+    const msg = f.sent[0];
+    assert.ok(msg.includes("resume_from_snapshot_id = the snapshot_id of clip 1"), msg);
+    assert.ok(msg.includes("PROMPT_MOI") && msg.includes("GOP_Y"), msg);
+    assert.strictEqual(f.attached.length, 0, "trong thread cũ không cần ảnh tham chiếu");
+    assert.strictEqual(out.clips.length, 3);
+    assert.deepStrictEqual(out.clips[0], clips[0]);
+    assert.deepStrictEqual(out.clips[2], clips[2]);
+    assert.notStrictEqual(out.clips[1].filename, clips[1].filename);
+    assert.ok(fs.existsSync(path.join(f.mediaDir, out.clips[1].filename)));
+    assert.strictEqual(fs.readFileSync(path.join(f.mediaDir, clips[1].filename), "utf8"), "old", "file clip cũ còn nguyên");
+    assert.strictEqual(out.threadUrl, threadUrl);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("làm lại clip 2 khi thread không mở được: chat mới kèm khung cuối clip 1, không snapshot", async () => {
+  const f = fakeEngine({ threadOpens: false });
+  try {
+    const clips = seedClips(f.mediaDir);
+    const out = await f.engine.redoClip({
+      clipIndex: 2,
+      threadUrl: "https://muse.ai/thread/het-han",
+      clips,
+      duration: "30s",
+      prompt: "PROMPT_MOI cơm chín",
+    });
+    assert.strictEqual(f.sent.length, 1);
+    const msg = f.sent[0];
+    assert.ok(!msg.includes("resume_from_snapshot_id"), msg);
+    assert.ok(msg.includes("PROMPT_MOI"), msg);
+    assert.strictEqual(f.attached.length, 1, "phải kèm ảnh khung cuối clip 1");
+    const frame = f.attached[0];
+    assert.ok(/\.jpg$/.test(frame.name) && frame.mime === "image/jpeg", frame.name);
+    const framePath = path.join(f.dataDir, "frames", frame.name);
+    assert.ok(fs.existsSync(framePath) && fs.statSync(framePath).size > 0, "file JPG khung cuối không tồn tại");
+    assert.ok(msg.includes(frame.name), "tin nhắn phải nhắc tới ảnh khung cuối");
+    assert.deepStrictEqual(out.clips[0], clips[0]);
+    assert.deepStrictEqual(out.clips[2], clips[2]);
+    assert.notStrictEqual(out.clips[1].filename, clips[1].filename);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("/admin/generate có redo: gọi engine.redoClip, trả clips đã cập nhật", async () => {
+  const { MuseServer } = require("../src/server");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clip-redo-srv-"));
+  const calls = [];
+  const engine = {
+    startKeepaliveLoop() {},
+    keepaliveTimer: null,
+    generateVideo: async () => {
+      throw new Error("không được chạy lại cả lượt");
+    },
+    redoClip: async (opts) => {
+      calls.push(opts);
+      return {
+        taskId: "t",
+        accountName: "a",
+        threadUrl: opts.threadUrl,
+        video: { url: "/v1/media/c1.mp4", filename: "c1.mp4" },
+        clips: [{ url: "/v1/media/c1.mp4", filename: "c1.mp4" }, { url: "/v1/media/c2b.mp4", filename: "c2b.mp4" }],
+      };
+    },
+  };
+  const server = new MuseServer({ rootDir: process.cwd(), dataDir: dir, port: 0, engine, store: { settings: {} } });
+  const base = await server.start();
+  try {
+    const clips = [{ url: "/v1/media/c1.mp4", filename: "c1.mp4" }, { url: "/v1/media/c2.mp4", filename: "c2.mp4" }];
+    const res = await fetch(`${base}/admin/generate`, {
+      method: "POST",
+      body: JSON.stringify({ duration: "20s", redo: { clipIndex: 2, threadUrl: "https://muse.ai/thread/x", note: "N", clips } }),
+    }).then((r) => r.json());
+    assert.strictEqual(res.ok, true, JSON.stringify(res));
+    assert.strictEqual(calls.length, 1);
+    assert.strictEqual(calls[0].clipIndex, 2);
+    assert.strictEqual(calls[0].threadUrl, "https://muse.ai/thread/x");
+    assert.strictEqual(calls[0].note, "N");
+    assert.deepStrictEqual(calls[0].clips, clips);
+    assert.strictEqual(res.threadUrl, "https://muse.ai/thread/x");
+    assert.deepStrictEqual(res.clips.map((c) => c.filename), ["c1.mp4", "c2b.mp4"]);
   } finally {
     await server.stop();
     fs.rmSync(dir, { recursive: true, force: true });
