@@ -443,3 +443,62 @@ def test_reference_analysis_imports_without_post_tools():
     root = Path(__file__).resolve().parents[1]
     assert 'post_tools' not in (root / 'reference_analysis.py').read_text()
     subprocess.run([sys.executable, '-c', 'import reference_analysis'], cwd=root, check=True)
+
+
+def first_frame_color(video):
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(video), '-frames:v', '1', '-vf', 'scale=1:1',
+                          '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, check=True).stdout
+    return 'red' if raw[0] > raw[2] else 'blue'
+
+
+@pytest.mark.asyncio
+async def test_watched_clip_starts_at_selected_second_not_video_start(tmp_path, talking, monkeypatch):
+    # talking.mp4: đỏ 0–1 s, xanh 1–2 s. Chọn 1.2–2 thì video.mp4 phải mở bằng màu xanh.
+    seen = []
+    async def run_agy(prompt, files, model, *, workspace, **_kwargs):
+        video = workspace / 'video.mp4'
+        if video.is_file():
+            seen.append(first_frame_color(video))
+        first = read_json(workspace / 'evidence.json')['frames'][0]
+        write_json(workspace / 'analysis-result.json', {
+            'style': {k: 'x' for k in ['hook', 'pacing', 'camera', 'type', 'sound']},
+            'observations': [{'time': first['time'], 'frame': first['file'], 'finding': 'x'}], 'unknowns': []})
+        return ''
+    monkeypatch.setattr(refs.AI, 'run_agy', run_agy)
+    service = refs.VideoReferences(tmp_path / 'data')
+    job = await ready(service, talking, start='1.2', end='2')
+    assert job['status'] == 'done', job['error']
+    assert seen == ['blue']
+    assert not (tmp_path / 'data' / job['id'] / 'watcher' / 'video.mp4').exists()
+
+
+@pytest.mark.asyncio
+async def test_invalid_watch_output_falls_back_to_frames(tmp_path, talking, monkeypatch):
+    calls = []
+    async def run_agy(prompt, files, model, *, workspace, **_kwargs):
+        calls.append((workspace / 'video.mp4').exists())
+        first = read_json(workspace / 'evidence.json')['frames'][0]
+        result = {'style': {k: 'x' for k in ['hook', 'pacing', 'camera', 'type', 'sound']},
+                  'observations': [{'time': first['time'], 'frame': first['file'], 'finding': 'x'}], 'unknowns': []}
+        if calls[-1]:
+            result['transcript'] = {'segments': [{'start': 0, 'end': 1}]}  # thiếu text: sai schema
+        write_json(workspace / 'analysis-result.json', result)
+        return ''
+    monkeypatch.setattr(refs.AI, 'run_agy', run_agy)
+    service = refs.VideoReferences(tmp_path / 'data')
+    job = await ready(service, talking)
+    assert job['status'] == 'done', job['error']
+    assert calls == [True, False]
+    assert any('Không xem được video' in u for u in job['analysis']['unknowns'])
+
+
+@pytest.mark.asyncio
+async def test_heard_segments_are_clamped_to_selected_window(tmp_path, talking, monkeypatch):
+    calls = []
+    heard = {'language': 'vi', 'segments': [{'start': .2, 'end': 5, 'text': 'Tràn cuối'},
+                                            {'start': 3, 'end': 4, 'text': 'Ngoài khoảng'}]}
+    fake_agy(monkeypatch, calls, heard)
+    service = refs.VideoReferences(tmp_path / 'data')
+    job = await ready(service, talking, start='.5', end='1.5')
+    assert job['status'] == 'done', job['error']
+    assert job['analysis']['transcript']['segments'] == [{'start': .7, 'end': 1.5, 'text': 'Tràn cuối'}]
