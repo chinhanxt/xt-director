@@ -365,6 +365,9 @@ def talking(tmp_path):
     return path
 
 
+REAL_LOCAL_ASR = refs.VideoReferences.local_asr
+
+
 @pytest.fixture(autouse=True)
 def no_local_whisper(monkeypatch):
     """Mặc định Whisper local lỗi (như máy chưa cài): các test cũ đi tiếp nhánh AI nghe."""
@@ -550,3 +553,18 @@ async def test_whisper_error_falls_back_to_model_listen(tmp_path, talking, monke
     assert job['status'] == 'done', job['error']
     assert len(tried) == 1
     assert job['analysis']['transcript']['source'] == 'model-listen'
+
+
+@pytest.mark.asyncio
+async def test_real_whisper_process_failure_falls_back_to_model_listen(tmp_path, talking, monkeypatch):
+    """whisper_asr.py thật chạy trong tiến trình riêng và chết (model không có): Video mẫu vẫn xong nhờ AI nghe."""
+    calls = []
+    fake_agy(monkeypatch, calls, {'language': 'vi', 'segments': [{'start': .1, 'end': .9, 'text': 'Chào cả nhà'}]})
+    monkeypatch.setattr(refs.VideoReferences, 'local_asr', REAL_LOCAL_ASR)
+    monkeypatch.setenv('FLOWFIT_ASR_MODEL', str(tmp_path / 'khong-co-model'))
+    monkeypatch.setenv('HF_HUB_OFFLINE', '1')
+    service = refs.VideoReferences(tmp_path / 'data')
+    job = await ready(service, talking)
+    assert job['status'] == 'done', job['error']
+    assert job['analysis']['transcript']['source'] == 'model-listen'
+    assert not list((tmp_path / 'data').rglob('speech.wav'))

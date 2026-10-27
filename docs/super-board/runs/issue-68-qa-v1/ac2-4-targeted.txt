@@ -1,0 +1,15 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.1.1, pluggy-1.7.0 -- /home/chinhan/projects/em-bong-studio/.claude/worktrees/issue-68-qa/flowfit/.venv/bin/python
+rootdir: /home/chinhan/projects/em-bong-studio/.claude/worktrees/issue-68-qa/flowfit
+plugins: anyio-4.15.1, asyncio-1.4.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 49 items / 43 deselected / 6 selected
+
+tests/test_whisper_asr.py::test_vietnamese_sample_gives_text_with_increasing_timestamps PASSED [ 16%]
+tests/test_whisper_asr.py::test_whisper_failure_is_a_readable_error PASSED [ 33%]
+tests/test_post_render.py::test_duck_with_real_whisper_puts_speech_spans_in_mix_plan PASSED [ 50%]
+tests/test_post_render.py::test_whisper_error_is_logged_not_swallowed PASSED [ 66%]
+tests/test_video_references.py::test_local_whisper_transcribes_window_when_no_native_captions PASSED [ 83%]
+tests/test_video_references.py::test_whisper_error_falls_back_to_model_listen PASSED [100%]
+
+====================== 6 passed, 43 deselected in 49.89s =======================
