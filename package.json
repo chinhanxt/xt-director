@@ -11,6 +11,7 @@
     "server": "node src/cli.js",
     "check": "bash scripts/check.sh",
     "smoke": "bash scripts/smoke.sh",
-    "check:py": "bash scripts/check-py.sh"
+    "check:py": "bash scripts/check-py.sh",
+    "test": "node --test test/*.test.js"
   }
 }
