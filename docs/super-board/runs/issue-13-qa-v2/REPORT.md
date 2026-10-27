@@ -4,13 +4,13 @@ Vòng 2 sau khi reviewer trả R1, R2. Chỉ Muse giả, không chạy Muse th�
 
 | AC | Kết quả | Bằng chứng |
 |---|---|---|
-| AC1 3 clip prompt + thoại riêng, tin 2–3 có `resume_from_snapshot_id` | ✅ | `test/engine-clip-plan.test.js:86` |
-| AC2 không có `clips` thì tin nhắn giống hệt trước | ✅ | `test/engine-clip-plan.test.js:126` · chạy lại trên engine `origin/staging` (`c7193d1`): pass |
+| AC1 3 clip prompt + thoại riêng, tin 2–3 có `resume_from_snapshot_id` | ✅ | `test/engine-clip-plan.test.js:87` |
+| AC2 không có `clips` thì tin nhắn giống hệt trước | ✅ | `test/engine-clip-plan.test.js:129` · chạy lại trên engine `origin/staging` (`c7193d1`): pass |
 | AC3 `npm test`, `npm run check`, `npm run smoke` | ✅ | test 50/50 · check 11 file · smoke OK (`npm-*.txt`) |
 
 ## R1, R2 (reviewer vòng 1)
-- R1 clip kế hoạch thoại rỗng + thoại chung: `test/engine-clip-plan.test.js:158` pass, không lọt `THOAI_CHUNG`, ghi "KHÔNG có lời thoại".
-- R2 tin 1 ghi tổng = số clip × độ dài clip: `test/engine-clip-plan.test.js:173` pass (60s, 2 clip thì 20 giây; 10s, 3 clip thì 15 giây).
+- R1 clip kế hoạch thoại rỗng + thoại chung: `test/engine-clip-plan.test.js:162` pass, không lọt `THOAI_CHUNG`, ghi "KHÔNG có lời thoại".
+- R2 tin 1 ghi tổng = số clip × độ dài clip: `test/engine-clip-plan.test.js:176` pass (60s, 2 clip thì 20 giây; 10s, 3 clip thì 15 giây).
 
 ## Đột biến (thử rồi khôi phục, không commit)
 | Đột biến trong `src/engine.js` | Test bắt |
