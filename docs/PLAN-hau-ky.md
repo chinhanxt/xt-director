@@ -1,0 +1,84 @@
+# Kế hoạch tab Hậu kỳ: agent dựng video, 2 chế độ Hiện / Nền
+
+Trạng thái: **bản nháp để bàn với chinhan (27/10)** · chưa làm gì · chưa chạy thử nghiệm.
+
+## 1. Mục tiêu
+
+- Agent (Antigravity hoặc Claude) tự dựng hậu kỳ một video bán hàng dọc 15–60 giây từ các clip Muse.
+- **Chế độ Hiện:** dựng ngay trong tab Hậu kỳ, thấy timeline thay đổi và **con trỏ chạy tới kéo, cắt như người thật**; chinhan chen vào sửa tay được.
+- **Chế độ Nền:** không hiện gì, trả MP4 vào Thư viện.
+- Hai chế độ dùng **chung một bản dựng và một bộ thao tác**, nên kết quả giống nhau.
+- Việc agent làm: cắt khoảng lặng / đoạn hỏng, phụ đề tiếng Việt khớp lời, nhạc tự hạ khi có thoại, chữ hook đầu video, chuyển cảnh, CTA cuối, motion graphics (chữ động, overlay, sticker, camera move), và thêm dần các skill dựng khác.
+
+## 2. Kiến trúc
+
+```
+Agent ──lệnh──► OpenReel trong tab (chế độ Hiện: timeline + con trỏ diễn hoạt)
+   │                │ xuất bản dựng (reel.json)
+   │                ▼
+   └──(chạy nền)──► Bộ chuyển sang HyperFrames + ffmpeg ──► MP4 vào Thư viện
+                     ▲
+     auto-editor (cắt lặng) · Whisper (phụ đề) · audio_bed (hạ nhạc) · kho hiệu ứng HyperFrames
+```
+
+| Thành phần | Vai trò | Ghi chú |
+|---|---|---|
+| **Bản dựng gốc** (`edit.json`, mỗi video một file trong `data/flowfit/post/<id>/`) | Nguồn sự thật duy nhất: clip, đoạn cắt, kiểu nối, phụ đề (từng chữ + mốc giờ), chữ chèn, hiệu ứng, nhạc, `rev` | OpenReel và bộ render đều đọc/ghi qua đây, tránh hai nơi lệch nhau |
+| **Bộ thao tác** (`POST /api/post/edit/{id}/ops`) | Agent gửi từng thao tác nhỏ: `clip.trim`, `clip.move`, `clip.split`, `join.set`, `caption.set`, `text.add`, `fx.add`, `audio.set`, `undo` | Mỗi thao tác tăng `rev`, ghi `ops.jsonl` để hoàn tác và phát lại. Tên lệnh mượn kiểu Concat/OpenReel cho agent quen |
+| **OpenReel** (MIT) | Timeline kiểu CapCut nhúng trong tab (iframe, chạy cục bộ) | Chỉ dùng cho **Hiện**; đồng bộ 2 chiều với `edit.json` |
+| **Con trỏ diễn hoạt** | Lớp phủ trên tab: nhận luồng thao tác, chạy con trỏ tới đúng phần tử (clip, mép cắt, track phụ đề) rồi mới áp thao tác | Tự xây; không repo nào có. Tốc độ chỉnh được (1×, 2×, bỏ qua) |
+| **Bộ chuyển + render** | `edit.json` → composition HyperFrames (footage + phụ đề + chữ + hiệu ứng) → MP4; trộn âm bằng `audio_bed`; ghép cuối bằng ffmpeg | Dùng cho **Nền** và cho nút Xuất ở chế độ Hiện |
+| **auto-editor** (Unlicense) | Tìm khoảng lặng / đứng hình → đề xuất đoạn cắt | Bước tiền xử lý |
+| **Whisper** (#68) | Chép lời tiếng Việt từng chữ có mốc giờ → phụ đề + căn chỗ cắt | Model đã có trên máy |
+| **QC xem video** (#66) | Agent xem bản xuất thật, tự sửa tối đa 3 vòng | Dùng lại QC đã làm |
+
+## 3. Luồng làm việc của agent (cả 2 chế độ)
+
+1. **Chuẩn bị:** Whisper chép lời, auto-editor tìm khoảng lặng, đọc storyboard của luồng (mục đích từng clip, hook, CTA) nếu có.
+2. **Lập kịch bản dựng:** agent đọc bộ **skill dựng** (mục 5) + yêu cầu của chinhan → ra danh sách thao tác theo thứ tự.
+3. **Áp thao tác:** gửi từng thao tác vào bộ thao tác.
+   - Hiện: con trỏ diễn từng thao tác trên OpenReel, chinhan xem / chen vào.
+   - Nền: áp thẳng, không vẽ.
+4. **Render nháp** 480p → agent xem lại (QC) → sửa → lặp tối đa 3 vòng.
+5. **Xuất** bản cuối 1080×1920 → Thư viện; giữ `edit.json` để mở lại sửa tiếp.
+
+## 4. Giai đoạn
+
+| GĐ | Việc | Xong khi |
+|---|---|---|
+| **H0. Thử nghiệm** (chưa làm, chờ chinhan) | 3 bài thử lần lượt trong `/tmp`, không đụng app: (a) OpenReel chạy trên máy, đo RAM, agent ghép 2 clip Muse + phụ đề + chuyển cảnh qua lệnh của nó, xem timeline cập nhật trực tiếp; (b) HyperFrames cùng 2 clip, render nền có hook + CTA + hiệu ứng trong kho, đo thời gian + RAM; (c) auto-editor + Whisper cắt lặng và chép lời từng chữ, đo độ khớp | Có số liệu + ảnh chụp, chinhan chốt giữ / đổi thành phần |
+| **H1. Bản dựng gốc + bộ thao tác** | Schema `edit.json`, API thao tác, hoàn tác, luồng sự kiện (SSE) | Test: chuỗi thao tác → `edit.json` đúng; hoàn tác đúng |
+| **H2. Chạy nền** | Bộ chuyển `edit.json` → HyperFrames + ffmpeg + audio_bed; Whisper phụ đề; auto-editor cắt lặng; QC xem video; MP4 vào Thư viện | Một luồng Muse thật ra MP4 có phụ đề, hook, CTA, hạ nhạc |
+| **H3. Skill dựng** | Bộ skill (mục 5) + bản đồ hiệu ứng HyperFrames | Agent tự ra kịch bản dựng hợp lý cho 3 loại video mẫu |
+| **H4. Mockup** | Mockup tab Hậu kỳ mới (2 chế độ, con trỏ, khung chat ra lệnh cho agent) → chinhan duyệt | chinhan duyệt |
+| **H5. Chế độ Hiện** | Nhúng OpenReel, đồng bộ `edit.json` 2 chiều, con trỏ diễn hoạt, chinhan chen vào sửa | Xem agent dựng trực tiếp; bản xuất giống chế độ Nền |
+| **H6. Mở rộng skill** | Thêm hiệu ứng, kiểu phụ đề, mẫu dựng theo chủ đề; học từ Video mẫu | Theo nhu cầu |
+
+Thứ tự H2 trước H5: có MP4 dùng được sớm, chế độ Hiện xây trên cùng nền.
+
+## 5. Bộ skill dựng (giống bộ skill Đạo diễn AI)
+
+- `_base` dựng: nhịp TikTok, vùng an toàn 9:16, cỡ chữ, màu, không che mặt / sản phẩm, luật âm thanh (−14 LUFS, nhạc thấp hơn giọng ~18 dB).
+- Hook 1,5 giây đầu: các kiểu chữ hook + hiệu ứng vào.
+- Phụ đề: 3–4 kiểu (karaoke tô chữ đang nói, từ khoá đổi màu, gọn 2 dòng).
+- Chuyển cảnh: khi nào nối liền / cắt / hoà / whip / zoom-through; map sang khối HyperFrames.
+- Motion graphics: chữ động, mũi tên chỉ sản phẩm, khung giá (chỉ khi chinhan đưa giá), sticker, particle, camera move nhẹ.
+- CTA cuối: chữ + mũi tên giỏ hàng, không bịa ưu đãi.
+- Theo chủ đề: thời trang, mỹ phẩm, gia dụng, unbox (khớp skill Đạo diễn AI).
+
+## 6. Rủi ro và cách giữ an toàn
+
+| Rủi ro | Cách xử lý |
+|---|---|
+| OpenReel còn alpha, `reel.json` có thể đổi | Bản dựng gốc là `edit.json` của mình; OpenReel chỉ là lớp hiển thị. Nếu H0 thất bại: dùng Studio của HyperFrames trong iframe + cùng con trỏ diễn hoạt |
+| Render HyperFrames chậm trên Linux (Chrome, không GPU) | Đo ở H0; nháp 480p; phần không có hiệu ứng render bằng ffmpeg |
+| Máy quá tải khi render song song | Khoá render toàn máy: một job HyperFrames / ffmpeg nặng một lúc, kể cả với các dự án khác |
+| HyperFrames đang dùng ở `~/video-studio/post-projects/` | EM BÔNG ghim phiên bản riêng; không sửa skill dùng chung trong `~/.claude/skills`; Studio chạy cổng riêng |
+| Giấy phép | OpenReel MIT, auto-editor Unlicense, HyperFrames Apache-2.0. Không dùng OpenChatCut (AGPL), SeeCut (cấm thương mại). Không dùng Remotion trực tiếp |
+| Phụ đề tiếng Việt lệch chữ | Đo ở H0; cho chinhan sửa phụ đề trên timeline |
+
+## 7. Câu hỏi còn mở
+
+1. Ở chế độ Hiện, chinhan ra lệnh cho agent bằng khung chat trong tab, hay chỉ bấm "Agent dựng" với một mẫu?
+2. Cần bao nhiêu kiểu phụ đề / mẫu dựng cho bản đầu?
+3. Có giữ phần dựng tay hiện tại (danh sách clip + cắt + nối + âm thanh) song song, hay thay hẳn bằng OpenReel?
