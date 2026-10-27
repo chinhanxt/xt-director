@@ -75,14 +75,22 @@ class FlowfitService {
     process.on("exit", this._killOnExit);
     let stderr = "";
     child.stderr.on("data", (c) => (stderr = (stderr + c).slice(-2000)));
-    child.on("error", (err) => this.log(`FlowFit: không chạy được Python: ${err.message}`, "error"));
-    child.on("exit", (code, signal) => {
-      if (this.child === child) {
-        this.child = null;
-        this.running = false;
-        process.removeListener("exit", this._killOnExit);
-        this.log(`FlowFit: dịch vụ Python đã dừng (${signal || code}) ${stderr.trim().split("\n").pop() || ""}`.trim(), "warn");
-      }
+    // spawn lỗi (EACCES, ENOENT…) chỉ phát `error`, không phát `exit`: cả hai đều coi là đã dừng
+    child.gone = new Promise((resolve) => {
+      const done = (why) => {
+        if (this.child === child) {
+          this.child = null;
+          this.running = false;
+          process.removeListener("exit", this._killOnExit);
+          this.log(`FlowFit: dịch vụ Python đã dừng (${why}) ${stderr.trim().split("\n").pop() || ""}`.trim(), "warn");
+        }
+        resolve();
+      };
+      child.on("error", (err) => {
+        this.log(`FlowFit: không chạy được Python: ${err.message}`, "error");
+        if (child.pid === undefined) done(err.code || "error");
+      });
+      child.on("exit", (code, signal) => done(signal || code));
     });
 
     const deadline = Date.now() + this.readyTimeoutMs;
@@ -105,10 +113,9 @@ class FlowfitService {
     this.stopped = true;
     const child = this.child;
     if (!child) return;
-    const exited = new Promise((r) => child.once("exit", r));
     killGroup(child.pid, "SIGTERM");
     const timer = setTimeout(() => killGroup(child.pid, "SIGKILL"), 5000);
-    await exited;
+    await child.gone;
     clearTimeout(timer);
     // tiến trình con của Python (agy, ffmpeg…) cùng nhóm: dọn nốt
     killGroup(child.pid, "SIGKILL");

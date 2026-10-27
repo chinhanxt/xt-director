@@ -28,7 +28,7 @@ const python = (() => {
   }
 })();
 
-test("thiếu .venv: flowfit.running=false, API cũ vẫn 200", async () => {
+test("thiếu .venv: flowfit.running=false, API cũ vẫn 200", { timeout: 30000 }, async () => {
   const srv = newServer(tmp("flowfit-empty-"));
   const base = await srv.start();
   try {
@@ -43,7 +43,7 @@ test("thiếu .venv: flowfit.running=false, API cũ vẫn 200", async () => {
   }
 });
 
-test("có .venv: /flowfit/* chuyển sang Python, dừng server thì tắt uvicorn", { skip: !python && "python3 thiếu uvicorn/fastapi" }, async () => {
+test("có .venv: /flowfit/* chuyển sang Python, dừng server thì tắt uvicorn", { timeout: 30000, skip: !python && "python3 thiếu uvicorn/fastapi" }, async () => {
   const dir = tmp("flowfit-svc-");
   fs.mkdirSync(path.join(dir, ".venv", "bin"), { recursive: true });
   fs.symlinkSync(python, path.join(dir, ".venv", "bin", "python"));
@@ -94,4 +94,19 @@ test("có .venv: /flowfit/* chuyển sang Python, dừng server thì tắt uvico
   } finally {
     await srv.stop();
   }
+});
+
+test(".venv/bin/python không chạy được: start() trả false, stop() xong ngay", { timeout: 10000 }, async () => {
+  const { FlowfitService } = require("../src/flowfit");
+  const dir = tmp("flowfit-noexec-");
+  fs.mkdirSync(path.join(dir, ".venv", "bin"), { recursive: true });
+  const py = path.join(dir, ".venv", "bin", "python");
+  fs.writeFileSync(py, "#!/bin/sh\n");
+  fs.chmodSync(py, 0o644);
+  const logs = [];
+  const svc = new FlowfitService({ flowfitDir: dir, dataDir: tmp("flowfit-data-"), readyTimeoutMs: 3000, log: (m) => logs.push(m) });
+  assert.strictEqual(await svc.start(), false);
+  assert.deepStrictEqual(svc.status(), { running: false, port: null });
+  assert.ok(logs.some((m) => m.includes("không chạy được Python")));
+  await svc.stop();
 });
