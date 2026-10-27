@@ -13,6 +13,28 @@ const {
 
 const MUSE_URL = "https://muse.ai";
 const MUSE_NEW_THREAD = "https://muse.ai/thread/new";
+const AUDIO_OFF_INSTRUCTION =
+  "\n\n[ÂM THANH / AUDIO]: Video KHÔNG có âm thanh: không lời thoại, không thuyết minh, không giọng nói, không nhạc (silent video, no dialogue, no speech, no voiceover, no music).";
+const AUDIO_NODIALOGUE_INSTRUCTION =
+  "\n\n[ÂM THANH / AUDIO]: Video CÓ âm thanh nhưng KHÔNG có lời thoại: nhân vật không nói, không thuyết minh, không giọng người; chỉ có nhạc nền và tiếng môi trường phù hợp (no dialogue, no speech, no voiceover; background music and ambient sound only).";
+
+function qualitySpec(quality) {
+  const q = String(quality || "4K").toUpperCase();
+  if (q === "4K") return "resolution 4K Ultra HD 2160p, photorealistic, high detail";
+  if (q === "2K") return "resolution 2K QHD 1440p, sharp detail";
+  if (q === "1K") return "resolution 1K Full HD 1080p";
+  return "";
+}
+
+// A reopenable Muse chat: https://muse.ai/thread/<id>, never the "new chat" page.
+function isMuseThreadUrl(url) {
+  try {
+    const u = new URL(String(url || ""));
+    return u.protocol === "https:" && /(^|\.)muse\.ai$/.test(u.hostname) && /^\/thread\/[^/]+/.test(u.pathname) && u.pathname !== "/thread/new";
+  } catch (_e) {
+    return false;
+  }
+}
 
 const MODEL_ALIASES = {
   "muse-spark": { type: "chat", mode: "chat" },
@@ -2642,9 +2664,7 @@ foreach ($p in $procs) {
     if (aspectRatio) specs.push(`aspect ratio ${aspectRatio}`);
     if (expect === "video" && duration) specs.push(`total duration ${targetDurationSec}s`);
     const qUpper = String(quality || "4K").toUpperCase();
-    if (qUpper === "4K") specs.push("resolution 4K Ultra HD 2160p, photorealistic, high detail");
-    else if (qUpper === "2K") specs.push("resolution 2K QHD 1440p, sharp detail");
-    else if (qUpper === "1K") specs.push("resolution 1K Full HD 1080p");
+    if (qualitySpec(qUpper)) specs.push(qualitySpec(qUpper));
 
     const validRefImgs = (Array.isArray(referenceImages) ? referenceImages : []).filter(
       (img) => img && img.b64
@@ -2679,12 +2699,10 @@ foreach ($p in $procs) {
     // Audio control: "" = no instruction (API callers), "on" = with dialogue (optional exact lines),
     // "nodialogue" = music/ambience only, "off" = silent (audio track stripped after download)
     const cleanDialogue = String(dialogue || "").trim();
-    const noDialogueInstruction =
-      "\n\n[ÂM THANH / AUDIO]: Video CÓ âm thanh nhưng KHÔNG có lời thoại: nhân vật không nói, không thuyết minh, không giọng người; chỉ có nhạc nền và tiếng môi trường phù hợp (no dialogue, no speech, no voiceover; background music and ambient sound only).";
+    const noDialogueInstruction = AUDIO_NODIALOGUE_INSTRUCTION;
     let audioInstruction = "";
     if (expect === "video" && audioMode === "off") {
-      audioInstruction =
-        "\n\n[ÂM THANH / AUDIO]: Video KHÔNG có âm thanh: không lời thoại, không thuyết minh, không giọng nói, không nhạc (silent video, no dialogue, no speech, no voiceover, no music).";
+      audioInstruction = AUDIO_OFF_INSTRUCTION;
     } else if (expect === "video" && audioMode === "nodialogue") {
       audioInstruction = noDialogueInstruction;
     } else if (expect === "video" && audioMode === "on") {
@@ -2988,16 +3006,20 @@ foreach ($p in $procs) {
           }
         }
 
+        // The chat holding every clip's snapshot: kept so one clip can be redone later (redoClip).
+        const hrefDone = String((await cdp.evaluate("location.href").catch(() => "")) || "");
+        const threadUrl = isMuseThreadUrl(hrefDone) ? hrefDone : "";
         await this._syncRefreshedCookies(cdp, account, "RUNNING");
         this.store.markLive(account.id, { vm_state: "RUNNING" });
         const clipList = clips.map((c) => ({ url: c.url, filename: c.filename, size: c.size }));
-        this.store.finishTask(task.id, { video: clipList[0], clips: clipList, productTitle: clipNameBase });
+        this.store.finishTask(task.id, { video: clipList[0], clips: clipList, productTitle: clipNameBase, threadUrl });
         this.log(`[${account.name}] 🎉 Đã tạo xong ${clips.length} clip (không ghép): ${clipNameBase}`);
         return {
           taskId: task.id,
           accountId: account.id,
           accountName: account.name,
           productTitle: clipNameBase,
+          threadUrl,
           video: clips[0],
           clips: clipList,
         };
@@ -3565,6 +3587,239 @@ foreach ($p in $procs) {
       ? opts.referenceImages
       : [];
     return this._generateMedia({ ...opts, referenceImages: refImgs, expect: "video" });
+  }
+
+  // Last frame of a clip as a JPG under data/frames (reference image when the old chat is gone).
+  _extractLastFrame(videoPath, label) {
+    const dir = path.join(this.store.dataDir, "frames");
+    fs.mkdirSync(dir, { recursive: true });
+    const name = `${label}_${Date.now()}.jpg`;
+    const fullPath = path.join(dir, name);
+    execFileSync(
+      "ffmpeg",
+      ["-y", "-loglevel", "error", "-sseof", "-0.5", "-i", videoPath, "-update", "1", "-q:v", "2", fullPath],
+      { timeout: 60000 }
+    );
+    if (!fs.existsSync(fullPath) || fs.statSync(fullPath).size === 0) {
+      throw new Error(`ffmpeg không cắt được khung cuối của ${path.basename(videoPath)}`);
+    }
+    return { name, fullPath };
+  }
+
+  /**
+   * Redo clip k (1-based) of a clip-mode run without rerunning the others.
+   * Reopens the run's Muse chat so clip k resumes from clip k-1's snapshot; when that chat cannot be
+   * opened, a new chat gets clip k-1's last frame as the reference image instead.
+   * Returns the clip list with only position k replaced (old files stay on disk).
+   */
+  async redoClip({
+    clipIndex,
+    threadUrl = "",
+    prompt = "",
+    note = "",
+    clips = [],
+    referenceImages = [],
+    accountId = "",
+    aspectRatio = "9:16",
+    duration = "",
+    quality = "4K",
+    audioMode = "",
+    onProgress = null,
+  }) {
+    const list = (Array.isArray(clips) ? clips : []).map((c) => ({
+      url: String(c?.url || ""),
+      filename: path.basename(String(c?.filename || "")),
+      ...(c?.size ? { size: c.size } : {}),
+    }));
+    const total = list.length;
+    const k = parseInt(clipIndex, 10);
+    if (!total || !(k >= 1 && k <= total) || !list[k - 1].filename) {
+      throw new Error(`Không có clip ${clipIndex} trong danh sách clip để làm lại`);
+    }
+    const prevPath = k > 1 ? path.join(this.store.mediaDir, list[k - 2].filename) : "";
+    if (prevPath && (!list[k - 2].filename || !fs.existsSync(prevPath))) {
+      throw new Error(`Không tìm thấy file clip ${k - 1} (${list[k - 2].filename}) để nối tiếp`);
+    }
+
+    let account = accountId
+      ? this.store.getAccount(accountId) || this.store.pickAccount()
+      : this.store.pickAccount();
+    if (!account) {
+      throw new Error(
+        "Chưa có tài khoản Muse nào đang LIVE. Vui lòng thêm hoặc kiểm tra tài khoản ở mục [Tài khoản Muse]."
+      );
+    }
+
+    const totalSec = parseInt(String(duration || "").replace(/[^\d]/g, ""), 10) || total * 10;
+    const clipSec = Math.min(10, Math.max(5, Math.round(totalSec / total)));
+    const specs = [`aspect ratio ${aspectRatio || "9:16"}`, `duration ${clipSec}s`, qualitySpec(quality)]
+      .filter(Boolean)
+      .join(", ");
+    const audioLine =
+      audioMode === "off" ? AUDIO_OFF_INSTRUCTION : audioMode === "nodialogue" ? AUDIO_NODIALOGUE_INSTRUCTION : "";
+    const cleanPrompt = String(prompt || "").trim();
+    const cleanNote = String(note || "").trim();
+    const content = cleanPrompt ? `Nội dung clip này: ${cleanPrompt}` : `Giữ nguyên nội dung clip ${k} như kịch bản cũ.`;
+    const noteLine = cleanNote ? `\nGóp ý cho lần làm lại: ${cleanNote}` : "";
+    const keepLine =
+      "Giữ y hệt nhân vật (khuôn mặt, tóc, trang phục), sản phẩm, bối cảnh và ánh sáng. CHỈ tạo đúng 1 clip, KHÔNG ghép video.";
+
+    const inThreadPrompt = () =>
+      `[LÀM LẠI CLIP ${k}/${total} · KHÔNG GHÉP]: Tạo lại clip ${k} dài ${clipSec} giây (${specs}) để thay clip ${k} cũ` +
+      `${k > 1 ? `, là phần nối tiếp TRỰC TIẾP của clip ${k - 1} trong cuộc trò chuyện này` : ""}. ${content}${noteLine}\n` +
+      `${keepLine}\n` +
+      (k > 1
+        ? `SNAPSHOT: this is a redo of clip ${k}, the direct continuation of clip ${k - 1}. Call the video generation with resume_from_snapshot_id = the snapshot_id of clip ${k - 1} generated earlier in this conversation (not the snapshot of the old clip ${k}). ` +
+          `Same characters with the exact same design, same product, same world, same light. Do not use any other reference.`
+        : `SNAPSHOT: this is a redo of clip 1. Generate it as a fresh video and keep its snapshot_id.`) +
+      audioLine;
+    const newChatPrompt = (frameName) =>
+      `Please generate a video (${specs}): ${content}${noteLine}` +
+      (frameName
+        ? `\n\n[NỐI TIẾP KHUNG HÌNH]: Ảnh đính kèm "${frameName}" là khung hình CUỐI của clip ${k - 1}. ` +
+          `Clip này bắt đầu ĐÚNG từ khung hình đó và nối tiếp liền mạch. ${keepLine}`
+        : `\n\n${keepLine}`) +
+      `\n\n[CLIP ${k}/${total} · KHÔNG GHÉP]: CHỈ tạo đúng 1 clip dài ${clipSec} giây, KHÔNG tạo các clip khác, KHÔNG ghép video.` +
+      audioLine;
+
+    const task = this.store.createTask("video", cleanPrompt || `Làm lại clip ${k}`, "muse-video", account.id, {
+      aspect_ratio: aspectRatio,
+      duration: `${clipSec}s`,
+      quality: String(quality || "4K").toUpperCase(),
+    });
+    const reportProgress = (pct, text) => {
+      this.store.updateTaskProgress(task.id, pct, text);
+      if (typeof onProgress === "function") {
+        try {
+          onProgress(pct, text);
+        } catch (_err) {
+          // ignore
+        }
+      }
+    };
+
+    this.activeCount += 1;
+    let session = null;
+    try {
+      reportProgress(10, `Đang mở Chrome để làm lại clip ${k}/${total}...`);
+      session = await this._openSessionPage(account, MUSE_NEW_THREAD, { reuseMainTab: true });
+      const { cdp, streamSlot } = session;
+      const tag = `[${account.name}] [Luồng #${(streamSlot || 0) + 1}]`;
+
+      let inThread = false;
+      if (isMuseThreadUrl(threadUrl)) {
+        try {
+          await cdp.send("Page.navigate", { url: threadUrl });
+          const ready = await this._waitWsReady(cdp, 25000);
+          const href = String((await cdp.evaluate("location.href")) || "");
+          inThread = Boolean(ready.ok) && href.includes(new URL(threadUrl).pathname);
+        } catch (_err) {
+          inThread = false;
+        }
+      }
+
+      const refs = [];
+      if (!inThread) {
+        this.log(`${tag} Không mở lại được cuộc chat cũ, làm lại clip ${k} ở chat mới.`, "warn");
+        await cdp.send("Page.navigate", { url: MUSE_NEW_THREAD });
+        await new Promise((r) => setTimeout(r, 1500));
+        const ready = await this._waitWsReady(cdp, 25000);
+        if (!ready.ok) {
+          if (ready.state === "logged-out") this.store.markDie(account.id, ready.reason);
+          throw new Error(ready.reason);
+        }
+        if (prevPath) {
+          const frame = this._extractLastFrame(prevPath, `clip${k - 1}_last`);
+          refs.push({ b64: fs.readFileSync(frame.fullPath).toString("base64"), mime: "image/jpeg", name: frame.name, role: "reference" });
+        }
+        for (const img of Array.isArray(referenceImages) ? referenceImages : []) {
+          if (img && img.b64) refs.push(img);
+        }
+      }
+      const message = inThread ? inThreadPrompt() : newChatPrompt(refs[0] && prevPath ? refs[0].name : "");
+
+      const baselineSources = new Set();
+      let baseAgentCnt = 0;
+      await this._withAccountSendLock(account.id, async () => {
+        await cdp.evaluate(JS_SCROLL_BOTTOM);
+        if (refs.length) {
+          reportProgress(25, "Đang tải ảnh khung cuối clip trước lên Muse.ai...");
+          await this._attachReferenceImages(cdp, refs);
+        } else {
+          await cdp.evaluate(JS_CLEAR_ATTACHMENTS);
+        }
+        for (const a of (await cdp.evaluate(JS_GET_ATTACHMENTS)) || []) {
+          for (const key of ["src", "vSrc", "iSrc"]) if (a[key]) baselineSources.add(a[key]);
+        }
+        baseAgentCnt = Number(((await cdp.evaluate(JS_POLL_AGENT_STATUS)) || {}).cnt || 0);
+        await this._sendPromptToMuse(cdp, message);
+      });
+      this.log(`${tag} 🔁 Đã gửi lệnh làm lại clip ${k}/${total} (${inThread ? "trong cuộc chat cũ" : "chat mới + khung cuối"})...`);
+
+      const att = await this._waitForNewVideoClip({
+        cdp,
+        account,
+        streamSlot,
+        baselineSources,
+        baseAgentCnt,
+        timeoutSec: Math.max(Number(this.store.settings.videoTimeout || 600), 300),
+        nudgePrompt: `Hãy gọi công cụ tạo video NGAY cho clip ${k}/${total} (CHỈ 1 clip dài ${clipSec} giây, KHÔNG ghép video).`,
+        onTick: (elapsedSec, info) =>
+          reportProgress(Math.min(90, 30 + Math.round(elapsedSec * 0.15)), `Muse đang làm lại clip ${k}/${total} (${elapsedSec}s)${info ? ` · ${info}` : ""}`),
+      });
+
+      reportProgress(92, `Đang tải clip ${k}/${total} mới về máy...`);
+      const saved = await this._saveMediaFromAttachment(cdp, att.vSrc || att.src || "", "video", `muse_redo_${Date.now()}_clip${k}`);
+      const old = path.parse(list[k - 1].filename);
+      const finalName = `${old.name.replace(/ \(làm lại \d+\)$/, "")} (làm lại ${Date.now()})${path.extname(saved.filename) || old.ext || ".mp4"}`;
+      try {
+        const finalPath = path.join(this.store.mediaDir, finalName);
+        fs.renameSync(saved.fullPath, finalPath);
+        saved.fullPath = finalPath;
+        saved.filename = finalName;
+        saved.url = `/v1/media/${encodeURIComponent(finalName)}`;
+      } catch (_e) {
+        // keep temp name
+      }
+      if (audioMode === "off") {
+        const tmpPath = `${saved.fullPath}.silent.mp4`;
+        try {
+          execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", saved.fullPath, "-c:v", "copy", "-an", tmpPath], {
+            timeout: 120000,
+          });
+          fs.renameSync(tmpPath, saved.fullPath);
+          saved.size = fs.statSync(saved.fullPath).size;
+        } catch (err) {
+          try { fs.unlinkSync(tmpPath); } catch (_e) { /* ignore */ }
+          this.log(`${tag} Không gỡ được âm thanh clip ${k}: ${err.message}`, "warn");
+        }
+      }
+
+      const hrefDone = String((await cdp.evaluate("location.href").catch(() => "")) || "");
+      const newThreadUrl = inThread ? threadUrl : isMuseThreadUrl(hrefDone) ? hrefDone : "";
+      await this._syncRefreshedCookies(cdp, account, "RUNNING");
+      this.store.markLive(account.id, { vm_state: "RUNNING" });
+      list[k - 1] = { url: saved.url, filename: saved.filename, size: saved.size };
+      this.store.finishTask(task.id, { video: list[0], clips: list, threadUrl: newThreadUrl });
+      this.log(`${tag} ✅ Đã làm lại clip ${k}/${total}: ${saved.filename}`);
+      return {
+        taskId: task.id,
+        accountId: account.id,
+        accountName: account.name,
+        threadUrl: newThreadUrl,
+        redoMode: inThread ? "thread" : "frame",
+        video: list[0],
+        clips: list,
+      };
+    } catch (err) {
+      this.log(`[${account.name}] ❌ Lỗi làm lại clip ${k}: ${err.message}`, "error");
+      this.store.markFail(account.id, err.message);
+      this.store.finishTask(task.id, null, err.message);
+      throw err;
+    } finally {
+      this.activeCount = Math.max(0, this.activeCount - 1);
+      await this._closeSessionPage(session);
+    }
   }
 
   async chatCompletion({ prompt, model = "muse-spark", onDelta = null }) {
