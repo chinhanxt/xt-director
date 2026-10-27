@@ -7,6 +7,7 @@ const crypto = require("crypto");
 const { Store } = require("./store");
 const { AiAccounts } = require("./ai-accounts");
 const { AiProxy } = require("./ai-proxy");
+const { FlowfitService } = require("./flowfit");
 const { MuseEngine, resolveModel, findChromeBinary } = require("./engine");
 
 const MIME_TYPES = {
@@ -152,6 +153,16 @@ class MuseServer {
         : Number(this.store.settings.port || 18638);
     this.server = null;
     this.asyncJobs = new Map();
+    // FlowFit (Python) chỉ bật khi được yêu cầu (Electron truyền flowfit: true).
+    const ff = options.flowfit;
+    this.flowfit = ff
+      ? new FlowfitService({
+          flowfitDir: (ff && ff.flowfitDir) || path.join(this.rootDir, "flowfit"),
+          dataDir: path.join(this.dataDir, "flowfit"),
+          log: (msg, level) => this.engine.log && this.engine.log(msg, level),
+        })
+      : null;
+    this.flowfitReady = Promise.resolve(false);
   }
 
   get baseUrl() {
@@ -195,10 +206,17 @@ class MuseServer {
       });
     });
 
+    if (this.flowfit) {
+      this.flowfitReady = this.flowfit.start().catch((err) => {
+        this.engine.log && this.engine.log(`FlowFit: lỗi khởi động: ${err.message}`, "error");
+        return false;
+      });
+    }
     return this.baseUrl;
   }
 
   async stop() {
+    if (this.flowfit) await this.flowfit.stop();
     await this.aiProxy.stop();
     if (this.engine.keepaliveTimer) {
       clearInterval(this.engine.keepaliveTimer);
@@ -299,7 +317,38 @@ class MuseServer {
     return true;
   }
 
+  // Chuyển tiếp /flowfit/* sang dịch vụ Python: giữ method, body, header, stream.
+  _proxyFlowfit(req, res) {
+    const ff = this.flowfit && this.flowfit.status();
+    if (!ff || !ff.running) {
+      return this._sendJson(res, 503, { error: { message: "Dịch vụ FlowFit chưa chạy", type: "flowfit_unavailable" } });
+    }
+    const upstream = http.request(
+      {
+        host: "127.0.0.1",
+        port: ff.port,
+        method: req.method,
+        path: "/" + req.url.slice("/flowfit".length).replace(/^\//, ""),
+        headers: { ...req.headers, host: `127.0.0.1:${ff.port}` },
+      },
+      (up) => {
+        res.writeHead(up.statusCode, up.rawHeaders);
+        up.pipe(res);
+      }
+    );
+    upstream.on("error", (err) => {
+      if (!res.headersSent) this._sendJson(res, 502, { error: { message: `FlowFit: ${err.message}`, type: "flowfit_error" } });
+      else res.destroy();
+    });
+    res.on("close", () => upstream.destroy());
+    req.pipe(upstream);
+  }
+
   async _handleRequest(req, res) {
+    if (/^\/flowfit(\/|\?|$)/.test(req.url || "")) {
+      return this._proxyFlowfit(req, res);
+    }
+
     if (req.method === "OPTIONS") {
       res.writeHead(204, {
         "Access-Control-Allow-Origin": "*",
@@ -397,6 +446,7 @@ class MuseServer {
         keepalive_interval_minutes: this.store.settings.keepaliveIntervalMinutes || 360,
         settings: this.store.settings,
         stats: this.store.stats(),
+        flowfit: this.flowfit ? this.flowfit.status() : { running: false, port: null },
       });
     }
 

@@ -1,0 +1,4 @@
+Đột biến: trả src/flowfit.js về bản 4a3f845 (trước fix EACCES), chạy
+node --test --test-name-pattern="không chạy được" test/flowfit.test.js
+✖ .venv/bin/python không chạy được: start() trả false, stop() xong ngay (10002ms) 'test timed out after 10000ms'
+Khôi phục 73a7817: ✔ (272ms). Đột biến không được commit.

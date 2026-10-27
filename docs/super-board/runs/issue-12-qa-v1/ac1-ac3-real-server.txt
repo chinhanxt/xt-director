@@ -1,0 +1,11 @@
+LOG info FlowFit: dịch vụ Python chạy ở cổng 33469
+ready_ms 878
+admin/status.flowfit {"running":true,"port":33469}
+GET /flowfit/api/status 200 {"active":0,"busy":null}
+GET /flowfit/api/skills 200 [{"id":"dao-pho","name":"Lookbook dạo phố","category":"Thời trang","desc":"Outfit đi phố giờ vàng — sải bước, ngoái lại 
+GET /admin/settings 200 {"settings":{"apiKey":"<REDACTED>","port":18638,"maxConcurrency":2,"genTimeout":240,"videoTimeout"
+GET /flowfit/nope-404 404 {"detail":"Not Found"}
+uvicorn pids before stop: 120143
+LOG warn FlowFit: dịch vụ Python đã dừng (SIGTERM) INFO:     Finished server process [120143]
+uvicorn pids after stop: ""
+status after stop {"running":false,"port":null}

@@ -1,0 +1,5 @@
+mutant [stop() không kill]: test treo, timeout 60s (không xanh)
+mutant [bỏ flowfit khỏi /admin/status]: ℹ pass 0 ℹ fail 2 
+mutant [proxy không chuyển body]: test treo, timeout 60s (không xanh)
+mutant [bỏ kiểm .venv]: test treo, timeout 60s (không xanh)
+mutant [sai KOL_DATA_DIR]: ℹ pass 1 ℹ fail 1 
