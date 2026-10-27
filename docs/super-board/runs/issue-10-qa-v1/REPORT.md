@@ -4,8 +4,8 @@
 |---|---|---|
 | 1 login PKCE S256 + finish lưu email | ✅ | `test/ai-accounts.test.js:90` |
 | 2 quota 2 nhóm × 2 cửa sổ, DIE | ✅ | `test/ai-accounts.test.js:134`, `:170` |
-| 3 file 600, không secret trong git | ✅ | `test/ai-accounts.test.js:116`, `test/ai-accounts.qa.test.js:103`, `secret-grep.log` |
-| 4 check, smoke, npm test | ✅ | `check.log`, `smoke.log`, `npm-test.log` (10/10) |
+| 3 file 600, không secret trong git | ✅ | `test/ai-accounts.test.js:116`, `test/ai-accounts.qa.test.js:103`, `secret-grep.txt` |
+| 4 check, smoke, npm test | ✅ | `check.txt`, `smoke.txt`, `npm-test.txt` (10/10) |
 
 Test QA thêm (mỗi test đã thấy đỏ khi phá dòng được bảo vệ, rồi xanh lại):
 - không lộ refresh token qua quota / toggle / DIE / danh sách
