@@ -21,10 +21,10 @@ const q = (g5, gw, c5, cw, reset) => ({
   checkedAt: Date.now() - 120000,
 });
 
-// Gemini đọc từ danh sách model (#59): dạng phẳng { remaining, resetAt } + quota.models.
-const qModels = (gemini, resetAt, c5, cw) => ({
-  ...q(null, null, c5, cw),
-  gemini: { remaining: gemini, resetAt },
+// Gemini đọc từ danh sách model (#59, #61): nhóm 5h (tuần null, Google không trả) + quota.models.
+const qModels = (gemini, resetAt, c5, cw, reset) => ({
+  ...q(null, null, c5, cw, reset),
+  gemini: { "5h": { remaining: gemini, reset: resetAt }, weekly: { remaining: null, reset: null }, source: "models" },
   models: { "gemini-3-flash": gemini, "gemini-2.5-pro": 90, "claude-opus-5-5-high": 70 },
 });
 
@@ -33,7 +33,7 @@ function fakeAccounts() {
   const accounts = [
     { id: "a1", email: "nhan.live1@gmail.com", status: "LIVE", uses: 12, quota: q(80, 64, 72, 55) },
     { id: "a2", email: "nhan.live2@gmail.com", status: "LIVE", uses: 3, quota: q(null, null, 90, 88) },
-    { id: "a3", email: "nhan.nghi@gmail.com", status: "LIVE", uses: 40, quota: q(null, null, 0, 30, reset) },
+    { id: "a3", email: "nhan.nghi@gmail.com", status: "LIVE", uses: 40, quota: qModels(0, reset, 0, 30, reset) },
     { id: "a4", email: "nhan.thap@gmail.com", status: "LIVE", uses: 7, quota: qModels(15, reset, 12, 60) },
     { id: "a5", email: "nhan.pause@gmail.com", status: "PAUSED", uses: 1, quota: q(100, 100, 100, 100) },
     { id: "a6", email: "nhan.die@gmail.com", status: "DIE", uses: 0, quota: null, lastError: "invalid_grant" },
@@ -235,10 +235,14 @@ async function main() {
       await ev(`document.querySelector('#aiAccBody tr.ai-row[data-ai-id="a3"] td:nth-child(2)').click()`);
       const detail = await ev(`const d=document.querySelector('tr[data-ai-detail="a3"]');return {hidden:d.classList.contains('hidden'),text:d.textContent.replace(/\\s+/g,' ')}`);
       assert.strictEqual(detail.hidden, false);
+      assert.match(detail.text, /Hồi Gemini \d{2}:\d{2}/, "giờ hồi Gemini khi 5h = 0");
       assert.match(detail.text, /Hồi Claude/);
       await ev(`document.querySelector('#aiAccBody tr.ai-row[data-ai-id="a4"] td:nth-child(2)').click()`);
       const d4 = await ev(`return document.querySelector('tr[data-ai-detail="a4"]').textContent.replace(/\\s+/g,' ')`);
-      assert.match(d4, /Gemini 15% · hồi \d{2}:\d{2}/);
+      assert.match(d4, /Gemini 5h 15% · tuần — Claude 5h 12% · tuần 60%/);
+      assert.ok(!/Hồi Gemini/.test(d4), "5h còn thì không hiện giờ hồi Gemini");
+      const wTitle = await ev(`return [...document.querySelectorAll('tr[data-ai-detail="a4"] span[title]')].map(x=>x.title).join('|')`);
+      assert.match(wTitle, /Google chưa trả hạn mức tuần của Gemini cho tài khoản này/);
       await ev(`document.querySelector('#aiAccBlock').scrollIntoView({block:'start'})`);
       await shot("02b-tai-khoan-mo.png");
     });

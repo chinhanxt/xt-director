@@ -274,7 +274,7 @@ test("quota chỉ có nhóm Claude: quota.gemini là null, claude đọc đúng"
 });
 
 // Google giả cho quota Gemini: summary chỉ nhóm Claude; loadCodeAssist trả project; fetchAvailableModels theo `models`.
-async function fakeModelsGoogle(models) {
+async function fakeModelsGoogle(models, extraGroups = []) {
   const seen = [];
   const srv = http.createServer((req, res) => {
     let body = "";
@@ -294,7 +294,7 @@ async function fakeModelsGoogle(models) {
               { bucketId: "3p-5h", window: "5h", remainingFraction: 0.8, resetTime: "2026-10-27T13:00:00Z" },
               { bucketId: "3p-weekly", window: "weekly", remainingFraction: 0.5, resetTime: "2026-11-02T00:00:00Z" },
             ],
-          }],
+          }, ...extraGroups],
         });
       }
       if (req.url.endsWith(":loadCodeAssist")) return send(200, { cloudaicompanionProject: "proj-123" });
@@ -326,7 +326,11 @@ test("quota Gemini từ fetchAvailableModels: mức thấp nhất model gemini-*
   const ai = new AiAccounts({ dataDir: dir, endpoints: g.endpoints, env: {} });
   try {
     const after = await ai.checkQuota("a1");
-    assert.deepStrictEqual(after.quota.gemini, { remaining: 40, resetAt: "2026-10-27T15:00:00Z" });
+    assert.deepStrictEqual(after.quota.gemini, {
+      "5h": { remaining: 40, reset: "2026-10-27T15:00:00Z" },
+      weekly: { remaining: null, reset: null },
+      source: "models",
+    });
     assert.strictEqual(after.quota.models["gemini-3-flash"], 40);
     assert.strictEqual(after.quota.models["gemini-2.5-pro"], 90);
     assert.ok(!("tab_x" in after.quota.models));
@@ -343,6 +347,45 @@ test("quota Gemini từ fetchAvailableModels: mức thấp nhất model gemini-*
   } finally {
     g.close();
   }
+});
+
+test("summary có nhóm Gemini (5h + tuần): dùng nhóm đó, không gọi fetchAvailableModels", async () => {
+  const g = await fakeModelsGoogle({ "gemini-3-flash": { quotaInfo: { remainingFraction: 0.1, resetTime: "2026-10-27T15:00:00Z" } } }, [{
+    displayName: "Gemini models",
+    buckets: [
+      { bucketId: "gemini-5h", window: "5h", remainingFraction: 0.8, resetTime: "2026-10-27T14:00:00Z" },
+      { bucketId: "gemini-weekly", window: "weekly", remainingFraction: 0.3, resetTime: "2026-11-03T00:00:00Z" },
+    ],
+  }]);
+  const dir = tmpDir();
+  seedAccount(dir);
+  const ai = new AiAccounts({ dataDir: dir, endpoints: g.endpoints, env: {} });
+  try {
+    const after = await ai.checkQuota("a1");
+    assert.deepStrictEqual(after.quota.gemini, {
+      "5h": { remaining: 80, reset: "2026-10-27T14:00:00Z" },
+      weekly: { remaining: 30, reset: "2026-11-03T00:00:00Z" },
+    });
+    assert.ok(!g.seen.some((s) => s.url.endsWith(":fetchAvailableModels")));
+    assert.ok(!g.seen.some((s) => s.url.endsWith(":loadCodeAssist")));
+  } finally {
+    g.close();
+  }
+});
+
+test("tài khoản lưu dạng cũ Gemini { remaining, resetAt }: list() trả dạng nhóm 5h / tuần", () => {
+  const dir = tmpDir();
+  seedAccount(dir, { quota: { gemini: { remaining: 15, resetAt: "2026-10-27T15:00:00Z" }, claude: null, models: { "gemini-3-flash": 15 } } });
+  const ai = new AiAccounts({ dataDir: dir, env: {} });
+  const [a] = ai.list();
+  assert.deepStrictEqual(a.quota.gemini, {
+    "5h": { remaining: 15, reset: "2026-10-27T15:00:00Z" },
+    weekly: { remaining: null, reset: null },
+    source: "models",
+  });
+  assert.deepStrictEqual(a.quota.models, { "gemini-3-flash": 15 });
+  assert.strictEqual(a.quota.claude, null);
+  assert.ok(!("refreshToken" in a));
 });
 
 test("fetchAvailableModels lỗi: quota.gemini null, claude vẫn đúng, không lastError", async () => {
@@ -372,7 +415,11 @@ test("parseModelsQuota: model hết sạch (Google bỏ remainingFraction = 0) l
       chat_x: { quotaInfo: {} },
     },
   });
-  assert.deepStrictEqual(gemini, { remaining: 0, resetAt: "2026-10-27T15:00:00Z" });
+  assert.deepStrictEqual(gemini, {
+    "5h": { remaining: 0, reset: "2026-10-27T15:00:00Z" },
+    weekly: { remaining: null, reset: null },
+    source: "models",
+  });
   assert.deepStrictEqual(models, { "gemini-3-flash": 0, "gemini-2.5-pro": 100 });
 });
 
