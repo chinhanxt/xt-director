@@ -163,6 +163,10 @@ class MuseServer {
         })
       : null;
     this.flowfitReady = Promise.resolve(false);
+    // Kịch bản AI gọi agy (#48): đường dự phòng xếp hàng 1 lệnh một lúc trong Node.
+    this._agyChain = Promise.resolve();
+    this._agyLocalWaiting = 0;
+    this._agyViaFlowfit = 0;
   }
 
   get baseUrl() {
@@ -315,6 +319,112 @@ class MuseServer {
     }
     this._sendJson(res, 200, result);
     return true;
+  }
+
+  // Gọi JSON tới dịch vụ FlowFit, không giới hạn thời gian (lệnh agy có thể phải xếp hàng lâu).
+  _flowfitJson(port, method, urlPath, payload) {
+    return new Promise((resolve, reject) => {
+      const data = payload === undefined ? null : Buffer.from(JSON.stringify(payload));
+      const req = http.request(
+        {
+          host: "127.0.0.1",
+          port,
+          method,
+          path: urlPath,
+          headers: data ? { "Content-Type": "application/json", "Content-Length": data.length } : {},
+        },
+        (up) => {
+          let raw = "";
+          up.setEncoding("utf8");
+          up.on("data", (c) => (raw += c));
+          up.on("end", () => {
+            let json = {};
+            try {
+              json = JSON.parse(raw || "{}");
+            } catch (_err) {
+              json = { detail: raw.slice(0, 300) };
+            }
+            resolve({ status: up.statusCode, data: json });
+          });
+        }
+      );
+      req.on("error", reject);
+      req.end(data);
+    });
+  }
+
+  // Một lệnh agy của Kịch bản AI. FlowFit chạy → POST /api/agy/text (chung khóa với storyboard / QC,
+  // workspace tạm, --gemini_dir riêng). FlowFit không chạy → agy tại chỗ, xếp hàng 1 lệnh một lúc.
+  async _runScriptAgy({ prompt, images, model }) {
+    const ff = this.flowfit && this.flowfit.status();
+    if (ff && ff.running) {
+      this._agyViaFlowfit += 1;
+      try {
+        const r = await this._flowfitJson(ff.port, "POST", "/api/agy/text", { prompt, images, model, timeout: 240 });
+        if (r.status !== 200) {
+          const detail = r.data && r.data.detail;
+          throw new Error(typeof detail === "string" ? detail : `FlowFit trả HTTP ${r.status}`);
+        }
+        return String((r.data && r.data.response) || "");
+      } finally {
+        this._agyViaFlowfit -= 1;
+      }
+    }
+    this._agyLocalWaiting += 1;
+    const run = this._agyChain.then(() => {
+      this._agyLocalWaiting -= 1;
+      return this._execAgyLocal({ prompt, images, model });
+    });
+    this._agyChain = run.catch(() => {});
+    return run;
+  }
+
+  // Đường dự phòng: agy trong thư mục tạm chứa ảnh, xóa thư mục khi xong.
+  async _execAgyLocal({ prompt, images, model }) {
+    const tmpDir = fs.mkdtempSync(path.join(require("os").tmpdir(), "embong-agy-"));
+    try {
+      for (const img of images) fs.writeFileSync(path.join(tmpDir, img.name), Buffer.from(img.b64, "base64"));
+      const raw = await new Promise((resolve, reject) => {
+        const { execFile } = require("child_process");
+        execFile(
+          process.env.AGY_BIN || "agy",
+          ["-p", prompt, "--model", model, "--dangerously-skip-permissions", "--output-format", "json", "--print-timeout", "240s"],
+          {
+            cwd: tmpDir,
+            timeout: 270000,
+            maxBuffer: 8 * 1024 * 1024,
+            env: { ...process.env, CLOUD_CODE_URL: `http://127.0.0.1:${this.aiProxy.port}` },
+          },
+          (err, stdout, stderr) => {
+            if (err) return reject(new Error(String(stderr || err.message).trim().slice(0, 400)));
+            resolve(String(stdout || ""));
+          }
+        ).stdin?.end();
+      });
+      let data = null;
+      try {
+        data = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+      } catch (_err) {
+        throw new Error(`không phản hồi: ${raw.slice(-300)}`);
+      }
+      if (data.status !== "SUCCESS") throw new Error(JSON.stringify(data).slice(0, 300));
+      return data.response || "";
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+
+  // Lệnh agy của Kịch bản AI đang chờ tới lượt (UI hiện "AI đang bận việc khác, đang xếp hàng…").
+  async _scriptAgyWaiting() {
+    if (this._agyLocalWaiting > 0) return true;
+    const ff = this.flowfit && this.flowfit.status();
+    if (!this._agyViaFlowfit || !ff || !ff.running) return false;
+    try {
+      const r = await this._flowfitJson(ff.port, "GET", "/api/status");
+      return Number(r.data && r.data.agy_waiting) > 0;
+    } catch (_err) {
+      return false;
+    }
   }
 
   // Chuyển tiếp /flowfit/* sang dịch vụ Python: giữ method, body, header, stream.
@@ -728,6 +838,10 @@ class MuseServer {
       }
     }
 
+    if (pathname === "/admin/ai/agy-queue" && req.method === "GET") {
+      return this._sendJson(res, 200, { ok: true, waiting: await this._scriptAgyWaiting() });
+    }
+
     if (pathname === "/admin/ai/generate-script" && req.method === "POST") {
       const body = await this._readJson(req);
       const provider = String(body.provider || "gemini").toLowerCase();
@@ -909,57 +1023,37 @@ Yêu cầu bắt buộc:
         }
       }
 
-      // Ảnh tham chiếu ra thư mục tạm cho CLI đọc (nhanvat_* = nhân vật, sanpham_* = sản phẩm).
-      const writeRefImages = (dir) => {
+      // Ảnh tham chiếu cho CLI đọc (nhanvat_* = nhân vật, sanpham_* = sản phẩm).
+      const refImages = () => {
         const refImgs = [];
         if (characterImage && characterImage.b64) refImgs.push({ ...characterImage, role: "nhanvat" });
         for (const pImg of productImages.slice(0, 6)) refImgs.push({ ...pImg, role: "sanpham" });
         return refImgs.map((img, i) => {
           const ext = /jpe?g/i.test(img.mime || "") ? ".jpg" : /webp/i.test(img.mime || "") ? ".webp" : ".png";
-          const p = path.join(dir, `${img.role}_${i + 1}${ext}`);
+          return { name: `${img.role}_${i + 1}${ext}`, b64: img.b64 };
+        });
+      };
+      const writeRefImages = (dir) =>
+        refImages().map((img) => {
+          const p = path.join(dir, img.name);
           fs.writeFileSync(p, Buffer.from(img.b64, "base64"));
           return p;
         });
-      };
 
       if (provider === "agy") {
-        // agy (Antigravity CLI) qua proxy xoay vòng tài khoản của app.
+        // agy (Antigravity CLI) qua proxy xoay vòng tài khoản của app, chung hàng đợi với FlowFit (#48).
         const model = String(body.model || this.store.settings.aiModel || "gemini-3.8-flash-high").trim();
-        const tmpDir = fs.mkdtempSync(path.join(require("os").tmpdir(), "embong-agy-"));
         try {
-          const imgs = writeRefImages(tmpDir).map((p) => path.basename(p));
-          const imgNote = imgs.length ? `\n\nẢnh tham chiếu trong thư mục hiện tại, mở xem trước khi viết: ${imgs.join(", ")}` : "";
+          const images = refImages();
+          const imgNote = images.length
+            ? `\n\nẢnh tham chiếu trong thư mục hiện tại, mở xem trước khi viết: ${images.map((i) => i.name).join(", ")}`
+            : "";
           const prompt = `${systemPrompt}${imgNote}\n\nChỉ in ra các dòng prompt, không thêm gì khác.`;
-          const raw = await new Promise((resolve, reject) => {
-            const { execFile } = require("child_process");
-            execFile(
-              process.env.AGY_BIN || "agy",
-              ["-p", prompt, "--model", model, "--dangerously-skip-permissions", "--output-format", "json", "--print-timeout", "240s"],
-              {
-                cwd: tmpDir,
-                timeout: 270000,
-                maxBuffer: 8 * 1024 * 1024,
-                env: { ...process.env, CLOUD_CODE_URL: `http://127.0.0.1:${this.aiProxy.port}` },
-              },
-              (err, stdout, stderr) => {
-                if (err) return reject(new Error(String(stderr || err.message).trim().slice(0, 400)));
-                resolve(String(stdout || ""));
-              }
-            ).stdin?.end();
-          });
-          let data = null;
-          try {
-            data = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
-          } catch (_err) {
-            throw new Error(`không phản hồi: ${raw.slice(-300)}`);
-          }
-          if (data.status !== "SUCCESS") throw new Error(JSON.stringify(data).slice(0, 300));
-          const parsed = parseGeneratedLines(data.response || "");
+          const text = await this._runScriptAgy({ prompt, images, model });
+          const parsed = parseGeneratedLines(text);
           return this._sendJson(res, 200, { ok: true, provider: "agy", model, ...parsed });
         } catch (err) {
           return this._sendJson(res, 500, { ok: false, error: `Lỗi agy: ${err.message}` });
-        } finally {
-          fs.rmSync(tmpDir, { recursive: true, force: true });
         }
       }
 

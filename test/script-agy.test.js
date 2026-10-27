@@ -23,7 +23,7 @@ process.stdout.write(${JSON.stringify(stdout)});
   return bin;
 }
 
-async function withServer(fn, { engine = {}, settings = {} } = {}) {
+async function withServer(fn, { engine = {}, settings = {}, flowfit = null } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "script-agy-"));
   const store = new Store(dataDir);
   store.saveSettings(settings);
@@ -37,13 +37,14 @@ async function withServer(fn, { engine = {}, settings = {} } = {}) {
     aiProxy,
   });
   const base = await server.start();
+  if (flowfit) server.flowfit = flowfit; // dịch vụ FlowFit giả đang chạy
   const post = (body) =>
     fetch(`${base}/admin/ai/generate-script`, { method: "POST", body: JSON.stringify(body) }).then(async (r) => ({
       status: r.status,
       data: await r.json(),
     }));
   try {
-    await fn({ post, dataDir });
+    await fn({ post, dataDir, base });
   } finally {
     await server.stop();
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -149,6 +150,120 @@ test("provider cũ: claude chạy CLI như trước, muse-spark qua engine, gemi
     );
   } finally {
     delete process.env.CLAUDE_BIN;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// #48: agy giả ghi thời điểm bắt đầu / kết thúc, ngủ 300ms để hai lệnh chồng nhau nếu không xếp hàng.
+function slowAgy(dir) {
+  const bin = path.join(dir, "agy");
+  fs.writeFileSync(
+    bin,
+    `#!${process.execPath}
+const fs = require("fs");
+const start = Date.now();
+setTimeout(() => {
+  fs.appendFileSync(${JSON.stringify(path.join(dir, "runs.jsonl"))}, JSON.stringify({ start, end: Date.now() }) + "\\n");
+  process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "Cảnh quay sản phẩm" }));
+}, 300);
+`
+  );
+  fs.chmodSync(bin, 0o755);
+  return bin;
+}
+
+test("agy dự phòng (FlowFit không chạy): 2 lệnh cùng lúc chạy nối tiếp, hàng đợi báo đang chờ", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fake-agy-"));
+  process.env.AGY_BIN = slowAgy(dir);
+  try {
+    await withServer(async ({ post, base }) => {
+      const idle = await (await fetch(`${base}/admin/ai/agy-queue`)).json();
+      assert.deepStrictEqual(idle, { ok: true, waiting: false });
+      const a = post({ provider: "agy", topic: "Son", count: 1, mode: "video" });
+      const b = post({ provider: "agy", topic: "Phấn", count: 1, mode: "video" });
+      await new Promise((r) => setTimeout(r, 150));
+      const busy = await (await fetch(`${base}/admin/ai/agy-queue`)).json();
+      assert.strictEqual(busy.waiting, true, "lệnh thứ hai đang xếp hàng");
+      const [ra, rb] = await Promise.all([a, b]);
+      assert.strictEqual(ra.status, 200, JSON.stringify(ra.data));
+      assert.strictEqual(rb.status, 200, JSON.stringify(rb.data));
+      assert.deepStrictEqual(rb.data.prompts, ["Cảnh quay sản phẩm"]);
+      const runs = fs
+        .readFileSync(path.join(dir, "runs.jsonl"), "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l))
+        .sort((x, y) => x.start - y.start);
+      assert.strictEqual(runs.length, 2);
+      assert.ok(runs[0].end <= runs[1].start, `chồng thời gian: ${JSON.stringify(runs)}`);
+      const after = await (await fetch(`${base}/admin/ai/agy-queue`)).json();
+      assert.strictEqual(after.waiting, false);
+    });
+  } finally {
+    delete process.env.AGY_BIN;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("agy qua FlowFit: gửi prompt + ảnh + model tới /api/agy/text, không chạy agy tại chỗ, lỗi báo rõ", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fake-agy-"));
+  process.env.AGY_BIN = fakeBin(dir, "agy", JSON.stringify({ status: "SUCCESS", response: "không được gọi" }));
+  const got = [];
+  let reply = { status: 200, body: { response: "Cận mặt KOL cầm son\nTô son, mím môi" } };
+  let waiting = 0;
+  const http = require("http");
+  const ff = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      if (req.url === "/api/status") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ active: 0, busy: null, agy_waiting: waiting }));
+      }
+      got.push({ method: req.method, url: req.url, body: JSON.parse(raw || "{}") });
+      res.writeHead(reply.status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(reply.body));
+    });
+  });
+  await new Promise((r) => ff.listen(0, "127.0.0.1", r));
+  const flowfit = { status: () => ({ running: true, port: ff.address().port }), stop: async () => {} };
+  try {
+    await withServer(
+      async ({ post, base }) => {
+        const ok = await post({
+          provider: "agy",
+          model: "gemini-3.8-flash-medium",
+          topic: "Review son",
+          count: 2,
+          mode: "video",
+          productImages: [IMG],
+        });
+        assert.strictEqual(ok.status, 200, JSON.stringify(ok.data));
+        assert.deepStrictEqual(ok.data.prompts, ["Cận mặt KOL cầm son", "Tô son, mím môi"]);
+        assert.strictEqual(ok.data.provider, "agy");
+        assert.ok(!fs.existsSync(path.join(dir, "agy-call.json")), "không chạy agy tại chỗ");
+        const [call] = got;
+        assert.strictEqual(call.method, "POST");
+        assert.strictEqual(call.url, "/api/agy/text");
+        assert.match(call.body.prompt, /Review son/);
+        assert.match(call.body.prompt, /sanpham_1\.png/);
+        assert.strictEqual(call.body.model, "gemini-3.8-flash-medium");
+        assert.deepStrictEqual(call.body.images, [{ name: "sanpham_1.png", b64: IMG.b64 }]);
+        assert.ok(call.body.timeout > 0);
+
+        reply = { status: 502, body: { detail: "AGYXT quá thời gian" } };
+        const failed = await post({ provider: "agy", topic: "Son" });
+        assert.strictEqual(failed.status, 500);
+        assert.match(failed.data.error, /agy.*quá thời gian/);
+
+        const idle = await (await fetch(`${base}/admin/ai/agy-queue`)).json();
+        assert.strictEqual(idle.waiting, false, "không có lệnh nào đang chờ");
+      },
+      { flowfit }
+    );
+  } finally {
+    ff.close();
+    delete process.env.AGY_BIN;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

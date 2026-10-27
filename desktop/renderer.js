@@ -2795,6 +2795,20 @@ curl ${baseUrlV1}/videos \\
         );
       }
 
+      // agy phải chờ lệnh khác (Đạo diễn AI / QC) thì báo đang xếp hàng thay vì treo im (#48).
+      let agyQueuePoll = null;
+      if (provider === "agy" && btn) {
+        agyQueuePoll = setInterval(async () => {
+          try {
+            const q = await api("/admin/ai/agy-queue");
+            if (agyQueuePoll)
+              setBtnText(btn, q.waiting ? "AI đang bận việc khác, đang xếp hàng…" : "agy đang viết…");
+          } catch (_err) {
+            // giữ chữ cũ
+          }
+        }, 2000);
+      }
+
       try {
         const prodList =
           state.scriptProductImages.length > 0
@@ -2859,6 +2873,8 @@ curl ${baseUrlV1}/videos \\
       } catch (err) {
         showToast(`Lỗi tạo kịch bản AI: ${err.message}`, true);
       } finally {
+        clearInterval(agyQueuePoll);
+        agyQueuePoll = null;
         if (btn) {
           btn.disabled = false;
           setBtnText(btn, "Viết kịch bản");

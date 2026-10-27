@@ -7,6 +7,7 @@ Mỗi sản phẩm = 1 video. Dịch vụ này giữ phần không cần Google 
 Chạy: KOL_DATA_DIR=flowfit/data .venv/bin/uvicorn server:app --host 127.0.0.1 --port <cổng>
 """
 import asyncio
+import base64
 import json
 import os
 import re
@@ -175,7 +176,7 @@ async def save_upload(file: UploadFile, prefix: str) -> Path:
 
 # ─── Trạng thái worker ────────────────────────────────────────────────────────
 
-state = {"busy": None}
+state = {"busy": None, "agy_waiting": 0}  # agy_waiting: lệnh Kịch bản AI đang chờ tới lượt agy
 
 
 def all_videos():
@@ -424,7 +425,7 @@ app.mount("/files", StaticFiles(directory=DATA), name="files")
 @app.get("/api/status")
 async def status():
     active = sum(1 for b, v in all_videos() if not b.get("paused") and v["status"] not in ("done", "failed"))
-    return {"active": active, "busy": state["busy"]}
+    return {"active": active, "busy": state["busy"], "agy_waiting": state["agy_waiting"]}
 
 
 @app.get("/api/skills")
@@ -466,6 +467,54 @@ async def write_storyboard(body: StoryboardIn):
                                body.product_name, model=body.model)
     except AI.DirectorError as e:
         raise HTTPException(502, str(e))
+
+
+class AgyImage(BaseModel):
+    name: str
+    b64: str
+
+
+class AgyTextIn(BaseModel):
+    prompt: str
+    images: list[AgyImage] = []
+    model: str | None = None
+    timeout: int | None = None
+
+
+@app.post("/api/agy/text")
+async def agy_text(body: AgyTextIn):
+    """Một lệnh agy văn bản (Kịch bản AI của app) qua run_agy: chung khóa với storyboard / QC,
+    workspace tạm + --gemini_dir riêng, xóa sạch khi xong → {response}."""
+    if not body.prompt.strip():
+        raise HTTPException(400, "Thiếu prompt cho agy")
+    with tempfile.TemporaryDirectory(prefix="agytext_") as folder:
+        files = {}
+        for img in body.images[:7]:
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", img.name):
+                raise HTTPException(400, f"Tên ảnh không hợp lệ: {img.name}")
+            try:
+                data = base64.b64decode(img.b64, validate=True)
+            except ValueError:
+                raise HTTPException(400, f"Dữ liệu ảnh {img.name} hỏng")
+            files[img.name] = Path(folder) / img.name
+            files[img.name].write_bytes(data)
+        timeout = None if body.timeout is None else max(30, min(600, body.timeout))
+        started = False
+
+        def on_start():
+            nonlocal started
+            started = True
+            state["agy_waiting"] -= 1
+
+        state["agy_waiting"] += 1
+        try:
+            text = await AI.run_agy(body.prompt, files, body.model or AI.AGY_MODELS[0], timeout=timeout, on_start=on_start)
+        except (AI.DirectorError, json.JSONDecodeError) as e:
+            raise HTTPException(502, str(e))
+        finally:
+            if not started:
+                state["agy_waiting"] -= 1
+    return {"response": text}
 
 
 class QcIn(BaseModel):
