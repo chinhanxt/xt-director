@@ -517,7 +517,7 @@
     $("#btnPostExport").addEventListener("click", () => render(true));
   }
 
-  window.PostView = { show, open, state: st };
+  window.PostView = { show, open, state: st, sourcePath };
   document.addEventListener("DOMContentLoaded", () => {
     if (!$("#view-post") || !$("#postClipRows")) return;
     bind();

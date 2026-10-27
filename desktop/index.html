@@ -343,8 +343,8 @@
                       <input type="checkbox" id="bulkMuseStitchCheck" checked />
                       <span>Muse ghép clip</span>
                     </label>
-                    <label class="check" title="QC chấm từng clip, dưới 7/10 thì tự làm lại, tối đa 2 lần · cần dịch vụ QC, chưa bật trong bản này">
-                      <input type="checkbox" id="bulkAutoRedoCheck" disabled />
+                    <label class="check" title="QC chấm từng clip khi luồng xong, dưới 7/10 thì tự làm lại theo câu sửa của QC, tối đa 2 lần · cần FlowFit">
+                      <input type="checkbox" id="bulkAutoRedoCheck" />
                       <span>Tự làm lại clip lỗi</span>
                     </label>
                   </div>
@@ -389,6 +389,7 @@
               <table class="data-table" id="batchTable">
                 <thead>
                   <tr>
+                    <th style="width: 30px"></th>
                     <th style="width: 36px"><input type="checkbox" id="selectAllBatch" checked /></th>
                     <th style="width: 32px">#</th>
                     <th style="width: 130px">Luồng</th>
@@ -1012,5 +1013,6 @@
     <script src="/renderer.js"></script>
     <script src="/assets/post.js"></script>
     <script src="/assets/director.js"></script>
+    <script src="/assets/clips.js"></script>
   </body>
 </html>
