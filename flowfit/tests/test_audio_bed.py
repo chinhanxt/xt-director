@@ -53,3 +53,11 @@ def test_mix_fake_clip_gives_audio_at_minus_14_lufs(audio_bed, tmp_path):
     lufs = audio_bed.loudness(dst)['lufs']
     assert lufs is not None and abs(lufs - (-14.0)) <= 1.0
     assert decision['music'] and decision['master']['lufs'] == lufs
+
+
+def test_plan_follows_post_options(audio_bed):
+    sounds = audio_bed.catalog()
+    off = audio_bed.plan(8.0, cuts=[4.0], spans=[(0.5, 7.0)], sounds=sounds, music=None, whoosh=False, chime=False, duck=False)
+    assert off['music'] is None and off['sfx'] == [] and off['duck_db'] == 0.0
+    picked = audio_bed.plan(8.0, cuts=[4.0], spans=[], sounds=sounds, music='music-lofi-tea', chime=True)
+    assert picked['music'] == 'music-lofi-tea' and [c['role'] for c in picked['sfx']] == ['transition']
