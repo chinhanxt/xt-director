@@ -1,4 +1,4 @@
-"""AI đạo diễn + AI kiểm tra chất lượng, chạy qua AGYXT (agy CLI, proxy :8899).
+"""AI đạo diễn + AI kiểm tra chất lượng, chạy qua agy CLI với CLOUD_CODE_URL trỏ proxy app (:18639).
 
 - Mỗi lần gọi chạy trong 1 thư mục tạm chỉ chứa ảnh của job (agent có quyền tool).
 - Gọi tuần tự (1 lúc 1 lệnh) — agy khá nặng CPU.
@@ -17,7 +17,8 @@ from pathlib import Path
 from agy_workspace import agy_workspace, cleanup_wrapper_marker
 
 SKILLS_DIR = Path(__file__).resolve().parent / "skills"
-AGY_BIN = os.environ.get("AGYXT_BIN", "agyxt")
+AGY_BIN = os.environ.get("AGY_BIN", "agy")
+CLOUD_CODE_URL_DEFAULT = "http://127.0.0.1:18639"  # proxy xoay vòng tài khoản của EM BÔNG (src/ai-proxy.js)
 AGY_MODELS = os.environ.get("AGYXT_MODELS", "gemini-3.8-flash-high,gemini-3.8-flash-medium").split(",")
 AGY_TIMEOUT = int(os.environ.get("AGYXT_TIMEOUT", "300"))
 
@@ -88,7 +89,7 @@ def extract_json(text: str):
 
 async def run_agy(prompt: str, files: dict[str, Path], model: str, *, workspace: Path | None = None,
                   timeout: int | None = None, mcp_servers: dict | None = None, receipt_path: Path | None = None) -> str:
-    """Chạy 1 lệnh agyxt -p trong thư mục tạm chứa `files` (tên → đường dẫn)."""
+    """Chạy 1 lệnh agy -p trong thư mục tạm chứa `files` (tên → đường dẫn), qua proxy CLOUD_CODE_URL."""
     async with _lock:
         with agy_workspace(mcp_servers, receipt_path) as (work, gemini):
             work = workspace.resolve() if workspace is not None else work
@@ -100,7 +101,8 @@ async def run_agy(prompt: str, files: dict[str, Path], model: str, *, workspace:
                 proc = await asyncio.create_subprocess_exec(
                     AGY_BIN, "--gemini_dir", str(gemini), "--app_data_dir", "antigravity-cli", "-p", prompt, "--model", model, "--dangerously-skip-permissions",
                     "--output-format", "json", "--print-timeout", f"{limit}s",
-                    cwd=work, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True,
+                    cwd=work, env={**os.environ, "CLOUD_CODE_URL": os.environ.get("CLOUD_CODE_URL", CLOUD_CODE_URL_DEFAULT)},
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True,
                 )
                 if receipt_path is not None:
                     from post_plan import write_json
@@ -138,15 +140,22 @@ async def ask_json(prompt: str, files: dict[str, Path], validate=None, attempts:
         model = choices[i % len(choices)]
         try:
             text = await run_agy(prompt + feedback, files, model)
-            data = extract_json(text)
-            problems = validate(data) if validate else []
-            if not problems:
-                return data
-            last_err = "; ".join(problems)
-            feedback = ("\n\n## LẦN TRƯỚC BẠN TRẢ SAI — SỬA NHỮNG LỖI SAU VÀ TRẢ LẠI TOÀN BỘ JSON:\n- "
-                        + "\n- ".join(problems) + "\n\nJSON lần trước:\n" + json.dumps(data, ensure_ascii=False))
         except (DirectorError, json.JSONDecodeError) as e:
             last_err = str(e)
+            continue
+        try:
+            data = extract_json(text)
+        except DirectorError as e:
+            last_err = str(e)
+            feedback = (f"\n\n## LẦN TRƯỚC BẠN TRẢ SAI — {e}. TRẢ LẠI DUY NHẤT MỘT KHỐI ```json HỢP LỆ, "
+                        "ĐỦ MỌI TRƯỜNG THEO CẤU TRÚC Ở TRÊN.")
+            continue
+        problems = validate(data) if validate else []
+        if not problems:
+            return data
+        last_err = "; ".join(problems)
+        feedback = ("\n\n## LẦN TRƯỚC BẠN TRẢ SAI — SỬA NHỮNG LỖI SAU VÀ TRẢ LẠI TOÀN BỘ JSON:\n- "
+                    + "\n- ".join(problems) + "\n\nJSON lần trước:\n" + json.dumps(data, ensure_ascii=False))
     raise DirectorError(f"AI đạo diễn thất bại: {last_err}")
 
 
@@ -171,7 +180,6 @@ STORYBOARD_SPEC = """{
     {
       "purpose": "mục đích cảnh (tiếng Việt, ngắn)",
       "transition": "continue | match_cut  (cảnh 1 luôn là \\"start\\")",
-      "keyframe_prompt": "BẮT BUỘC cho cảnh 1 và cảnh match_cut; cảnh continue để chuỗi rỗng",
       "video_prompt": "prompt chuyển động tiếng Anh theo cấu trúc sổ tay",
       "dialogue": "câu thoại tiếng Việt (có thể rỗng)",
       "end_state": "trạng thái khung cuối (tiếng Anh): vị trí, tư thế, khung hình"
@@ -209,7 +217,7 @@ Thông số video:
 - Mỗi cảnh: {duration} giây → thoại mỗi cảnh **tối đa {budget} âm tiết** (đếm từng chữ)
 - Khung hình: {aspect} ({'dọc' if aspect == '9:16' else 'ngang'})
 - match_cut: {'được phép theo skill' if skill['allow_match_cut'] else 'KHÔNG được dùng — mọi cảnh sau cảnh 1 là continue'}
-- Khi viết keyframe_prompt, gọi ảnh theo đúng số ở trên. Với cảnh match_cut, "reference image {len(manifest) + 1}" = khung cuối của cảnh trước.
+- Mỗi cảnh là 1 clip video riêng, nối từ khung cuối clip trước (không có ảnh khung đầu riêng). Trong video_prompt, gọi ảnh theo đúng số ở trên.
 
 Trả về DUY NHẤT một khối ```json theo đúng cấu trúc sau (không giải thích thêm):
 {STORYBOARD_SPEC}
@@ -217,44 +225,63 @@ Trả về DUY NHẤT một khối ```json theo đúng cấu trúc sau (không g
 
 
 def validate_storyboard(sb: dict, n_scenes: int, duration: int, allow_match_cut: bool) -> list[str]:
+    if not isinstance(sb, dict):
+        return ["phải trả một object JSON có kol_bible, product_bible, scenes"]
     errs = []
     for k in ("kol_bible", "product_bible", "scenes"):
         if not sb.get(k):
             errs.append(f"thiếu trường '{k}'")
     scenes = sb.get("scenes") or []
+    if not isinstance(scenes, list):
+        return errs + ["'scenes' phải là danh sách cảnh"]
     if len(scenes) != n_scenes:
         errs.append(f"cần đúng {n_scenes} cảnh, bạn trả {len(scenes)}")
     budget = syllable_budget(duration)
     for i, s in enumerate(scenes):
         n = i + 1
-        tr = (s.get("transition") or "continue").strip()
+        if not isinstance(s, dict):
+            errs.append(f"cảnh {n}: phải là một object JSON đủ trường")
+            continue
+        tr = s.get("transition") or "continue"
+        if not isinstance(tr, str):
+            errs.append(f"cảnh {n}: 'transition' phải là chuỗi continue hoặc match_cut")
+            tr = "continue"
+        tr = tr.strip()
         if i == 0:
             s["transition"] = "start"
         elif tr not in ("continue", "match_cut"):
             s["transition"] = "continue"
         elif tr == "match_cut" and not allow_match_cut:
             errs.append(f"cảnh {n}: skill này không cho phép match_cut")
-        if s["transition"] in ("start", "match_cut") and len(s.get("keyframe_prompt") or "") < 80:
-            errs.append(f"cảnh {n}: thiếu/keyframe_prompt quá ngắn")
-        if len(s.get("video_prompt") or "") < 60:
+        for k in ("purpose", "end_state"):
+            if not str(s.get(k) or "").strip():
+                errs.append(f"cảnh {n}: thiếu '{k}'")
+        if not isinstance(s.get("video_prompt"), str):
+            errs.append(f"cảnh {n}: 'video_prompt' phải là chuỗi")
+        elif len(s["video_prompt"]) < 60:
             errs.append(f"cảnh {n}: video_prompt quá ngắn")
-        syl = count_syllables(s.get("dialogue"))
+        dialogue = s.get("dialogue")
+        if not isinstance(dialogue, str):
+            errs.append(f"cảnh {n}: thiếu 'dialogue' (chuỗi rỗng nếu không thoại)")
+            continue
+        syl = count_syllables(dialogue)
         if syl > budget:
             errs.append(f"cảnh {n}: thoại {syl} âm tiết > ngân sách {budget} — rút gọn, giữ 1 câu trọn vẹn")
-        if re.search(r"\b(k|ko|dc|đc|j)\b|\d", s.get("dialogue") or ""):
+        if re.search(r"\b(k|ko|dc|đc|j)\b|\d", dialogue):
             errs.append(f"cảnh {n}: thoại có viết tắt/chữ số — viết đầy đủ như khi đọc")
     return errs
 
 
 async def direct(skill_id: str, user_prompt: str, manifest: list[tuple[str, str, Path | None]], n_scenes: int,
-                 duration: int, aspect: str, product_name: str = "") -> dict:
+                 duration: int, aspect: str, product_name: str = "", model: str | None = None) -> dict:
     """manifest: [(tên file, vai trò, đường dẫn hoặc None)] theo thứ tự reference image."""
     skill = get_skill(skill_id)
     prompt = build_director_prompt(skill, user_prompt, [(n if p else "", r) for n, r, p in manifest],
                                    n_scenes, duration, aspect, product_name)
     files = {n: p for n, _, p in manifest if p}
     sb = await ask_json(prompt, files,
-                        lambda d: validate_storyboard(d, n_scenes, duration, skill["allow_match_cut"]))
+                        lambda d: validate_storyboard(d, n_scenes, duration, skill["allow_match_cut"]),
+                        models=[model] if model else None)
     return sb
 
 

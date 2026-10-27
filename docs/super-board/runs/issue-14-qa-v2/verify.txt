@@ -1,0 +1,6 @@
+
+check: 11 file JS hợp lệ
+exit=0
+
+smoke: server + UI + /admin/status OK (cổng 46329)
+exit=0

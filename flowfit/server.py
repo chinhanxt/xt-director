@@ -433,6 +433,41 @@ async def skills():
             for s in AI.load_skills()]
 
 
+class StoryboardIn(BaseModel):
+    skill_id: str
+    prompt: str = ""
+    kol_image: str | None = None
+    product_images: list[str] = []
+    product_name: str = ""
+    clips: int = 3
+    duration: int = 8
+    aspect: str = "9:16"
+    model: str | None = None
+
+
+@app.post("/api/storyboard")
+async def write_storyboard(body: StoryboardIn):
+    """Đạo diễn AI viết storyboard (mỗi clip một prompt) từ ảnh đã tải lên + skill. Chưa lưu vào lô nào."""
+    try:
+        AI.get_skill(body.skill_id)
+    except AI.DirectorError as e:
+        raise HTTPException(400, str(e))
+    if not 1 <= body.clips <= 6:
+        raise HTTPException(400, "Số clip 1–6")
+    if not body.product_images:
+        raise HTTPException(400, "Cần ít nhất 1 ảnh sản phẩm")
+    kol = local_upload(DATA, body.kol_image) if body.kol_image else None
+    manifest = [("ref1_kol.jpg", "KOL (gương mặt + dáng người)", kol)]
+    for i, url in enumerate(body.product_images[:3]):
+        manifest.append((f"ref{len(manifest) + 1}_product.jpg", "sản phẩm" + (" (góc khác)" if i else " (ảnh chính)"),
+                         local_upload(DATA, url)))
+    try:
+        return await AI.direct(body.skill_id, body.prompt, manifest, body.clips, body.duration, body.aspect,
+                               body.product_name, model=body.model)
+    except AI.DirectorError as e:
+        raise HTTPException(502, str(e))
+
+
 @app.get("/api/kols")
 async def list_kols():
     return db["kols"]

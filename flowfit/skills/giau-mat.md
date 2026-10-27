@@ -13,7 +13,7 @@ allow_match_cut: false
 Khoe sản phẩm trên người thật mà **không bao giờ thấy mặt**. Người xem tập trung 100% vào trang phục/phụ kiện. Hợp shop dùng ảnh người mẫu tự chụp, không muốn lộ danh tính.
 
 ## Quy tắc tuyệt đối
-- **Mặt không xuất hiện ở bất kỳ khung nào** (kể cả khi xoay). Mỗi `keyframe_prompt` và `video_prompt` phải có câu: "the face is never visible" + cách che (điện thoại che mặt / khung cắt ở cằm).
+- **Mặt không xuất hiện ở bất kỳ khung nào** (kể cả khi xoay). Mỗi `video_prompt` phải có câu: "the face is never visible" + cách che (điện thoại che mặt / khung cắt ở cằm).
 - Ảnh KOL (nếu có) chỉ dùng để lấy **dáng người, tóc, màu da** — ghi "body shape, skin tone and hair of the person in reference image 1".
 - Không thoại (dialogue rỗng). Âm thanh: "soft ambient room sound, no dialogue, no music".
 
