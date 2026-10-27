@@ -29,13 +29,19 @@ const qModels = (gemini, resetAt, c5, cw, reset) => ({
 });
 
 function fakeAccounts() {
-  const reset = new Date(Date.now() + 3 * 3600 * 1000).toISOString();
+  const later = (min) => new Date(Date.now() + min * 60000).toISOString();
+  const reset = later(180 + 1);
   const accounts = [
     { id: "a1", email: "nhan.live1@gmail.com", status: "LIVE", uses: 12, quota: q(80, 64, 72, 55) },
     { id: "a2", email: "nhan.live2@gmail.com", status: "LIVE", uses: 3, quota: q(null, null, 90, 88) },
     { id: "a3", email: "nhan.nghi@gmail.com", status: "LIVE", uses: 40, quota: qModels(0, reset, 0, 30, reset) },
     { id: "a4", email: "nhan.thap@gmail.com", status: "LIVE", uses: 7, quota: qModels(15, reset, 12, 60) },
-    { id: "a5", email: "nhan.pause@gmail.com", status: "PAUSED", uses: 1, quota: q(100, 100, 100, 100) },
+    // #65: dữ liệu giả của AC — Claude 5h 100, tuần 50.7 làm mới sau 1 ngày 17h; Gemini 5h 96 sau 3h, tuần null.
+    { id: "a5", email: "nhan.pause@gmail.com", status: "PAUSED", uses: 1, quota: {
+      claude: { "5h": { remaining: 100, reset: later(300) }, weekly: { remaining: 50.7, reset: later(41 * 60 + 5) } },
+      gemini: { "5h": { remaining: 96, reset: later(180 + 1) }, weekly: null },
+      checkedAt: Date.now() - 120000,
+    } },
     { id: "a6", email: "nhan.die@gmail.com", status: "DIE", uses: 0, quota: null, lastError: "invalid_grant" },
     { id: "a7", email: "nhan.nolic@gmail.com", status: "NO_LICENSE", uses: 0, quota: null, lastError: "Tài khoản không có license Antigravity" },
     { id: "a8", email: "nhan.moi@gmail.com", status: "LIVE", uses: 0, quota: null },
@@ -235,16 +241,33 @@ async function main() {
       await ev(`document.querySelector('#aiAccBody tr.ai-row[data-ai-id="a3"] td:nth-child(2)').click()`);
       const detail = await ev(`const d=document.querySelector('tr[data-ai-detail="a3"]');return {hidden:d.classList.contains('hidden'),text:d.textContent.replace(/\\s+/g,' ')}`);
       assert.strictEqual(detail.hidden, false);
-      assert.match(detail.text, /Hồi Gemini \d{2}:\d{2}/, "giờ hồi Gemini khi 5h = 0");
-      assert.match(detail.text, /Hồi Claude/);
+      assert.match(detail.text, /Claude & GPT5h0%Làm mới sau 3h 0pTuần30%Gemini/, "Claude 5h hết: giờ làm mới riêng ô 5h");
+      assert.match(detail.text, /Gemini5h0%Làm mới sau 3h 0pTuần—/);
       await ev(`document.querySelector('#aiAccBody tr.ai-row[data-ai-id="a4"] td:nth-child(2)').click()`);
       const d4 = await ev(`return document.querySelector('tr[data-ai-detail="a4"]').textContent.replace(/\\s+/g,' ')`);
-      assert.match(d4, /Gemini 5h 15% · tuần — Claude 5h 12% · tuần 60%/);
-      assert.ok(!/Hồi Gemini/.test(d4), "5h còn thì không hiện giờ hồi Gemini");
-      const wTitle = await ev(`return [...document.querySelectorAll('tr[data-ai-detail="a4"] span[title]')].map(x=>x.title).join('|')`);
-      assert.match(wTitle, /Google chưa trả hạn mức tuần của Gemini cho tài khoản này/);
+      assert.match(d4, /Claude & GPT5h12%Tuần60%Gemini/);
+      assert.match(d4, /Gemini5h15%Làm mới sau 3h 0pTuần—/);
+      assert.match(d4, /7 lượt/);
+      const wTitle = await ev(`return [...document.querySelectorAll('tr[data-ai-detail="a4"] .aq-cell.off')].map(x=>x.title).join('|')`);
+      assert.strictEqual(wTitle, "Google chưa trả hạn mức này");
+      const tip = await ev(`return document.querySelector('tr[data-ai-detail="a4"] .aq-row:last-child .aq-cell').title`);
+      assert.match(tip, /^Làm mới lúc \d{2}:\d{2} ngày \d{1,2}\/\d{1,2}\/\d{4}$/);
       await ev(`document.querySelector('#aiAccBlock').scrollIntoView({block:'start'})`);
       await shot("02b-tai-khoan-mo.png");
+    });
+
+    await check("#65 dòng mở 4 ô: Claude 5h Khả dụng, tuần 51% sau 1 ngày 17h; Gemini 5h 96% sau 3h, tuần —; sáng + tối", async () => {
+      await ev(`document.querySelector('#aiAccBody tr.ai-row[data-ai-id="a3"] td:nth-child(2)').click()`);
+      await ev(`document.querySelector('#aiAccBody tr.ai-row[data-ai-id="a5"] td:nth-child(2)').click()`);
+      const cells = await ev(`return [...document.querySelectorAll('tr[data-ai-detail="a5"] .aq-cell')].map(c=>c.textContent.replace(/\\s+/g,' ').trim())`);
+      assert.deepStrictEqual(cells, ["5h100%Khả dụng", "Tuần51%Làm mới sau 1 ngày 17h", "5h96%Làm mới sau 3h 0p", "Tuần—"]);
+      const names = await ev(`return [...document.querySelectorAll('tr[data-ai-detail="a5"] .aq-name')].map(c=>c.textContent)`);
+      assert.deepStrictEqual(names, ["Claude & GPT", "Gemini"]);
+      await ev(`document.querySelector('tr[data-ai-detail="a4"]').scrollIntoView({block:'center'})`);
+      await shot("65-dong-mo-sang.png");
+      await ev(`document.documentElement.setAttribute('data-theme','dark')`);
+      await shot("65-dong-mo-toi.png");
+      await ev(`document.documentElement.setAttribute('data-theme','light')`);
     });
 
     const mouseClick = async (sel) => {
