@@ -282,3 +282,61 @@ async def test_qc_rejects_missing_clip_bad_video_and_foreign_images(api, tmp_pat
     assert "Không thấy clip" in missing.json()["detail"]
     assert "Không đọc được clip" in broken.json()["detail"]
     assert calls() == []
+
+
+# QA #66 — khoảng hở: tắt tiếng có người nói, JSON video sai schema, ngưỡng 7 ở nhánh contact sheet, chế độ lạ.
+@pytest.mark.asyncio
+async def test_qc_speech_in_muted_mode_fails_dialogue(api):
+    module, client, respond, calls, body = api
+    respond(reply(transcript="Mua ngay kẻo hết", score=9))
+    async with client:
+        r = await client.post("/api/qc", json={**body, "audio_mode": "off"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["dialogue_ok"] is False and out["pass"] is False
+    assert "TẮT TIẾNG" in calls()[0]["prompt"]
+
+
+@pytest.mark.asyncio
+async def test_qc_silent_clip_in_no_dialogue_mode_passes(api):
+    module, client, respond, calls, body = api
+    respond(reply(transcript="", score=8))
+    async with client:
+        r = await client.post("/api/qc", json={**body, "audio_mode": "nodialogue"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["dialogue_ok"] is True and out["pass"] is True
+
+
+@pytest.mark.asyncio
+async def test_qc_video_reply_missing_audio_fields_falls_back_to_contact_sheet(api):
+    module, client, respond, calls, body = api
+    respond(FRAMES_ONLY, FRAMES_ONLY)  # lần xem video trả JSON thiếu watched/dialogue_ok/audio_ok/transcript
+    async with client:
+        r = await client.post("/api/qc", json=body)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["watched"] is False and out["pass"] is True
+    first, second = calls()
+    assert "clip.mp4" in first["files"] and "clip.mp4" not in second["files"]
+
+
+@pytest.mark.asyncio
+async def test_qc_contact_sheet_fallback_needs_score_seven(api):
+    module, client, respond, calls, body = api
+    six = FRAMES_ONLY.replace('"score": 8', '"score": 6.5')
+    respond({"status": "ERROR", "error": "video not supported"}, six)
+    async with client:
+        r = await client.post("/api/qc", json=body)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["score"] == 6.5 and out["pass"] is False
+
+
+@pytest.mark.asyncio
+async def test_qc_rejects_unknown_audio_mode(api):
+    module, client, respond, calls, body = api
+    async with client:
+        r = await client.post("/api/qc", json={**body, "audio_mode": "loud"})
+    assert r.status_code == 422
+    assert calls() == []

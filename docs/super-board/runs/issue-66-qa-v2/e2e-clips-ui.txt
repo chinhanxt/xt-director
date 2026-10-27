@@ -1,0 +1,11 @@
+ok - mặc định mọi dòng đóng; chỉ dòng nhiều clip có nút mở; dòng ghép / chưa có clip giữ hiển thị cũ
+ok - bấm nút mở: 3 dòng clip (thumbnail, chip QC, Làm lại, ⋯) + dòng cuối Storyboard · Làm lại tất cả · Hậu kỳ
+ok - chấm QC từng clip qua /flowfit/api/qc: đường dẫn clip, ảnh KOL + SP, prompt clip; chip điểm / đạt, ghi chú trong tooltip
+ok - menu ⋯ của clip 2: Góp ý… · Xem clip · Tải clip
+ok - Góp ý mở ô nhập dưới clip 2 + Làm lại theo góp ý; gửi redo clip 2 kèm note
+ok - bấm Làm lại clip 2 gửi redo.clipIndex=2 (engine đếm từ 1) + threadUrl, note trống
+ok - lưu bảng: clip mới, điểm QC và threadUrl còn sau khi tải lại
+ok - Tự làm lại clip lỗi (Nâng cao): Làm lại tất cả chạy lại luồng, chấm 3 clip, clip 2 dưới 7 thì làm lại theo câu sửa, chấm lại
+ok - Hậu kỳ mở tab Hậu kỳ với luồng này; nút đóng thu dòng lại
+ok - không lỗi JS trên trang
+# pass 10 · fail 0
