@@ -1,0 +1,46 @@
+# Subtest: đăng nhập: start trả URL PKCE S256, finish lưu tài khoản với email (quyền 600, không lộ token)
+ok 1 - đăng nhập: start trả URL PKCE S256, finish lưu tài khoản với email (quyền 600, không lộ token)
+# Subtest: thiếu OAuth client thì báo lỗi rõ
+ok 2 - thiếu OAuth client thì báo lỗi rõ
+# Subtest: quota: 2 nhóm × 2 cửa sổ đúng %, giờ hồi; toggle tạm dừng; xóa
+ok 3 - quota: 2 nhóm × 2 cửa sổ đúng %, giờ hồi; toggle tạm dừng; xóa
+# Subtest: refresh token hỏng thì tài khoản thành DIE
+ok 4 - refresh token hỏng thì tài khoản thành DIE
+# Subtest: models: chạy agy models một lần, cache 10 phút
+ok 5 - models: chạy agy models một lần, cache 10 phút
+# Subtest: quota 403 license: tài khoản thành NO_LICENSE, không còn LIVE, lastError nói rõ license
+ok 6 - quota 403 license: tài khoản thành NO_LICENSE, không còn LIVE, lastError nói rõ license
+# Subtest: quota chỉ có nhóm Claude: quota.gemini là null, claude đọc đúng
+ok 7 - quota chỉ có nhóm Claude: quota.gemini là null, claude đọc đúng
+# Subtest: quota Gemini từ fetchAvailableModels: mức thấp nhất model gemini-* có resetTime, giờ hồi của model đó
+ok 8 - quota Gemini từ fetchAvailableModels: mức thấp nhất model gemini-* có resetTime, giờ hồi của model đó
+# Subtest: fetchAvailableModels lỗi: quota.gemini null, claude vẫn đúng, không lastError
+ok 9 - fetchAvailableModels lỗi: quota.gemini null, claude vẫn đúng, không lastError
+# Subtest: 429 nhóm claude chuyển sang tài khoản 2; ngay sau đó gemini vẫn dùng tài khoản 1
+ok 10 - 429 nhóm claude chuyển sang tài khoản 2; ngay sau đó gemini vẫn dùng tài khoản 1
+# Subtest: Authorization là token tài khoản được chọn, không phải của client; body + status + stream nguyên vẹn
+ok 11 - Authorization là token tài khoản được chọn, không phải của client; body + status + stream nguyên vẹn
+# Subtest: bỏ qua tài khoản DIE / PAUSED / lỗi license / hết quota nhóm; quota null coi là còn; refresh hỏng thì DIE
+ok 12 - bỏ qua tài khoản DIE / PAUSED / lỗi license / hết quota nhóm; quota null coi là còn; refresh hỏng thì DIE
+# Subtest: 5xx thì nghỉ tài khoản đó và chuyển tài khoản kế
+ok 13 - 5xx thì nghỉ tài khoản đó và chuyển tài khoản kế
+# Subtest: bật/tắt qua /admin/ai/proxy: cổng 18639 mở rồi đóng
+not ok 14 - bật/tắt qua /admin/ai/proxy: cổng 18639 mở rồi đóng
+# Subtest: upstream đứt giữa stream thì client nhận lỗi, không treo
+ok 15 - upstream đứt giữa stream thì client nhận lỗi, không treo
+# Subtest: client ngắt giữa stream thì proxy đóng luôn kết nối upstream
+ok 16 - client ngắt giữa stream thì proxy đóng luôn kết nối upstream
+# Subtest: 429 ở lần thử cuối vẫn nghỉ theo Retry-After / retryDelay, không cố định 5 phút
+ok 17 - 429 ở lần thử cuối vẫn nghỉ theo Retry-After / retryDelay, không cố định 5 phút
+# Subtest: quota chỉ có nhóm Claude (gemini null) vẫn được chọn cho gemini-*; NO_LICENSE bị bỏ qua
+ok 18 - quota chỉ có nhóm Claude (gemini null) vẫn được chọn cho gemini-*; NO_LICENSE bị bỏ qua
+# Subtest: Gemini 0% (từ danh sách model) bị bỏ qua cho gemini-* tới giờ hồi, vẫn dùng cho claude-*
+ok 19 - Gemini 0% (từ danh sách model) bị bỏ qua cho gemini-* tới giờ hồi, vẫn dùng cho claude-*
+# tests 19
+# suites 0
+# pass 18
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2541.673982

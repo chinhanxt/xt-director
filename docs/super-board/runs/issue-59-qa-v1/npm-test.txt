@@ -1,0 +1,14 @@
+not ok 40 - bật/tắt qua /admin/ai/proxy: cổng 18639 mở rồi đóng
+# tests 107
+# pass 106
+# fail 1
+## env: port 18639 held by live EM BÔNG app (not this branch)
+LISTEN 0      511                                 127.0.0.1:18639      0.0.0.0:*    users:(("electron",pid=543028,fd=83))
+## npm run check
+
+check: 16 file JS hợp lệ
+exit=0
+## npm run smoke
+
+smoke: server + UI + /admin/status OK (cổng 33481)
+exit=0

@@ -5,7 +5,7 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
-const { AiAccounts } = require("../src/ai-accounts");
+const { AiAccounts, parseModelsQuota } = require("../src/ai-accounts");
 const { MuseServer } = require("../src/server");
 
 // Google giả: token, userinfo, quota.
@@ -362,4 +362,21 @@ test("fetchAvailableModels lỗi: quota.gemini null, claude vẫn đúng, không
   } finally {
     g.close();
   }
+});
+
+test("parseModelsQuota: model hết sạch (Google bỏ remainingFraction = 0) là 0%, không phải còn đầy", () => {
+  const { gemini, models } = parseModelsQuota({
+    models: {
+      "gemini-3-flash": { quotaInfo: { resetTime: "2026-10-27T15:00:00Z" } },
+      "gemini-2.5-pro": { quotaInfo: { remainingFraction: 1, resetTime: "2026-10-27T11:00:00Z" } },
+      chat_x: { quotaInfo: {} },
+    },
+  });
+  assert.deepStrictEqual(gemini, { remaining: 0, resetAt: "2026-10-27T15:00:00Z" });
+  assert.deepStrictEqual(models, { "gemini-3-flash": 0, "gemini-2.5-pro": 100 });
+});
+
+test("parseModelsQuota: không có model gemini-* nào có resetTime thì gemini là null", () => {
+  assert.deepStrictEqual(parseModelsQuota({ models: { tab_x: { quotaInfo: { remainingFraction: 0.1 } } } }), { gemini: null, models: {} });
+  assert.deepStrictEqual(parseModelsQuota({}), { gemini: null, models: {} });
 });
