@@ -362,39 +362,40 @@
     );
   }
 
-  function addOneStreamFromPrompt() {
-    const fixedVidPrompt = getFixedVideoPrompt() || DEFAULT_FIXED_VIDEO_PROMPT;
-    const aspectRatio = $("#bulkAspectSelect")?.value || "9:16";
-    const duration = $("#bulkDurationSelect")?.value || "20s";
-    const quality = $("#bulkQualitySelect")?.value || "4K";
-    const accountId = $("#bulkAccountSelect")?.value || "";
+  // Một luồng video mới theo Thiết lập hiện tại (Tỉ lệ, Thời lượng, Chất lượng, Tài khoản, Nhân vật).
+  function pushStreamRow(prompt) {
     const charImg = state.bulkCharacterImage;
     const streamIndex = state.batchRows.length + 1;
     const rowId = uid();
-    const streamId = `stream_vid_${streamIndex}_${rowId}`;
-
-    state.batchRows.push({
+    const row = {
       id: rowId,
       selected: true,
       mode: "video",
       stepOrder: 1,
       streamIndex,
-      streamId,
+      streamId: `stream_vid_${streamIndex}_${rowId}`,
       streamLabel: `Luồng Video #${streamIndex}`,
-      prompt: fixedVidPrompt,
-      aspectRatio,
-      duration,
-      quality,
+      prompt,
+      aspectRatio: $("#bulkAspectSelect")?.value || "9:16",
+      duration: $("#bulkDurationSelect")?.value || "20s",
+      quality: $("#bulkQualitySelect")?.value || "4K",
       characterImage: charImg ? { ...charImg } : null,
       productImage: null,
       referenceImage: null,
-      accountId,
+      accountId: $("#bulkAccountSelect")?.value || "",
       accountName: "",
       status: "idle",
       error: "",
       mediaUrl: "",
       filename: "",
-    });
+    };
+    state.batchRows.push(row);
+    return row;
+  }
+
+  function addOneStreamFromPrompt() {
+    const fixedVidPrompt = getFixedVideoPrompt() || DEFAULT_FIXED_VIDEO_PROMPT;
+    const { streamIndex } = pushStreamRow(fixedVidPrompt);
 
     const concSel = $("#bulkConcurrencySelect");
     if (concSel) {
@@ -411,6 +412,33 @@
     saveBatchRows();
     renderBatchTable();
     showToast(`➕ Đã thêm Luồng Video #${streamIndex} vào bảng!`);
+  }
+
+  // Đạo diễn AI: chạy 1 luồng theo storyboard. Dùng lại luồng của ảnh SP đã viết storyboard nếu còn rảnh,
+  // không thì thêm luồng mới mang ảnh SP đó, rồi gửi clipPlan (mỗi clip một prompt + thoại).
+  function runPlannedRow({ prompt, clipPlan, duration, productRowId }) {
+    const free = (r) => r.status !== "running" && r.status !== "done" && !activeClientRowIds.has(r.id);
+    const source = state.batchRows.find((r) => r.id === productRowId);
+    let row = source && free(source) ? source : null;
+    if (!row) {
+      row = pushStreamRow(prompt);
+      if (source?.productImage) row.productImage = { ...source.productImage };
+    }
+    Object.assign(row, {
+      prompt,
+      clipPlan,
+      selected: true,
+      aspectRatio: $("#bulkAspectSelect")?.value || "9:16",
+      duration: duration || $("#bulkDurationSelect")?.value || "20s",
+      quality: $("#bulkQualitySelect")?.value || "4K",
+      accountId: $("#bulkAccountSelect")?.value || "",
+    });
+    if (state.bulkCharacterImage) row.characterImage = { ...state.bulkCharacterImage };
+    renderProductChips();
+    saveBatchRows();
+    renderBatchTable();
+    showToast(`Chạy ${row.streamLabel} theo storyboard ${clipPlan.length} clip`);
+    return runSingleRow(row);
   }
 
   function sortBatchRowsByStream() {
@@ -826,6 +854,17 @@
 
       if (data.settings) {
         updateChromeVisibilityButtons(data.settings.showChromeWindow !== false);
+      }
+
+      const ffLine = $("#setFlowfitLine");
+      const ff = data.flowfit || {};
+      const ffKey = ff.running ? `on:${ff.port}` : "off";
+      if (ffLine && ffLine.dataset.state !== ffKey) {
+        ffLine.dataset.state = ffKey;
+        ffLine.title = ff.running ? `FlowFit 127.0.0.1:${ff.port}` : "FlowFit chưa chạy (cần flowfit/.venv)";
+        ffLine.innerHTML = ff.running
+          ? `<span class="status-dot"></span><strong>Đang chạy</strong><span class="mono">:${ff.port}</span>`
+          : `<span class="status-dot warn"></span><strong>Chưa chạy</strong>`;
       }
 
       if ($("#sideActiveAccounts")) {
@@ -1449,6 +1488,7 @@ curl ${baseUrlV1}/videos \\
         });
       }
 
+      const plan = Array.isArray(row.clipPlan) && row.clipPlan.length ? row.clipPlan : null;
       const startRes = await api("/admin/generate", {
         method: "POST",
         body: {
@@ -1464,10 +1504,11 @@ curl ${baseUrlV1}/videos \\
           referenceImages: refImgs,
           linkedImageFilename: row.referenceImage?.linkedFilename || "",
           accountId: row.accountId || "",
-          museStitch: $("#bulkMuseStitchCheck") ? $("#bulkMuseStitchCheck").checked : true,
+          // Luồng có storyboard: engine chỉ dùng clips khi tạo từng clip (không ghép); thoại nằm trong từng clip.
+          museStitch: plan ? false : $("#bulkMuseStitchCheck") ? $("#bulkMuseStitchCheck").checked : true,
           audioMode: $("#bulkAudioSelect")?.value || "on",
-          dialogue: ($("#bulkDialogueInput")?.value || "").trim(),
-          ...(Array.isArray(row.clipPlan) && row.clipPlan.length ? { clips: row.clipPlan } : {}),
+          dialogue: plan ? "" : ($("#bulkDialogueInput")?.value || "").trim(),
+          ...(plan ? { clips: plan } : {}),
         },
       });
 
@@ -3008,7 +3049,14 @@ curl ${baseUrlV1}/videos \\
   }
 
   // Cho tab Hậu kỳ (assets/post.js) dùng chung toast, điều hướng và bảng luồng.
-  window.EmBongUI = { showToast, switchView, getRows: () => state.batchRows };
+  // Đạo diễn AI (assets/director.js) đọc ảnh Nhân vật / SP và chạy luồng theo storyboard.
+  window.EmBongUI = {
+    showToast,
+    switchView,
+    getRows: () => state.batchRows,
+    getBulkImages: () => ({ character: state.bulkCharacterImage, products: state.bulkProductImages || [] }),
+    runPlannedRow,
+  };
 
   document.addEventListener("DOMContentLoaded", init);
 })();

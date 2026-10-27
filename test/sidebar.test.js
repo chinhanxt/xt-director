@@ -7,6 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, "../desktop/index.html"), "utf
 const uiJs = fs.readFileSync(path.join(__dirname, "../desktop/assets/ui.js"), "utf8");
 const renderer = fs.readFileSync(path.join(__dirname, "../desktop/renderer.js"), "utf8");
 const postJs = fs.readFileSync(path.join(__dirname, "../desktop/assets/post.js"), "utf8");
+const directorJs = fs.readFileSync(path.join(__dirname, "../desktop/assets/director.js"), "utf8");
 
 const navViews = [...html.matchAll(/class="nav-item[^"]*" data-view="([^"]+)"/g)].map((m) => m[1]);
 
@@ -54,6 +55,7 @@ test("mọi icon dùng trong HTML và thẻ Thư viện đều có trong bảng 
     ...[...html.matchAll(/data-lucide="([^"]+)"/g)].map((m) => m[1]),
     "scissors", "send",
     ...[...postJs.matchAll(/ic\("([^"]+)"\)|\["(?:trim|cut|fade)", "([^"]+)"/g)].map((m) => m[1] || m[2]),
+    ...[...directorJs.matchAll(/ic\("([^"]+)"\)/g)].map((m) => m[1]),
   ]);
   for (const name of used) assert.ok(uiJs.includes(`"${name}":`), name);
 });
