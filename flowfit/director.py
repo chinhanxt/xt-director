@@ -361,7 +361,7 @@ VIDEO_QC_SPEC = """{
 
 
 async def qc_video(sheet: Path, refs: dict[str, Path], video_prompt: str, faceless: bool,
-                   complaint: str = "") -> dict:
+                   complaint: str = "", model: str | None = None) -> dict:
     files = dict(refs)
     files["frames.jpg"] = sheet
     names = "\n".join(f"- `{k}`" for k in refs)
@@ -381,7 +381,8 @@ Prompt chuyển động đã dùng:
 Trả về DUY NHẤT một khối ```json:
 {VIDEO_QC_SPEC}"""
     keys = ("face_stable", "product_stable", "anatomy_ok", "motion_ok", "end_frame_ok")
-    data = await ask_json(prompt, files, lambda d: validate_qc(d, keys), attempts=2)
+    data = await ask_json(prompt, files, lambda d: validate_qc(d, keys), attempts=2,
+                          models=[model] if model else None)
     data["pass"] = all(bool(data.get(k, True)) for k in keys) and float(data.get("score", 0)) >= 6
     return data
 
