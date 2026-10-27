@@ -197,6 +197,19 @@ test("clips + Muse ghép: tin ghép không trả video thì vẫn trả 3 clips,
   }
 });
 
+test("clips + Muse ghép: storyboard 1 clip chỉ gửi 1 tin, không có tin ghép, video = clip 1", async () => {
+  const f = fakeEngine();
+  try {
+    const out = await f.engine.generateVideo({ prompt: "x", duration: "10s", museStitch: true, clips: [STORY[0]] });
+    assert.strictEqual(f.sent.length, 1, f.sent.join("\n---\n"));
+    assert.ok(!/ghép/i.test(f.sent[0]) || f.sent[0].includes(STORY[0].prompt));
+    assert.strictEqual(out.clips.length, 1);
+    assert.strictEqual(out.video.filename, out.clips[0].filename);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("clips: số clip theo clips, không theo thời lượng", async () => {
   const { sent } = await runCase({
     prompt: "x",
