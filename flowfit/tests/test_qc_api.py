@@ -131,6 +131,41 @@ async def test_qc_agy_timeout_returns_502_without_hanging(api, monkeypatch):
     assert "quá thời gian" in r.json()["detail"]
 
 
+HANG_AGY = f"""#!{sys.executable}
+import os, time
+open(os.path.join(os.environ["FAKE_AGY_DIR"], "hang.pid"), "a").write(str(os.getpid()) + "\\n")
+time.sleep(600)
+"""
+
+
+@pytest.mark.asyncio
+async def test_qc_real_hanging_agy_is_killed_and_returns_502(api, tmp_path, monkeypatch):
+    """agy treo thật (không trả lời): run_agy phải cắt theo giờ, giết tiến trình, API trả 502 — không treo."""
+    import asyncio
+    import os
+    module, client, respond, calls, body = api
+    agy = tmp_path / "agy"
+    agy.write_text(HANG_AGY)
+    monkeypatch.setattr(module.AI, "AGY_TIMEOUT", -29)  # wait_for(limit + 30) = 1 giây
+    async with client:
+        r = await asyncio.wait_for(client.post("/api/qc", json=body), 20)
+    assert r.status_code == 502
+    assert "quá thời gian" in r.json()["detail"]
+    pids = [int(x) for x in (tmp_path / "hang.pid").read_text().split()]
+    assert len(pids) == 2  # ask_json thử 2 lần, mỗi lần đều bị cắt
+    alive = []
+    for pid in pids:
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                if f.read().split()[2] != "Z":
+                    alive.append(pid)
+        except FileNotFoundError:
+            pass
+    for pid in alive:
+        os.kill(pid, 9)  # dọn để test hỏng không bỏ lại tiến trình
+    assert alive == [], f"agy {alive} vẫn chạy sau khi hết giờ"
+
+
 async def _timeout(*args, **kwargs):
     import director
     raise director.DirectorError("AGYXT quá thời gian")
