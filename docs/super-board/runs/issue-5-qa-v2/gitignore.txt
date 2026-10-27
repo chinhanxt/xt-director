@@ -1,0 +1,3 @@
+.gitignore:3:flowfit/.venv/	flowfit/.venv/bin/python
+.gitignore:7:flowfit/data/	flowfit/data/x.db
+check-ignore-exit=0
