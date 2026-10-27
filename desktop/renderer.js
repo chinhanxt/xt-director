@@ -1270,7 +1270,7 @@ curl ${baseUrlV1}/videos \\
     if (!state.batchRows.length) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="10">
+          <td colspan="11">
             <div class="empty">
               ${ic("clapperboard")}
               <strong>Chưa có luồng nào</strong>
@@ -1396,7 +1396,8 @@ curl ${baseUrlV1}/videos \\
         ).join("");
 
         return `
-          <tr class="${row.selected ? "row-selected" : ""}" data-row-id="${row.id}">
+          <tr class="${row.selected ? "row-selected" : ""}${window.ClipsView?.state.open.has(row.id) ? " is-open" : ""}" data-row-id="${row.id}">
+            <td>${window.ClipsView?.toggleCell(row) || ""}</td>
             <td>
               <input type="checkbox" class="row-check" data-id="${row.id}" ${row.selected ? "checked" : ""} />
             </td>
@@ -1437,6 +1438,7 @@ curl ${baseUrlV1}/videos \\
               </div>
             </td>
           </tr>
+          ${window.ClipsView?.panel(row) || ""}
         `;
       })
       .join("");
@@ -1457,6 +1459,7 @@ curl ${baseUrlV1}/videos \\
     row.mediaUrl = "";
     row.filename = "";
     row.clips = [];
+    row.threadUrl = "";
     row.progressPct = 5;
     row.progressText = "Đang khởi tạo trên Chrome...";
     renderBatchTable();
@@ -1560,6 +1563,7 @@ curl ${baseUrlV1}/videos \\
       row.mediaUrl = res.mediaUrl || "";
       row.filename = res.filename || "";
       row.clips = Array.isArray(res.clips) && res.clips.length > 1 ? res.clips : [];
+      row.threadUrl = res.threadUrl || ""; // cuộc chat Muse giữ snapshot các clip, để làm lại từng clip
       if (res.productTitle) {
         row.productTitle = res.productTitle;
       }
@@ -1567,6 +1571,7 @@ curl ${baseUrlV1}/videos \\
       saveBatchRows();
       renderBatchTable();
       loadStatus();
+      window.ClipsView?.afterRun(row);
     } catch (err) {
       row.status = "error";
       row.error = err.message;
@@ -3054,12 +3059,15 @@ curl ${baseUrlV1}/videos \\
 
   // Cho tab Hậu kỳ (assets/post.js) dùng chung toast, điều hướng và bảng luồng.
   // Đạo diễn AI (assets/director.js) đọc ảnh Nhân vật / SP và chạy luồng theo storyboard.
+  // Dòng luồng mở rộng (assets/clips.js) vẽ lại / lưu bảng sau QC và làm lại clip.
   window.EmBongUI = {
     showToast,
     switchView,
     getRows: () => state.batchRows,
     getBulkImages: () => ({ character: state.bulkCharacterImage, products: state.bulkProductImages || [] }),
     runPlannedRow,
+    renderRows: renderBatchTable,
+    saveRows: saveBatchRows,
   };
 
   document.addEventListener("DOMContentLoaded", init);
