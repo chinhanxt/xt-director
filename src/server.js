@@ -6,6 +6,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { Store } = require("./store");
 const { AiAccounts } = require("./ai-accounts");
+const { AiProxy } = require("./ai-proxy");
 const { MuseEngine, resolveModel, findChromeBinary } = require("./engine");
 
 const MIME_TYPES = {
@@ -143,6 +144,7 @@ class MuseServer {
     this.store = options.store || new Store(this.dataDir);
     this.engine = options.engine || new MuseEngine(this.store, options);
     this.aiAccounts = options.aiAccounts || new AiAccounts({ dataDir: this.dataDir });
+    this.aiProxy = options.aiProxy || new AiProxy({ accounts: this.aiAccounts });
     this.host = options.host || "127.0.0.1";
     this.port =
       options.port !== undefined
@@ -197,6 +199,7 @@ class MuseServer {
   }
 
   async stop() {
+    await this.aiProxy.stop();
     if (this.engine.keepaliveTimer) {
       clearInterval(this.engine.keepaliveTimer);
       this.engine.keepaliveTimer = null;
@@ -271,6 +274,13 @@ class MuseServer {
         result = { ok: true, accounts: ai.list() };
       } else if (pathname === "/admin/ai/models" && req.method === "GET") {
         result = { ok: true, models: await ai.listModels() };
+      } else if (pathname === "/admin/ai/proxy" && req.method === "GET") {
+        result = { ok: true, ...this.aiProxy.status() };
+      } else if (pathname === "/admin/ai/proxy" && req.method === "POST") {
+        const { on } = await this._readJson(req);
+        if (on) await this.aiProxy.start();
+        else await this.aiProxy.stop();
+        result = { ok: true, ...this.aiProxy.status() };
       } else if (m && m[2] === "quota" && req.method === "POST") {
         result = { ok: true, account: await ai.checkQuota(id) };
       } else if (m && m[2] === "toggle" && req.method === "POST") {

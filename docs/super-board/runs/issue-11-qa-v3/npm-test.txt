@@ -1,0 +1,37 @@
+
+> em-bong-ai-muse-studio@1.2.0 test
+> node --test test/*.test.js
+
+✔ không lộ refresh token qua quota, toggle, DIE, danh sách (270.936595ms)
+✔ file tài khoản cũ quyền 644 được ghi lại thành 600 (2.976422ms)
+✔ đăng nhập lại cùng email: cập nhật token, không tạo bản trùng, DIE thành LIVE (50.82833ms)
+✔ code đăng nhập sai: lỗi 400 từ Google, không lưu tài khoản (23.073435ms)
+✔ mất mạng khi làm mới token: giữ LIVE, ghi lỗi, không đánh DIE (25.57449ms)
+✔ đăng nhập: start trả URL PKCE S256, finish lưu tài khoản với email (quyền 600, không lộ token) (215.18646ms)
+✔ thiếu OAuth client thì báo lỗi rõ (2.395029ms)
+✔ quota: 2 nhóm × 2 cửa sổ đúng %, giờ hồi; toggle tạm dừng; xóa (135.796284ms)
+✔ refresh token hỏng thì tài khoản thành DIE (32.794191ms)
+✔ models: chạy agy models một lần, cache 10 phút (1.367085ms)
+✔ retryAfterMs: Retry-After giây, retryDelay trong body, không rõ thì 5 phút (4.670076ms)
+✔ modelGroup: claude-* thành claude; gemini, body hỏng, thiếu model thành gemini (1.516885ms)
+✔ 429 nghỉ đúng giờ hồi Retry-After rồi tài khoản dùng lại được (208.038691ms)
+✔ tối đa 4 lần thử: 6 tài khoản đều 429 thì upstream chỉ thấy 4 request, client nhận 429 (100.277158ms)
+✔ lỗi mạng tới upstream: một tài khoản thì trả 502, tài khoản nghỉ cả hai nhóm (51.5625ms)
+✔ token tài khoản không bị gửi tới host lạ nêu trong đường dẫn request (40.57425ms)
+✔ URL gửi upstream = upstream đã cấu hình + path + query của client (22.770545ms)
+✔ 429 nhóm claude chuyển sang tài khoản 2; ngay sau đó gemini vẫn dùng tài khoản 1 (259.310406ms)
+✔ Authorization là token tài khoản được chọn, không phải của client; body + status + stream nguyên vẹn (73.93659ms)
+✔ bỏ qua tài khoản DIE / PAUSED / lỗi license / hết quota nhóm; quota null coi là còn; refresh hỏng thì DIE (39.467176ms)
+✔ 5xx thì nghỉ tài khoản đó và chuyển tài khoản kế (23.543898ms)
+✔ bật/tắt qua /admin/ai/proxy: cổng 18639 mở rồi đóng (22.93702ms)
+✔ upstream đứt giữa stream thì client nhận lỗi, không treo (32.608766ms)
+✔ client ngắt giữa stream thì proxy đóng luôn kết nối upstream (15.60092ms)
+✔ 429 ở lần thử cuối vẫn nghỉ theo Retry-After / retryDelay, không cố định 5 phút (13.527478ms)
+ℹ tests 25
+ℹ suites 0
+ℹ pass 25
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2787.181583
