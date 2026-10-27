@@ -384,11 +384,16 @@ AUDIO_KEYS = ("dialogue_ok", "audio_ok")
 NOT_HEARD = "Chưa nghe được tiếng: AI không xem được video, chỉ chấm theo khung hình."
 
 
-def audio_brief(dialogue: str, audio_mode: str) -> str:
+def audio_brief(dialogue: str | None, audio_mode: str) -> str:
+    """`dialogue=None`: luồng không có storyboard (Muse tự nghĩ lời) — thoại tự do, không bắt im lặng."""
     if audio_mode == "off":
         want = "TẮT TIẾNG: không ai được nói; clip câm hoặc chỉ tiếng môi trường nhỏ."
     elif audio_mode == "nodialogue":
         want = "KHÔNG THOẠI: không ai được nói, không thuyết minh; nhạc nền và tiếng môi trường là đúng yêu cầu."
+    elif dialogue is None:
+        want = ("THOẠI TỰ DO: luồng này không có kịch bản thoại cho từng clip, nhân vật nói lời gì cũng được. "
+                "Chỉ chấm: có người nói thì câu không bị cắt ở cuối clip, giọng rõ; nhạc nền lấn giọng là sai. "
+                "Không ai nói cũng đúng.")
     elif dialogue.strip():
         want = (f"CÓ THOẠI: nhân vật phải nói ĐÚNG NGUYÊN VĂN «{dialogue.strip()}» — đủ câu, không thêm bớt, "
                 "không bị cắt ở cuối clip, khẩu hình khớp tương đối. Nhạc nền lấn giọng là sai.")
@@ -406,7 +411,7 @@ def validate_video_qc(data: dict) -> list[str]:
 
 async def qc_video(sheet: Path, refs: dict[str, Path], video_prompt: str, faceless: bool,
                    complaint: str = "", model: str | None = None, *, clip: Path | None = None,
-                   dialogue: str = "", audio_mode: str = "on") -> dict:
+                   dialogue: str | None = None, audio_mode: str = "on") -> dict:
     """QC một clip: AI xem `clip.mp4` thật (chuyển động + tiếng); không xem được thì chấm bằng contact sheet."""
     names = "\n".join(f"- `{k}`" for k in refs)
     models = [model] if model else None

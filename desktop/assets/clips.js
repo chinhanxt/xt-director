@@ -191,7 +191,8 @@
         kol_image: kol,
         product_images: product ? [product] : [],
         prompt: String(row.clipPlan?.[k]?.prompt || row.prompt || ""),
-        dialogue: String(row.clipPlan?.[k]?.dialogue || "").trim(),
+        // Không có storyboard (luồng Prompt): null = thoại tự do, QC không bắt im lặng.
+        dialogue: row.clipPlan?.length ? String(row.clipPlan[k]?.dialogue || "").trim() : null,
         audio_mode: $("#bulkAudioSelect")?.value || "on",
         model: $("#setAiModel")?.value || null,
       });

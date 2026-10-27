@@ -167,6 +167,32 @@ async def test_qc_speech_in_no_dialogue_mode_fails_dialogue(api):
 
 
 @pytest.mark.asyncio
+async def test_qc_prompt_mode_without_storyboard_allows_free_dialogue(api):
+    module, client, respond, calls, body = api
+    respond(reply(transcript="Chào cả nhà, váy này mặc mát lắm", score=8))
+    async with client:
+        r = await client.post("/api/qc", json={**body, "dialogue": None, "audio_mode": "on"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["dialogue_ok"] is True and out["pass"] is True
+    [call] = calls()
+    audio = call["prompt"].split("## ÂM THANH", 1)[1]
+    assert "THOẠI TỰ DO" in audio and "không ai được nói" not in audio
+
+
+@pytest.mark.asyncio
+async def test_qc_storyboard_clip_with_empty_dialogue_still_requires_silence(api):
+    module, client, respond, calls, body = api
+    respond(reply(transcript=""))
+    async with client:
+        r = await client.post("/api/qc", json={**body, "dialogue": "", "audio_mode": "on"})
+    assert r.status_code == 200, r.text
+    [call] = calls()
+    audio = call["prompt"].split("## ÂM THANH", 1)[1]
+    assert "không ai được nói" in audio and "THOẠI TỰ DO" not in audio
+
+
+@pytest.mark.asyncio
 async def test_qc_failing_clip_returns_issues_fix_and_passes_feedback(api):
     module, client, respond, calls, body = api
     respond(BAD_HANDS)

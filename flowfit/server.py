@@ -529,7 +529,7 @@ class QcIn(BaseModel):
     feedback: str = ""
     faceless: bool = False
     model: str | None = None
-    dialogue: str = ""
+    dialogue: str | None = None  # None = không có storyboard: thoại tự do
     audio_mode: Literal["on", "nodialogue", "off"] = "on"
 
 
