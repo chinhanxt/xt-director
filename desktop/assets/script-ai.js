@@ -2,10 +2,10 @@
 /* Kịch bản AI (#28): khối Tùy chọn gập (agy + model, skill), menu Mẫu (FlowFit /api/scripts),
    tab Trợ lý (FlowFit /api/agent) với thẻ tóm tắt + Tạo luồng Đạo diễn AI. Muse chat và 3 provider cũ ở renderer.js. */
 (() => {
-  const PROVIDERS = { agy: "agy", gemini: "Gemini", claude: "Claude", "muse-spark": "Muse-Spark" };
+  const PROVIDERS = { agy: "Antigravity", gemini: "Gemini", claude: "Claude", "muse-spark": "Muse-Spark" };
   const DURATIONS = [5, 6, 8, 10, 15, 20, 30, 40, 50, 60]; // các lựa chọn Thời lượng của Sản xuất
 
-  // Dòng tóm tắt của khối Tùy chọn: "agy · KOC review có thoại · 3 cảnh · 30s"
+  // Dòng tóm tắt của khối Tùy chọn: "Antigravity · KOC review có thoại · 3 cảnh · 30s"
   function optionsSummary({ provider, skillName, count, duration }) {
     return [PROVIDERS[provider] || provider, skillName, `${count} cảnh`, duration].filter(Boolean).join(" · ");
   }
@@ -106,7 +106,7 @@
       sel.value = localStorage.getItem("embong_script_agy_model") || "";
       if (sel.selectedIndex < 0) sel.value = "";
     } catch (err) {
-      sel.title = `Không đọc được danh sách model agy: ${err.message}`;
+      sel.title = `Không đọc được danh sách model Antigravity: ${err.message}`;
     }
   }
 
