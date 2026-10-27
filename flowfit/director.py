@@ -225,17 +225,28 @@ Trả về DUY NHẤT một khối ```json theo đúng cấu trúc sau (không g
 
 
 def validate_storyboard(sb: dict, n_scenes: int, duration: int, allow_match_cut: bool) -> list[str]:
+    if not isinstance(sb, dict):
+        return ["phải trả một object JSON có kol_bible, product_bible, scenes"]
     errs = []
     for k in ("kol_bible", "product_bible", "scenes"):
         if not sb.get(k):
             errs.append(f"thiếu trường '{k}'")
     scenes = sb.get("scenes") or []
+    if not isinstance(scenes, list):
+        return errs + ["'scenes' phải là danh sách cảnh"]
     if len(scenes) != n_scenes:
         errs.append(f"cần đúng {n_scenes} cảnh, bạn trả {len(scenes)}")
     budget = syllable_budget(duration)
     for i, s in enumerate(scenes):
         n = i + 1
-        tr = (s.get("transition") or "continue").strip()
+        if not isinstance(s, dict):
+            errs.append(f"cảnh {n}: phải là một object JSON đủ trường")
+            continue
+        tr = s.get("transition") or "continue"
+        if not isinstance(tr, str):
+            errs.append(f"cảnh {n}: 'transition' phải là chuỗi continue hoặc match_cut")
+            tr = "continue"
+        tr = tr.strip()
         if i == 0:
             s["transition"] = "start"
         elif tr not in ("continue", "match_cut"):
@@ -245,7 +256,9 @@ def validate_storyboard(sb: dict, n_scenes: int, duration: int, allow_match_cut:
         for k in ("purpose", "end_state"):
             if not str(s.get(k) or "").strip():
                 errs.append(f"cảnh {n}: thiếu '{k}'")
-        if len(s.get("video_prompt") or "") < 60:
+        if not isinstance(s.get("video_prompt"), str):
+            errs.append(f"cảnh {n}: 'video_prompt' phải là chuỗi")
+        elif len(s["video_prompt"]) < 60:
             errs.append(f"cảnh {n}: video_prompt quá ngắn")
         dialogue = s.get("dialogue")
         if not isinstance(dialogue, str):
