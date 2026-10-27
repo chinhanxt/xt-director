@@ -110,3 +110,160 @@ test(".venv/bin/python không chạy được: start() trả false, stop() xong 
   assert.ok(logs.some((m) => m.includes("không chạy được Python")));
   await svc.stop();
 });
+
+// --- #57: dọn uvicorn mồ côi ---
+const REAL_FLOWFIT = path.resolve(__dirname, "..", "flowfit");
+const FLOWFIT_JS = path.resolve(__dirname, "..", "src", "flowfit.js");
+
+function fakeFlowfit() {
+  const dir = tmp("flowfit-orphan-");
+  fs.mkdirSync(path.join(dir, ".venv", "bin"), { recursive: true });
+  fs.symlinkSync(python, path.join(dir, ".venv", "bin", "python"));
+  fs.writeFileSync(
+    path.join(dir, "server.py"),
+    [
+      "import asyncio, sys",
+      `sys.path.insert(0, ${JSON.stringify(REAL_FLOWFIT)})`,
+      "from contextlib import asynccontextmanager",
+      "from fastapi import FastAPI",
+      "from parent_watch import watch_parent",
+      "@asynccontextmanager",
+      "async def lifespan(app):",
+      "    task = asyncio.create_task(watch_parent())",
+      "    yield",
+      "    task.cancel()",
+      "app = FastAPI(lifespan=lifespan)",
+      "@app.get('/api/status')",
+      "async def status():",
+      "    return {}",
+      "",
+    ].join("\n")
+  );
+  return dir;
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (_err) {
+    return false;
+  }
+}
+
+function uvicornsIn(dir) {
+  const out = spawnSync("pgrep", ["-f", "uvicorn server:app"]).stdout.toString().split("\n").filter(Boolean);
+  return out.map(Number).filter((pid) => {
+    try {
+      return fs.realpathSync(`/proc/${pid}/cwd`) === fs.realpathSync(dir);
+    } catch (_err) {
+      return false;
+    }
+  });
+}
+
+async function waitFor(fn, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (fn()) return true;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return fn();
+}
+
+const skipPy = !python && "python3 thiếu uvicorn/fastapi";
+
+test("cha bị SIGKILL: uvicorn tự thoát trong ≤10 giây", { timeout: 40000, skip: skipPy }, async () => {
+  const dir = fakeFlowfit();
+  const dataDir = tmp("flowfit-data-");
+  const script = [
+    `const { FlowfitService } = require(${JSON.stringify(FLOWFIT_JS)});`,
+    `const svc = new FlowfitService({ flowfitDir: ${JSON.stringify(dir)}, dataDir: ${JSON.stringify(dataDir)} });`,
+    "svc.start().then((ok) => { console.log(ok ? 'PID ' + svc.child.pid : 'FAIL'); setInterval(() => {}, 1000); });",
+  ].join("\n");
+  const { spawn } = require("child_process");
+  const parent = spawn(process.execPath, ["-e", script], { stdio: ["ignore", "pipe", "inherit"] });
+  let pid = 0;
+  try {
+    const line = await new Promise((resolve) => {
+      let buf = "";
+      parent.stdout.on("data", (c) => {
+        buf += c;
+        if (buf.includes("\n")) resolve(buf.trim());
+      });
+      parent.on("exit", () => resolve(buf.trim()));
+    });
+    const m = /^PID (\d+)$/.exec(line);
+    assert.ok(m, `cha giả không bật được uvicorn: ${line}`);
+    pid = Number(m[1]);
+    assert.ok(alive(pid));
+    parent.kill("SIGKILL");
+    const t0 = Date.now();
+    const gone = await waitFor(() => uvicornsIn(dir).length === 0, 10000);
+    assert.ok(gone, "uvicorn còn sống sau 10 giây");
+    assert.ok(Date.now() - t0 <= 10500);
+  } finally {
+    parent.kill("SIGKILL");
+    if (pid && uvicornsIn(dir).length) process.kill(-pid, "SIGKILL");
+  }
+});
+
+test("pidfile trỏ uvicorn cũ: start mới kill nó, chỉ còn 1 tiến trình", { timeout: 40000, skip: skipPy }, async () => {
+  const { FlowfitService } = require("../src/flowfit");
+  const dir = fakeFlowfit();
+  const dataDir = tmp("flowfit-data-");
+  const old = new FlowfitService({ flowfitDir: dir, dataDir });
+  const svc = new FlowfitService({ flowfitDir: dir, dataDir });
+  try {
+    assert.strictEqual(await old.start(), true);
+    const oldPid = old.child.pid;
+    assert.strictEqual(fs.readFileSync(path.join(dataDir, "flowfit.pid"), "utf8").trim(), String(oldPid));
+    assert.strictEqual(await svc.start(), true);
+    assert.ok(await waitFor(() => uvicornsIn(dir).length === 1, 3000), `còn ${uvicornsIn(dir).length} uvicorn`);
+    assert.deepStrictEqual(uvicornsIn(dir), [svc.child.pid]);
+    assert.strictEqual(fs.readFileSync(path.join(dataDir, "flowfit.pid"), "utf8").trim(), String(svc.child.pid));
+  } finally {
+    await old.stop();
+    await svc.stop();
+  }
+  assert.strictEqual(fs.existsSync(path.join(dataDir, "flowfit.pid")), false);
+});
+
+test("pidfile trỏ tiến trình khác (không phải uvicorn): không bị kill", { timeout: 40000, skip: skipPy }, async () => {
+  const { FlowfitService } = require("../src/flowfit");
+  const { spawn } = require("child_process");
+  const dir = fakeFlowfit();
+  const dataDir = tmp("flowfit-data-");
+  const other = spawn("sleep", ["60"], { detached: true, stdio: "ignore" });
+  fs.writeFileSync(path.join(dataDir, "flowfit.pid"), String(other.pid));
+  const svc = new FlowfitService({ flowfitDir: dir, dataDir });
+  try {
+    assert.strictEqual(await svc.start(), true);
+    assert.ok(alive(other.pid), "tiến trình khác bị kill nhầm");
+  } finally {
+    await svc.stop();
+    other.kill("SIGKILL");
+  }
+});
+
+test("pidfile trỏ uvicorn server:app của thư mục KHÁC: không bị kill", { timeout: 40000, skip: skipPy }, async () => {
+  const { FlowfitService } = require("../src/flowfit");
+  const otherDir = fakeFlowfit();
+  const dir = fakeFlowfit();
+  const otherData = tmp("flowfit-data-");
+  const dataDir = tmp("flowfit-data-");
+  const other = new FlowfitService({ flowfitDir: otherDir, dataDir: otherData });
+  const svc = new FlowfitService({ flowfitDir: dir, dataDir });
+  try {
+    assert.strictEqual(await other.start(), true);
+    const otherPid = other.child.pid;
+    fs.writeFileSync(path.join(dataDir, "flowfit.pid"), String(otherPid));
+    assert.strictEqual(await svc.start(), true);
+    assert.ok(alive(otherPid), "uvicorn của thư mục khác bị kill nhầm");
+    assert.deepStrictEqual(uvicornsIn(otherDir), [otherPid]);
+    assert.deepStrictEqual(uvicornsIn(dir), [svc.child.pid]);
+  } finally {
+    await other.stop();
+    await svc.stop();
+  }
+});
