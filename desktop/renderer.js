@@ -1198,6 +1198,7 @@ curl ${baseUrlV1}/videos \\
           museStitch: $("#bulkMuseStitchCheck") ? $("#bulkMuseStitchCheck").checked : true,
           audioMode: $("#bulkAudioSelect")?.value || "on",
           dialogue: ($("#bulkDialogueInput")?.value || "").trim(),
+          ...(Array.isArray(row.clipPlan) && row.clipPlan.length ? { clips: row.clipPlan } : {}),
         },
       });
 

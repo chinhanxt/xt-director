@@ -981,6 +981,7 @@ Yêu cầu bắt buộc:
           audioMode: body.audioMode || "",
           dialogue: body.dialogue || "",
           museStitch: body.museStitch !== false,
+          clips: Array.isArray(body.clips) ? body.clips : null,
         });
         return {
           ok: true,

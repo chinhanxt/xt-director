@@ -2610,6 +2610,7 @@ foreach ($p in $procs) {
     audioMode = "",
     dialogue = "",
     museStitch = true,
+    clips = null,
     onProgress = null,
   }) {
     let account = accountId
@@ -2710,9 +2711,15 @@ foreach ($p in $procs) {
 
     // Clip mode (>10s, "Muse ghép" unticked): one clip per message in the SAME Muse chat, chained via
     // Muse's own snapshot_id -> resume_from_snapshot_id so characters / product / scene stay consistent.
-    const clipMode = expect === "video" && isLongVideo && museStitch === false;
-    const clipTotal = clipCount10s;
-    const clipSec = Math.max(5, Math.round(targetDurationSec / clipTotal));
+    // Optional per-clip plan [{prompt, dialogue}] (Đạo diễn AI): one message per entry instead of
+    // splitting the shared prompt. Without it the clip messages stay exactly as before.
+    const clipPlan = (Array.isArray(clips) ? clips : [])
+      .map((c) => ({ prompt: String(c?.prompt || "").trim(), dialogue: String(c?.dialogue || "").trim() }))
+      .filter((c) => c.prompt);
+    const hasClipPlan = expect === "video" && clipPlan.length > 0;
+    const clipMode = expect === "video" && (isLongVideo || hasClipPlan) && museStitch === false;
+    const clipTotal = hasClipPlan ? clipPlan.length : clipCount10s;
+    const clipSec = Math.min(10, Math.max(5, Math.round(targetDurationSec / clipTotal)));
     const clipSpecs = specs
       .map((sp) => (sp.startsWith("total duration") ? `duration ${clipSec}s` : sp))
       .join(", ");
@@ -2725,10 +2732,19 @@ foreach ($p in $procs) {
       audioMode === "on" && cleanDialogue
         ? ` Lời thoại trên là cho TOÀN BỘ video: chia theo đúng thứ tự cho ${clipTotal} clip, clip này chỉ nói phần đầu.`
         : "";
+    // Per-clip audio: "off" / "nodialogue" keep the shared instruction; otherwise the clip's own lines win.
+    const clipAudio = (lines) =>
+      lines && audioMode !== "off" && audioMode !== "nodialogue"
+        ? `\n\n[ÂM THANH / AUDIO]: Video CÓ âm thanh. Nhân vật nói ĐÚNG NGUYÊN VĂN lời thoại sau, không thêm, không bớt, không dịch sang ngôn ngữ khác: "${lines}"`
+        : audioInstruction;
     const buildClipPrompt = (k) => {
+      const planned = hasClipPlan ? clipPlan[k - 1] : null;
       if (k === 1) {
+        const firstBody = planned
+          ? `${planned.prompt}${clipAudio(planned.dialogue)}`
+          : `${promptBody}${dialogueSplitNote}`;
         return (
-          `Please generate a video (${clipSpecs}): ${promptBody}${dialogueSplitNote}\n\n` +
+          `Please generate a video (${clipSpecs}): ${firstBody}\n\n` +
           `[CLIP 1/${clipTotal} · KHÔNG GHÉP]: Đây là clip 1 trên tổng ${clipTotal} clip của MỘT video liền mạch dài ${targetDurationSec} giây; ` +
           `các clip sẽ được tạo lần lượt trong chính cuộc trò chuyện này. Lượt này CHỈ tạo đúng 1 clip dài ${clipSec} giây cho phần mở đầu của kịch bản, ` +
           `KHÔNG tạo các clip khác, KHÔNG ghép video. ` +
@@ -2737,12 +2753,14 @@ foreach ($p in $procs) {
         );
       }
       let audioNext = audioInstruction;
-      if (audioMode === "on" && cleanDialogue) {
+      if (planned) {
+        audioNext = clipAudio(planned.dialogue);
+      } else if (audioMode === "on" && cleanDialogue) {
         audioNext = `\n\n[ÂM THANH / AUDIO]: Nhân vật nói TIẾP phần lời thoại kế theo thứ tự (không lặp lại phần đã nói ở các clip trước) của lời thoại: "${cleanDialogue}"`;
       }
       return (
         `[CLIP ${k}/${clipTotal} · KHÔNG GHÉP]: Tạo clip tiếp theo dài ${clipSec} giây (${clipSpecsNext}), là phần nối tiếp TRỰC TIẾP của clip ${k - 1} vừa tạo` +
-        `${k === clipTotal ? ", đây là clip CUỐI nên kết thúc video tự nhiên" : ""}. Diễn biến tiếp theo của kịch bản: ${cleanPrompt}\n` +
+        `${k === clipTotal ? ", đây là clip CUỐI nên kết thúc video tự nhiên" : ""}. ${planned ? `Nội dung clip này: ${planned.prompt}` : `Diễn biến tiếp theo của kịch bản: ${cleanPrompt}`}\n` +
         `Giữ y hệt nhân vật (khuôn mặt, tóc, trang phục), sản phẩm, bối cảnh và ánh sáng. CHỈ tạo đúng 1 clip, KHÔNG ghép video.\n` +
         `SNAPSHOT: this is clip ${k}, the direct continuation of clip ${k - 1}. Call the video generation with resume_from_snapshot_id = the snapshot_id of clip ${k - 1} you just generated in this conversation. ` +
         `Same characters with the exact same design, same product, same world, same light. Do not use any other reference.` +
