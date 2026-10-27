@@ -2630,6 +2630,7 @@ curl ${baseUrlV1}/videos \\
 
     // Chat & Script Generator
     const sendChatHandler = async () => {
+      if ($("#chatBox")?.dataset.tab === "agent") return; // tab Trợ lý: assets/script-ai.js
       const input = $("#chatPromptInput");
       const box = $("#chatMessagesBox");
       const prompt = input?.value.trim() || "";
@@ -2700,18 +2701,22 @@ curl ${baseUrlV1}/videos \\
       if (e.key === "Enter") sendChatHandler();
     });
     $("#btnClearChat")?.addEventListener("click", () => {
+      if ($("#chatBox")?.dataset.tab === "agent") return;
       const box = $("#chatMessagesBox");
       if (box) box.innerHTML = "";
     });
 
     $("#scriptProviderSelect")?.addEventListener("change", (e) => {
       const isGemini = e.target.value === "gemini";
+      const isAgy = e.target.value === "agy";
       if ($("#geminiKeyConfigBox")) {
-        $("#geminiKeyConfigBox").style.display = isGemini ? "block" : "none";
+        $("#geminiKeyConfigBox").style.display = isGemini ? "flex" : "none";
       }
       if ($("#scriptGeminiModelSelect")) {
         $("#scriptGeminiModelSelect").disabled = !isGemini;
+        $("#scriptGeminiModelSelect").style.display = isAgy ? "none" : "";
       }
+      if ($("#scriptAgyModelSelect")) $("#scriptAgyModelSelect").style.display = isAgy ? "" : "none";
     });
 
     $("#btnTestGeminiKey")?.addEventListener("click", async () => {
@@ -2754,7 +2759,11 @@ curl ${baseUrlV1}/videos \\
         $("#scriptGeminiKeyInput")?.value.trim() ||
         $("#setGeminiApiKey")?.value.trim() ||
         "";
-      const model = $("#scriptGeminiModelSelect")?.value || "gemini-2.5-flash";
+      const model =
+        provider === "agy"
+          ? $("#scriptAgyModelSelect")?.value || ""
+          : $("#scriptGeminiModelSelect")?.value || "gemini-2.5-flash";
+      const skillId = $("#scriptSkillSelect")?.value || "";
       const count = Number($("#scriptCountSelect")?.value || 3);
       const mode = "video";
       const duration = $("#scriptDurationSelect")?.value || "20s";
@@ -2765,6 +2774,7 @@ curl ${baseUrlV1}/videos \\
           "Vui lòng dán Google Gemini API Key vào ô phía trên (hoặc đổi sang nguồn Muse-Spark)!",
           true
         );
+        if ($("#scriptOptions")) $("#scriptOptions").open = true;
         $("#scriptGeminiKeyInput")?.focus();
         return;
       }
@@ -2777,6 +2787,8 @@ curl ${baseUrlV1}/videos \\
           btn,
           provider === "gemini"
             ? `Gemini (${model}) đang viết…`
+            : provider === "agy"
+            ? `agy đang viết…`
             : provider === "claude"
             ? `Claude đang viết…`
             : `Muse-Spark đang viết…`
@@ -2794,6 +2806,7 @@ curl ${baseUrlV1}/videos \\
             provider,
             apiKey,
             model,
+            skillId,
             topic,
             count,
             mode,
@@ -2836,6 +2849,8 @@ curl ${baseUrlV1}/videos \\
           `✨ Đã tạo xong kịch bản Video bằng ${
             res.provider === "gemini"
               ? `Google Gemini (${res.model})`
+              : res.provider === "agy"
+              ? `agy (${res.model})`
               : res.provider === "claude"
               ? "Claude"
               : "Muse-Spark"
@@ -3065,6 +3080,8 @@ curl ${baseUrlV1}/videos \\
     switchView,
     getRows: () => state.batchRows,
     getBulkImages: () => ({ character: state.bulkCharacterImage, products: state.bulkProductImages || [] }),
+    // Kịch bản AI (assets/script-ai.js): Trợ lý gửi ảnh tham chiếu của khung viết kịch bản.
+    getScriptImages: () => ({ character: state.scriptCharacterImage, products: state.scriptProductImages || [] }),
     runPlannedRow,
     renderRows: renderBatchTable,
     saveRows: saveBatchRows,

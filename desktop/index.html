@@ -548,11 +548,14 @@
           </header>
 
           <div class="chat-layout">
-            <div class="card chat-box">
+            <div class="card chat-box" id="chatBox" data-tab="muse">
               <div class="card-head">
-                <span class="card-title"><i data-lucide="message-circle"></i>Chat</span>
+                <div class="seg" role="group" aria-label="Khung chat">
+                  <button class="seg-btn is-active" type="button" data-chat-tab="muse" title="Chat Muse-Spark như cũ"><i data-lucide="message-circle"></i>Muse chat</button>
+                  <button class="seg-btn" type="button" data-chat-tab="agent" title="Hỏi đủ thông tin rồi tạo luồng Đạo diễn AI · dùng agy qua FlowFit"><i data-lucide="bot"></i>Trợ lý</button>
+                </div>
                 <div class="head-actions">
-                  <select id="chatModelSelect" class="select sm">
+                  <select id="chatModelSelect" class="select sm tab-muse">
                     <option value="muse-spark">muse-spark · chat</option>
                     <option value="muse-code">muse-code · lập trình</option>
                     <option value="muse-image">muse-image · vẽ ảnh</option>
@@ -561,8 +564,11 @@
                   <button class="icon-btn sm" id="btnClearChat" title="Xóa hội thoại"><i data-lucide="eraser"></i></button>
                 </div>
               </div>
-              <div class="chat-messages" id="chatMessagesBox">
+              <div class="chat-messages tab-muse" id="chatMessagesBox">
                 <div class="chat-msg assistant">Hỏi Muse-Spark bất cứ điều gì. Muốn có prompt cho video, dùng khung kịch bản bên phải.</div>
+              </div>
+              <div class="chat-messages tab-agent" id="agentMessagesBox">
+                <div class="chat-msg assistant">Bạn muốn làm video gì?</div>
               </div>
               <div class="chat-input-bar">
                 <input type="text" id="chatPromptInput" class="input" placeholder="Nhập tin nhắn, Enter để gửi" />
@@ -573,34 +579,14 @@
             <div class="card script-card">
               <div class="card-head">
                 <span class="card-title"><i data-lucide="wand-sparkles"></i>Viết kịch bản</span>
-              </div>
-
-              <div class="field-grid two">
-                <label class="field">
-                  <span class="field-label">AI viết</span>
-                  <select id="scriptProviderSelect" class="select">
-                    <option value="gemini" selected>Gemini</option>
-                    <option value="claude">Claude (CLI trên máy)</option>
-                    <option value="muse-spark">Muse-Spark</option>
-                  </select>
-                </label>
-                <label class="field">
-                  <span class="field-label">Model Gemini</span>
-                  <select id="scriptGeminiModelSelect" class="select">
-                    <option value="gemini-2.5-flash" selected>gemini-2.5-flash</option>
-                    <option value="gemini-2.5-pro">gemini-2.5-pro</option>
-                    <option value="gemini-2.0-flash">gemini-2.0-flash</option>
-                  </select>
-                </label>
-              </div>
-
-              <div id="geminiKeyConfigBox" class="inset">
-                <span class="field-label"><i data-lucide="key-round"></i>Gemini API key</span>
-                <div class="input-row">
-                  <input type="password" id="scriptGeminiKeyInput" class="input" placeholder="AIzaSy..." />
-                  <button class="btn" id="btnTestGeminiKey" type="button" title="Lưu và kiểm tra key">
-                    <i data-lucide="flask-conical"></i><span class="lbl">Kiểm tra</span>
-                  </button>
+                <div class="menu-wrap tpl-menu">
+                  <button class="btn sm" type="button" data-menu-trigger title="Mẫu kịch bản đã lưu"><i data-lucide="bookmark"></i><span>Mẫu</span><i data-lucide="chevron-down" class="chev"></i></button>
+                  <div class="menu right" role="menu">
+                    <div id="scriptTplList"></div>
+                    <div class="menu-sep"></div>
+                    <button class="menu-item" type="button" id="btnScriptTplSave" title="Lưu chủ đề + kết quả thành mẫu"><i data-lucide="bookmark-plus"></i><span>Lưu thành mẫu</span></button>
+                    <button class="menu-item" type="button" id="btnScriptTplManage" title="Bật để xóa mẫu"><i data-lucide="settings-2"></i><span>Quản lý mẫu</span></button>
+                  </div>
                 </div>
               </div>
 
@@ -625,55 +611,103 @@
                 </div>
               </div>
 
-              <div class="field-grid four">
-                <label class="field">
-                  <span class="field-label">Số cảnh</span>
-                  <select id="scriptCountSelect" class="select">
-                    <option value="2">2</option>
-                    <option value="3" selected>3</option>
-                    <option value="5">5</option>
-                    <option value="8">8</option>
-                    <option value="10">10</option>
-                  </select>
-                </label>
-                <label class="field">
-                  <span class="field-label">Loại</span>
-                  <select id="scriptTargetMode" class="select">
-                    <option value="video" selected>Video</option>
-                  </select>
-                </label>
-                <label class="field">
-                  <span class="field-label">Thời lượng</span>
-                  <select id="scriptDurationSelect" class="select">
-                    <option value="5s">5s</option>
-                    <option value="8s">8s</option>
-                    <option value="10s">10s</option>
-                    <option value="15s">15s · ghép</option>
-                    <option value="20s" selected>20s · ghép</option>
-                    <option value="30s">30s · ghép</option>
-                    <option value="40s">40s · ghép</option>
-                    <option value="50s">50s · ghép</option>
-                    <option value="60s">60s · ghép</option>
-                  </select>
-                </label>
-                <label class="field">
-                  <span class="field-label">Chất lượng</span>
-                  <select id="scriptQualitySelect" class="select">
-                    <option value="1K">1K</option>
-                    <option value="2K">2K</option>
-                    <option value="4K" selected>4K</option>
-                  </select>
-                </label>
-              </div>
+              <details class="dx mini" id="scriptOptions">
+                <summary><i data-lucide="settings-2"></i>Tùy chọn<span class="dx-sub" id="scriptOptionsSub"></span><span class="grow"></span><i data-lucide="chevron-down" class="chev"></i></summary>
+                <div class="mini-body">
+                  <div class="field-grid two">
+                    <label class="field">
+                      <span class="field-label">AI viết</span>
+                      <select id="scriptProviderSelect" class="select">
+                        <option value="agy" title="agy qua proxy tài khoản AI của app">agy</option>
+                        <option value="gemini" selected>Gemini</option>
+                        <option value="claude">Claude (CLI trên máy)</option>
+                        <option value="muse-spark">Muse-Spark</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Model</span>
+                      <select id="scriptGeminiModelSelect" class="select">
+                        <option value="gemini-2.5-flash" selected>gemini-2.5-flash</option>
+                        <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+                        <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+                      </select>
+                      <select id="scriptAgyModelSelect" class="select" style="display: none" title="Model agy · để trống dùng model mặc định trong Cài đặt">
+                        <option value="">Mặc định · Cài đặt</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div id="geminiKeyConfigBox" class="inset">
+                    <span class="field-label"><i data-lucide="key-round"></i>Gemini API key</span>
+                    <div class="input-row">
+                      <input type="password" id="scriptGeminiKeyInput" class="input" placeholder="AIzaSy..." />
+                      <button class="btn" id="btnTestGeminiKey" type="button" title="Lưu và kiểm tra key">
+                        <i data-lucide="flask-conical"></i><span class="lbl">Kiểm tra</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <label class="field">
+                    <span class="field-label">Skill</span>
+                    <select id="scriptSkillSelect" class="select" title="Chủ đề video của FlowFit, AI viết theo cách dựng của skill">
+                      <option value="">Không dùng</option>
+                    </select>
+                  </label>
+
+                  <div class="field-grid four">
+                    <label class="field">
+                      <span class="field-label">Số cảnh</span>
+                      <select id="scriptCountSelect" class="select">
+                        <option value="2">2</option>
+                        <option value="3" selected>3</option>
+                        <option value="5">5</option>
+                        <option value="8">8</option>
+                        <option value="10">10</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Loại</span>
+                      <select id="scriptTargetMode" class="select">
+                        <option value="video" selected>Video</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Thời lượng</span>
+                      <select id="scriptDurationSelect" class="select">
+                        <option value="5s">5s</option>
+                        <option value="8s">8s</option>
+                        <option value="10s">10s</option>
+                        <option value="15s">15s · ghép</option>
+                        <option value="20s" selected>20s · ghép</option>
+                        <option value="30s">30s · ghép</option>
+                        <option value="40s">40s · ghép</option>
+                        <option value="50s">50s · ghép</option>
+                        <option value="60s">60s · ghép</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Chất lượng</span>
+                      <select id="scriptQualitySelect" class="select">
+                        <option value="1K">1K</option>
+                        <option value="2K">2K</option>
+                        <option value="4K" selected>4K</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              </details>
 
               <button class="btn btn-primary block" id="btnGenerateScriptPrompts">
                 <i data-lucide="sparkles"></i><span class="lbl">Viết kịch bản</span>
               </button>
 
-              <label class="field grow-field">
-                <span class="field-label">Kết quả · sửa được</span>
-                <textarea id="scriptResultOutput" class="textarea" placeholder="Prompt sẽ hiện ở đây"></textarea>
-              </label>
+              <div class="field grow-field">
+                <div class="label-row">
+                  <span class="field-label">Kết quả</span>
+                  <button class="icon-btn sm" type="button" id="btnScriptTplSaveQuick" title="Lưu thành mẫu"><i data-lucide="bookmark-plus"></i></button>
+                </div>
+                <textarea id="scriptResultOutput" class="textarea" placeholder="Prompt sẽ hiện ở đây · sửa được"></textarea>
+              </div>
               <div class="row-actions">
                 <button class="btn grow" id="btnPushScriptToBatch" title="Đưa vào prompt cố định và tạo luồng">
                   <i data-lucide="arrow-down-to-line"></i><span>Đưa vào bảng</span>
@@ -1014,5 +1048,6 @@
     <script src="/assets/post.js"></script>
     <script src="/assets/director.js"></script>
     <script src="/assets/clips.js"></script>
+    <script src="/assets/script-ai.js"></script>
   </body>
 </html>
