@@ -42,3 +42,22 @@
 - 23:40 #67 merged (92d77f1). #68 → Ready.
 - 28/10 00:09 #68 merged (ae9cb2a): faster-whisper installed, real Whisper test passes.
 - 28/10 00:25 #66 merged (4b6dad7). #71 → Ready (+ #66 R1: transcript annotations like [nhạc nền] must not count as speech).
+- 28/10 00:54 #71 merged (2c47df3). Board drained: 0 open issues, 0 open PRs.
+
+## Tóm tắt cho chinhan (sáng 28/10)
+
+**Kiểm cuối trên `staging`:** npm test 115/115 · check:py 245/245 (có Whisper thật) · check · smoke đều xanh. App mở lại bằng code mới, dịch vụ FlowFit chạy, `/flowfit/api/status` 200. Sau đó tắt app và tắt máy theo yêu cầu.
+
+**Đã merge từ chiều 27/10 tới giờ:**
+- Gộp FlowFit xong (22 thẻ GĐ1–5).
+- #47 Đạo diễn AI + Muse ghép theo storyboard · #48 / #53 agy xếp hàng chung + dự phòng · #49 Trợ lý → Tạo luồng trên Muse · #54 1 clip không gửi tin ghép · #57 dọn tiến trình Python mồ côi.
+- #59 / #61 / #65 quota Gemini (5h từ danh sách model, tuần "—" vì Google không trả) + giờ làm mới riêng từng hạn mức.
+- #62 màu số bước trên nút (theme tối) · #64 nhãn "Antigravity".
+- #69 viết lại bộ skill Đạo diễn AI (theo cách Muse chạy thật, thoại không nằm trong prompt, clip 5–10 s).
+- #66 QC xem video thật + nghe thoại, làm lại khi trượt tiêu chí · #71 Không thoại = không nhạc nền.
+- #67 Video mẫu xem video thật song song cắt khung · #68 cài faster-whisper (sửa tự hạ nhạc, Khóa giọng, chép lời Video mẫu).
+
+**Cần chinhan:**
+1. Xem giao diện: khối Antigravity (quota + giờ làm mới), Đạo diễn AI, dòng luồng mở rộng, Hậu kỳ, Kịch bản AI / Trợ lý (ảnh trong `docs/super-board/runs/issue-*-qa-*/`).
+2. Chạy thử Muse thật: Đạo diễn AI (có / không tích Muse ghép), Làm lại 1 clip, Tự làm lại clip chưa đạt (QC xem video).
+3. Chưa làm: tab Hậu kỳ mới theo `docs/PLAN-hau-ky.md` (chờ chinhan bảo chạy thử nghiệm H0); merge `staging` vào nhánh chính khi chinhan đồng ý.
