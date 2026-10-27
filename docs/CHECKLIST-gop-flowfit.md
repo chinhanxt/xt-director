@@ -11,11 +11,12 @@ Ký hiệu: [x] xong · [ ] chưa · 🖼 cần mockup duyệt trước khi code
 - [x] Xóa `tools/` (giữ AutoSocial → `kol-studio/vendor/AutoSocial`), `twitcanva/`, `kol-studio/data/out`
 
 ### GĐ0: Dời EM BÔNG + bật git
-- [ ] Tắt app, chuyển `app-decompiled/` → `~/projects/em-bong-studio/`
-- [ ] `resources/` (app.asar gốc) + `desktop.orig-backup/` → `~/projects/em-bong-studio/_goc/`
-- [ ] Sửa `~/.local/bin/embong-muse` và icon menu trỏ đường dẫn mới; xóa `~/Downloads/APP-SANXUAT-VIDEO-MUSE`
-- [ ] `git init` + `.gitignore` (`node_modules/`, `data/`, `flowfit/.venv/`, `flowfit/data/`), commit "EM BÔNG trước khi gộp"
-- [ ] Kiểm: app mở từ menu, tài khoản Muse vẫn LIVE, bảng luồng còn nguyên, Thư viện còn 2 video
+- [x] Tắt app, chuyển `app-decompiled/` → `~/projects/em-bong-studio/`
+- [x] `resources/` (app.asar gốc) + `desktop.orig-backup/` → `~/projects/em-bong-studio/_goc/`
+- [x] Sửa `~/.local/bin/embong-muse` và icon menu trỏ đường dẫn mới; xóa `~/Downloads/APP-SANXUAT-VIDEO-MUSE`
+- [x] `git init` + `.gitignore` (`node_modules/`, `data/`, `flowfit/.venv/`, `flowfit/data/`), commit "EM BÔNG trước khi gộp"
+- [x] Kiểm: app mở từ menu, tài khoản Muse vẫn LIVE (kiểm thật: VM RUNNING, cookie 48h), bảng luồng còn nguyên, Thư viện còn 2 video
+- [x] Repo private `chinhanxt/studio-video` (27/10)
 
 ### GĐ1: Chuyển code FlowFit vào `flowfit/`
 - [ ] Chuyển (mv) phần giữ: `director.py`, `agy_workspace.py`, `skills/`, `continuity.py`, `post_plan.py`, `studio_agent.py`, `brief_agent.py`, `project_names.py`, `script_templates.py`, `audio_bed.py`, `voice_unify.py`, `video_references.py`, `reference_*.py`, `publishing*.py/.cjs`, `publish_store.py`, `flow_import.py`, `server.py`, `requirements.txt`, `vendor/AutoSocial`, `assets/audio/cc0`, `data/` (db, uploads, references, agent_sessions), `docs/` còn đúng, `tests/` của module giữ
