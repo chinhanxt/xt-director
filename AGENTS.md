@@ -92,4 +92,5 @@ Board: Backlog · Ready · Building · QA · Review · Blocked · Done. Labels r
 ## Commits and PRs
 
 - 1 việc · 1 nhánh · 1 PR vào `staging` · PR đóng issue bằng `Closes #n`.
+- Duyệt merge: PR code do Claude / robot duyệt (chinhan ủy quyền 27/10, không giới hạn số dòng) · chinhan chỉ duyệt giao diện qua mockup · chốt tiền / đăng nhập / xóa dữ liệu vẫn giữ.
 - Commit kết thúc bằng `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
