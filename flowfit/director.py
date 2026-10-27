@@ -245,14 +245,16 @@ def validate_storyboard(sb: dict, n_scenes: int, duration: int, allow_match_cut:
         for k in ("purpose", "end_state"):
             if not str(s.get(k) or "").strip():
                 errs.append(f"cảnh {n}: thiếu '{k}'")
-        if not isinstance(s.get("dialogue"), str):
-            errs.append(f"cảnh {n}: thiếu 'dialogue' (chuỗi rỗng nếu không thoại)")
         if len(s.get("video_prompt") or "") < 60:
             errs.append(f"cảnh {n}: video_prompt quá ngắn")
-        syl = count_syllables(s.get("dialogue"))
+        dialogue = s.get("dialogue")
+        if not isinstance(dialogue, str):
+            errs.append(f"cảnh {n}: thiếu 'dialogue' (chuỗi rỗng nếu không thoại)")
+            continue
+        syl = count_syllables(dialogue)
         if syl > budget:
             errs.append(f"cảnh {n}: thoại {syl} âm tiết > ngân sách {budget} — rút gọn, giữ 1 câu trọn vẹn")
-        if re.search(r"\b(k|ko|dc|đc|j)\b|\d", s.get("dialogue") or ""):
+        if re.search(r"\b(k|ko|dc|đc|j)\b|\d", dialogue):
             errs.append(f"cảnh {n}: thoại có viết tắt/chữ số — viết đầy đủ như khi đọc")
     return errs
 
