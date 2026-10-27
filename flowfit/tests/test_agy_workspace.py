@@ -46,7 +46,7 @@ async def test_all_runner_exits_remove_owned_state(runtime,monkeypatch,outcome):
         assert token.read_text()=='fixture' and stat.S_IMODE(token.stat().st_mode)==0o600
         session=gemini/'antigravity-cli/conversations/session.db';session.parent.mkdir();session.write_text('temporary session')
         marker=Path.home()/'.config/antigravity-switcher/sessions/123456.pid';marker.parent.mkdir(parents=True,exist_ok=True);marker.write_text('123456')
-        assert 'env' not in kwargs or kwargs['env'].get('HOME') is None
+        assert kwargs.get('env',os.environ).get('HOME')==os.environ.get('HOME')  # HOME của user không bị đổi
         return SimpleNamespace(pid=123456,returncode=None,communicate=communicate)
     monkeypatch.setattr(ai.asyncio,'create_subprocess_exec',spawn)
     monkeypatch.setattr(ai.os,'killpg',lambda pid,sig:killed.append(pid))
