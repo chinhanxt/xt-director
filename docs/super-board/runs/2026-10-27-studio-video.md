@@ -35,3 +35,4 @@
 - 21:48 wave 19 (wgblkqyke): #47 merged (91e65e2), #48 merged (73c43b0), #49 merged (2f0ad01). Nits open: #48 R1 dead FlowFit port → ECONNREFUSED not fallback; #47 R1 1-clip storyboard still sends stitch msg.
 - 21:49 wave 20 (wozxvqhk6): #53, #54 build (nits from #47/#48 reviews).
 - 21:59 wave 20 (wozxvqhk6): #53 merged (8a6ac56), #54 merged (5f6e227). Board drained again.
+- 22:20 wave 21 (wt6u58k2z): #57 merged (7ccf5a7). Live check: SIGKILL app → uvicorn exited in 4s; relaunch leaves 1 uvicorn. Board drained.
