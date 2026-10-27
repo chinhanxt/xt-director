@@ -16,7 +16,8 @@
           <span class="brand-name">Muse Studio</span>
         </div>
 
-        <nav class="side-nav">
+        <nav class="side-nav grouped">
+          <div class="nav-group">Tạo</div>
           <button class="nav-item active" data-view="batch" title="Sản xuất video hàng loạt">
             <i data-lucide="layout-list"></i><span class="nav-label">Sản xuất</span>
             <span class="nav-badge" id="navBadgeBatch">0</span>
@@ -24,15 +25,32 @@
           <button class="nav-item" data-view="chat" title="Chat Muse-Spark &amp; viết kịch bản AI">
             <i data-lucide="sparkles"></i><span class="nav-label">Kịch bản AI</span>
           </button>
+          <button class="nav-item" data-view="post" title="Ghép clip, nhạc, khóa giọng, xuất MP4">
+            <i data-lucide="scissors"></i><span class="nav-label">Hậu kỳ</span><span class="new-pill">Mới</span>
+          </button>
+
+          <div class="nav-group">Tài nguyên</div>
           <button class="nav-item" data-view="media" title="Video &amp; ảnh đã tạo">
             <i data-lucide="images"></i><span class="nav-label">Thư viện</span>
             <span class="nav-badge" id="navBadgeMedia">0</span>
           </button>
+          <button class="nav-item" data-view="kol" title="Thư viện chân dung KOL">
+            <i data-lucide="contact-round"></i><span class="nav-label">KOL</span><span class="new-pill">Mới</span>
+          </button>
+          <button class="nav-item" data-view="ref" title="Video tham khảo, AI phân tích phong cách">
+            <i data-lucide="film"></i><span class="nav-label">Video mẫu</span><span class="new-pill">Mới</span>
+          </button>
+
+          <div class="nav-group">Phát hành</div>
+          <button class="nav-item" data-view="publish" title="Đăng YouTube / Instagram / TikTok">
+            <i data-lucide="send"></i><span class="nav-label">Đăng bài</span><span class="new-pill">Mới</span>
+          </button>
+
+          <div class="nav-group">Hệ thống</div>
           <button class="nav-item" data-view="accounts" title="Tài khoản Muse.ai (LIVE / DIE)">
             <i data-lucide="users"></i><span class="nav-label">Tài khoản</span>
             <span class="nav-badge" id="navBadgeAccounts">0</span>
           </button>
-          <div class="nav-sep"></div>
           <button class="nav-item" data-view="tasks" title="Tiến trình &amp; nhật ký engine">
             <i data-lucide="activity"></i><span class="nav-label">Nhật ký</span>
             <span class="nav-badge" id="navBadgeTasks">0</span>
@@ -58,6 +76,11 @@
           <div class="stat-line" title="Tiến trình đang chạy">
             <i data-lucide="loader"></i>
             <strong id="sideRunningTasks">0 luồng</strong>
+          </div>
+          <div class="stat-line hidden" id="sideAgyLine" title="AI agy">
+            <i data-lucide="bot"></i>
+            <span>AI agy <span class="agy-dot" id="sideAgyDot"></span></span>
+            <strong id="sideAgyReady"></strong>
           </div>
 
           <div class="seg seg-full" role="group" aria-label="Cửa sổ Chrome">
@@ -581,6 +604,46 @@
             </div>
           </header>
           <div class="media-grid" id="mediaGalleryGrid"></div>
+        </section>
+
+        <!-- VIEW: HẬU KỲ -->
+        <section class="view-panel" id="view-post">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">Hậu kỳ</h1>
+            </div>
+          </header>
+          <div class="view-later"><div class="empty"><i data-lucide="hourglass"></i><strong>Đang làm</strong></div></div>
+        </section>
+
+        <!-- VIEW: KOL -->
+        <section class="view-panel" id="view-kol">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">KOL</h1>
+            </div>
+          </header>
+          <div class="view-later"><div class="empty"><i data-lucide="hourglass"></i><strong>Đang làm</strong></div></div>
+        </section>
+
+        <!-- VIEW: VIDEO MẪU -->
+        <section class="view-panel" id="view-ref">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">Video mẫu</h1>
+            </div>
+          </header>
+          <div class="view-later"><div class="empty"><i data-lucide="hourglass"></i><strong>Đang làm</strong></div></div>
+        </section>
+
+        <!-- VIEW: ĐĂNG BÀI -->
+        <section class="view-panel" id="view-publish">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">Đăng bài</h1>
+            </div>
+          </header>
+          <div class="view-later"><div class="empty"><i data-lucide="hourglass"></i><strong>Đang làm</strong></div></div>
         </section>
 
         <!-- VIEW: TASKS & LOGS -->

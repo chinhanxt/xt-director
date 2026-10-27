@@ -514,6 +514,26 @@
     if (viewName === "accounts") loadAccounts();
   }
 
+  // Dòng "AI agy" ở khối Hệ thống: chỉ hiện khi server có /admin/ai/proxy.
+  async function loadAgyLine() {
+    const line = $("#sideAgyLine");
+    if (!line) return;
+    try {
+      const [proxy, acc] = await Promise.all([
+        api("/admin/ai/proxy"),
+        api("/admin/ai/accounts").catch(() => ({ accounts: [] })),
+      ]);
+      const ready = proxy.ready || {};
+      const total = (acc.accounts || []).length;
+      $("#sideAgyDot").classList.toggle("on", Boolean(proxy.on));
+      $("#sideAgyReady").textContent = `${ready.gemini || 0}/${total}`;
+      line.title = `AI agy · proxy ${proxy.on ? "bật" : "tắt"} · sẵn sàng Gemini ${ready.gemini || 0}/${total} · Claude ${ready.claude || 0}/${total}`;
+      line.classList.remove("hidden");
+    } catch {
+      line.classList.add("hidden");
+    }
+  }
+
   // ==================== STATUS & ACCOUNTS ====================
   async function loadStatus() {
     try {
@@ -1423,6 +1443,12 @@ curl ${baseUrlV1}/videos \\
               </div>
               <div class="media-actions">
                 <button class="btn sm grow" data-media-preview="${escapeHtml(item.url)}" data-media-type="${item.type}" data-media-name="${escapeHtml(item.name)}">${ic("play")}<span>Xem</span></button>
+                <div class="menu-wrap"><button class="icon-btn sm" data-menu-trigger title="Gửi sang Hậu kỳ / Đăng bài">${ic("send")}</button>
+                  <div class="menu" role="menu" style="min-width: 170px">
+                    <button class="menu-item" data-goto-view="post">${ic("scissors")}<span>Hậu kỳ</span></button>
+                    <button class="menu-item" data-goto-view="publish">${ic("send")}<span>Đăng bài</span></button>
+                  </div>
+                </div>
                 <a class="icon-btn sm" href="${escapeHtml(item.url)}" download="${escapeHtml(item.name)}" title="Tải về">${ic("download")}</a>
                 <button class="icon-btn sm danger" data-media-delete="${escapeHtml(item.name)}" title="Xóa file">${ic("trash-2")}</button>
               </div>
@@ -2602,6 +2628,11 @@ curl ${baseUrlV1}/videos \\
     $("#mediaFilterSelect")?.addEventListener("change", () => renderMediaGallery());
     $("#btnRefreshMedia")?.addEventListener("click", () => loadMedia());
     $("#mediaGalleryGrid")?.addEventListener("click", async (e) => {
+      const go = e.target.closest("[data-goto-view]");
+      if (go) {
+        switchView(go.dataset.gotoView);
+        return;
+      }
       const prev = e.target.closest("[data-media-preview]");
       if (prev) {
         openMediaPreview(
@@ -2695,6 +2726,8 @@ curl ${baseUrlV1}/videos \\
     setInterval(() => {
       loadStatus();
     }, 2000);
+    loadAgyLine();
+    setInterval(loadAgyLine, 15000);
   }
 
   document.addEventListener("DOMContentLoaded", init);
