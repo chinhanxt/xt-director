@@ -1,0 +1,4 @@
+first load+index ms 9507.6
+chữ to lên, hook mạnh hơn | top5 ['R-hook-text', 'R-sfx-impact-hook', 'impact-hook', 'R-text-keyword-caption', 'R-sfx-whoosh-transition'] | ms median 16.2 max 19.1
+bỏ nhạc | top5 ['duck-tinh-chinh', 'cat-theo-phach', 'doi-mood-nhac', 'eq-giong', 'nhac-ngan-hon-video'] | ms median 13.8 max 16.1
+dựng lại cả video kiểu lookbook | top5 ['R-cta-luu-lai', 'R-pace-speed-ramp-twirl', 'R-loop-seamless', 'R-hook-result-first', 'R-retention-open-loop'] | ms median 16.4 max 19.7

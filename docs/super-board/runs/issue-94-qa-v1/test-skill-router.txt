@@ -1,0 +1,19 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.1.1, pluggy-1.7.0 -- /home/chinhan/projects/em-bong-studio/.claude/worktrees/issue-94-qa/flowfit/.venv/bin/python
+rootdir: /home/chinhan/projects/em-bong-studio/.claude/worktrees/issue-94-qa/flowfit
+plugins: anyio-4.15.1, asyncio-1.4.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 10 items
+
+tests/test_skill_router.py::test_hard_rules_still_head_silence_mid_and_thu_do_template PASSED [ 10%]
+tests/test_skill_router.py::test_hard_rules_ignore_short_still_and_other_template PASSED [ 20%]
+tests/test_skill_router.py::test_every_rule_points_at_an_existing_recipe PASSED [ 30%]
+tests/test_skill_router.py::test_semantic_search_finds_hook_and_text_recipes_fast PASSED [ 40%]
+tests/test_skill_router.py::test_small_request_goes_direct_and_big_model_is_not_called PASSED [ 50%]
+tests/test_skill_router.py::test_big_request_goes_to_big_model_with_only_selected_recipes PASSED [ 60%]
+tests/test_skill_router.py::test_invalid_direct_ops_fall_back_to_big_model PASSED [ 70%]
+tests/test_skill_router.py::test_missing_embedding_model_skips_tier_two_and_still_finishes PASSED [ 80%]
+tests/test_skill_router.py::test_flash_lite_failure_falls_back_to_the_old_full_skill_path PASSED [ 90%]
+tests/test_skill_router.py::test_unknown_light_model_is_not_retried PASSED [100%]
+
+============================= 10 passed in 20.43s ==============================
