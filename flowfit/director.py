@@ -87,6 +87,22 @@ def extract_json(text: str):
         raise DirectorError(f"JSON hỏng: {e}") from e
 
 
+def agy_env() -> dict:
+    """Proxy Antigravity của app đang tắt thì để agy dùng tài khoản đăng nhập sẵn của nó (chạy thật 28/10:
+    trỏ vào proxy tắt → agy báo "model … is not recognized")."""
+    import socket
+    from urllib.parse import urlparse
+    url = os.environ.get("CLOUD_CODE_URL", CLOUD_CODE_URL_DEFAULT)
+    u = urlparse(url)
+    if url.rstrip("/") != CLOUD_CODE_URL_DEFAULT:  # URL khác do người dùng / test đặt: giữ nguyên
+        return {**os.environ, "CLOUD_CODE_URL": url}
+    try:
+        socket.create_connection((u.hostname or "127.0.0.1", u.port or 80), timeout=0.5).close()
+    except OSError:
+        return {k: v for k, v in os.environ.items() if k != "CLOUD_CODE_URL"}
+    return {**os.environ, "CLOUD_CODE_URL": url}
+
+
 async def run_agy(prompt: str, files: dict[str, Path], model: str, *, workspace: Path | None = None,
                   timeout: int | None = None, mcp_servers: dict | None = None, receipt_path: Path | None = None,
                   on_start=None) -> str:
@@ -106,7 +122,7 @@ async def run_agy(prompt: str, files: dict[str, Path], model: str, *, workspace:
                 proc = await asyncio.create_subprocess_exec(
                     AGY_BIN, "--gemini_dir", str(gemini), "--app_data_dir", "antigravity-cli", "-p", prompt, "--model", model, "--dangerously-skip-permissions",
                     "--output-format", "json", "--print-timeout", f"{limit}s",
-                    cwd=work, env={**os.environ, "CLOUD_CODE_URL": os.environ.get("CLOUD_CODE_URL", CLOUD_CODE_URL_DEFAULT)},
+                    cwd=work, env=agy_env(),
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True,
                 )
                 if receipt_path is not None:

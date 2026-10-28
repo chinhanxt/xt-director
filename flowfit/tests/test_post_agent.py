@@ -124,7 +124,8 @@ def test_chat_runs_analysis_ops_draft_qc_then_final_in_order(api, fakes):
 
     call = fakes['agent'][0]
     assert call['model'] == 'gemini-x' and 'dựng kiểu thử đồ' in call['prompt']
-    assert {'edit.json', 'analysis.json', 'skill-_base.md', 'skill-ops.md'} <= set(call['files'])
+    assert call['files'] == []  # vòng 1 không gửi file: ngữ cảnh nằm sẵn trong prompt (agy tự mở file thì quá giờ)
+    assert '## edit.json' in call['prompt'] and 'Trình tự thao tác' in call['prompt'] and 'Lời Whisper' in call['prompt']
     chat = client.get(f'/api/post/edits/{eid}/chat').json()['messages']
     assert [m['role'] for m in chat][:2] == ['user', 'agent'] and chat[0]['text'] == 'dựng kiểu thử đồ'
 
@@ -324,3 +325,11 @@ def test_non_json_reply_is_reported_back_not_crash(api, fakes):
 
     assert len(fakes['agent']) == 2 and '422' in fakes['agent'][1]['prompt']
     assert evs[-1]['event'] == 'done'
+
+
+def test_agy_env_drops_dead_app_proxy(monkeypatch):
+    import director
+    monkeypatch.setenv('CLOUD_CODE_URL', director.CLOUD_CODE_URL_DEFAULT)
+    monkeypatch.setattr(director.socket if hasattr(director, 'socket') else __import__('socket'), 'create_connection',
+                        lambda *a, **k: (_ for _ in ()).throw(OSError('refused')))
+    assert 'CLOUD_CODE_URL' not in director.agy_env()  # proxy app tắt → agy dùng tài khoản đăng nhập sẵn
