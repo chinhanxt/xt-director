@@ -205,8 +205,8 @@ SENTENCE_CASES = [
     ('K01', 'Váy này đẹp không? Mua ngay đi bạn ơi', ['Váy này đẹp không?', 'Mua ngay đi bạn ơi']),
     ('K02', 'Đẹp! Mua đi', ['Đẹp!', 'Mua đi']),
     ('K02', 'Mặc vào mát lắm nha. Chốt đơn đi', ['Mặc vào mát lắm nha', 'Chốt đơn đi']),
-    ('K02', 'Chất vải mát lắm, mặc đẹp quá', ['Chất vải mát lắm, mặc', 'đẹp quá']),
-    ('K01', 'Chất vải mát lắm, mặc đẹp quá', ['Chất vải mát lắm, mặc', 'đẹp quá']),
+    ('K02', 'Chất vải mát lắm, mặc đẹp quá', ['Chất vải mát lắm', 'mặc đẹp quá']),  # ngắt sau dấu phẩy (captions.md)
+    ('K01', 'Chất vải mát lắm, mặc đẹp quá', ['Chất vải mát lắm', 'mặc đẹp quá']),  # ngắt sau dấu phẩy (captions.md)
     ('K02', 'Hôm nay mình mặc thử nữa', ['Hôm nay mình mặc', 'thử nữa']),
     ('K02', 'Ai cũng khen luôn! Thật đó', ['Ai cũng khen luôn!', 'Thật đó']),
     ('K01', 'Mình thích màu này lắm đó… Còn bạn thì sao?', ['Mình thích màu này lắm đó…', 'Còn bạn thì sao?']),

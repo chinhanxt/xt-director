@@ -203,38 +203,44 @@ def group(words: list[dict], style: str = '') -> list[list[list[dict]]]:
 
 
 def split_sentence(us: list[list[dict]], lo: int, hi: int) -> list[list[list[dict]]]:
-    out, cur = [], []
+    """Chia một câu thành nhóm bằng quy hoạch động trên chỗ ngắt giữa các đơn vị.
 
-    def close():  # ngắt giữa câu: hư từ cuối nhóm đẩy sang nhóm sau, chừa chỗ cho ít nhất một âm tiết nữa
-        nonlocal cur
-        pending = []
-        while len(cur) > 1 and is_function(cur[-1]) and size(pending) + len(cur[-1]) < hi:
-            pending.insert(0, cur.pop())
-        out.append(cur)
-        cur = pending
+    Chi phí: mỗi nhóm +5 (ít nhóm hơn thì tốt); nhóm ngoài [lo, hi] âm tiết bị phạt (nhóm 1 âm tiết phạt nặng); ngắt ngay sau hư từ gần như cấm;
+    ngắt ở khoảng ngừng ≥ BREAK_GAP hoặc sau dấu phẩy được thưởng. Câu luôn là một khối: dấu kết câu chỉ ở cuối."""
+    n = len(us)
+    if n == 0:
+        return []
+    sizes = [len(u) for u in us]
 
-    for k, u in enumerate(us):
-        if cur and size(cur) + len(u) > hi:
-            close()
-        cur.append(u)
-        if k + 1 < len(us):
-            gap = us[k + 1][0]['t0'] - u[-1]['t1']
-            if size(cur) >= hi or (gap >= BREAK_GAP and size(cur) >= lo):
-                close()
-    if cur:
-        out.append(cur)
-    # nhóm 1 âm tiết: gộp vào nhóm trước cùng câu, hoặc lấy bớt đơn vị cuối của nhóm đó nếu gộp thì quá giới hạn
-    k = 1
-    while k < len(out):
-        prev, g = out[k - 1], out[k]
-        if size(g) == 1:
-            if size(prev) + 1 <= hi:
-                out[k - 1] = prev + g
-                del out[k]
-                continue
-            if len(prev) > 1 and not is_function(prev[-2]) and len(prev[-1]) + 1 <= hi:
-                out[k] = [prev.pop()] + g
-        k += 1
+    def group_cost(i: int, j: int) -> float:  # nhóm us[i:j]
+        sz = sum(sizes[i:j])
+        if sz > hi:
+            return 0 if j - i == 1 else 50 + 10 * (sz - hi)  # một đơn vị dài hơn hi thì đành chịu
+        if sz == 1 and n > 1:
+            return 40
+        return 0 if sz >= lo else 6 * (lo - sz)
+
+    def break_cost(j: int) -> float:  # ngắt sau us[j - 1]
+        u = us[j - 1]
+        if is_function(u):
+            return 1000
+        gap = us[j][0]['t0'] - u[-1]['t1']
+        return -(3 if u[-1]['w'].endswith(',') else 0) - (2 if gap >= BREAK_GAP else 0)
+
+    best = [0.0] + [float('inf')] * n
+    back = [0] * (n + 1)
+    for j in range(1, n + 1):
+        for i in range(j - 1, -1, -1):
+            if sum(sizes[i:j]) > hi and j - i > 1:
+                break
+            fill = 0.1 * max(0, hi - sum(sizes[i:j])) if j < n else 0  # nhóm đầu đầy hơn nhóm sau
+            c = best[i] + 5 + group_cost(i, j) + fill + (break_cost(i) if i > 0 else 0)
+            if c < best[j]:
+                best[j], back[j] = c, i
+    out, j = [], n
+    while j > 0:
+        out.insert(0, us[back[j]:j])
+        j = back[j]
     return out
 
 
