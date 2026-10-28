@@ -35,6 +35,7 @@ from project_names import display_name, short_title
 from script_templates import create_router as script_router
 from flow_import import create_router as flow_import_router
 from post_render import create_router as post_router
+from post_agent import warm_all as post_agent_warm
 from video_references import VideoReferences
 from publishing import Publishing
 from local_actions import local_actions
@@ -402,6 +403,8 @@ async def lifespan(app):
     await publishing.recover()
     publishing.start_scheduler()
     tasks = [asyncio.create_task(worker()), asyncio.create_task(flow_import.watch()), asyncio.create_task(watch_parent())]
+    if 'PYTEST_CURRENT_TEST' not in os.environ:
+        tasks.append(asyncio.create_task(post_agent_warm()))  # nạp sẵn phiên agy + model nhúng ngay khi app mở
     yield
     await agy_session.close_all()  # trước tiên: tắt app thì kill phiên agy giữ sẵn (#106)
     for t in tasks:
