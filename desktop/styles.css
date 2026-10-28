@@ -916,10 +916,10 @@ details.card.pick > .body { padding: 0 16px 14px; display: flex; flex-direction:
 .pa-player[data-view="render"] .pctl { visibility: hidden; }
 .pv-live video { object-fit: cover; }
 .pv-cap { position: absolute; left: 8%; right: 8%; bottom: 17%; z-index: 2; display: flex; justify-content: center; text-align: center; pointer-events: none; }
-.pv-cap .cs { font-size: 17px; }
+.pv-cap .cs { font-size: 17px; text-wrap: balance; }
 .pv-cap .k05 { font-size: 30px; }
 .pv-texts { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
-.pv-txt { position: absolute; left: 8%; right: 8%; text-align: center; color: #fff; font-weight: 800; font-size: 20px; line-height: 1.15; -webkit-text-stroke: 3px #111; paint-order: stroke fill; }
+.pv-txt { position: absolute; left: 8%; right: 8%; text-align: center; color: #fff; font-weight: 800; font-size: 20px; line-height: 1.15; text-wrap: balance; -webkit-text-stroke: 3px #111; paint-order: stroke fill; }
 .pv-txt.top, .pv-txt:not(.center):not(.bottom) { top: 12%; }
 .pv-txt.center { top: 45%; }
 .pv-txt.bottom { bottom: 30%; }
