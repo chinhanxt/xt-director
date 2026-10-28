@@ -1,69 +1,21 @@
 "use strict";
-/* Tab Hậu kỳ · agent dựng (#86): màn bắt đầu, chế độ Hiện / Nền, khung chat, tiến độ chạy nền ở mọi tab.
+/* Tab Hậu kỳ · agent dựng (#86): chế độ Hiện / Nền, khung chat, tiến độ chạy nền ở mọi tab, bảng Xuất MP4.
+   #108: mở clip (Nguồn ở post-library.js) là vào thẳng timeline, không chọn mẫu / phụ đề trước.
    API qua /flowfit: bản dựng + thao tác + stream SSE + jobs (#76), chat / cancel của agent (#81). Dựng tay vẫn là post.js. */
 (() => {
-  const TEMPLATES = [
-    ["thu-do", "Thử đồ", "18–30s"],
-    ["doi-do-chop-mat", "Chớp mắt đổi đồ", "12–22s"],
-    ["lookbook", "Lookbook điện ảnh", "12–25s"],
-    ["truoc-sau", "Trước / sau", "12–22s"],
-    ["sale-chot-don", "Sale chốt đơn", "12–25s"],
-    ["nhieu-san-pham", "Nhiều món", "15–40s"],
-    ["chi-tiet-phu-kien", "Chi tiết phụ kiện", "15–25s"],
-    ["my-pham", "Mỹ phẩm", "15–30s"],
-    ["koc-noi", "KOC nói", "20–45s"],
-    ["unbox", "Unbox", "15–30s"],
-    ["gia-dung-demo", "Gia dụng demo", "15–28s"],
-    ["giau-mat", "Giấu mặt", "12–22s"],
-    ["giai-thich", "Giải thích", "20–45s"],
-  ].map(([id, name, dur]) => ({ id, name, dur }));
-
-  // Mẫu chữ từng kiểu: ước lượng để nhận diện, không phải bản render thật.
-  const CAPTIONS = [
-    ["K01", "Karaoke", `<span class="cs k01">vải <b>rủ</b> mát</span>`],
-    ["K02", "Viền đậm", `<span class="cs k02">giỏ hàng</span>`],
-    ["K03", "Từ khoá", `<span class="cs k03">che <b>bụng</b></span>`],
-    ["K04", "Gọn 2 dòng", `<span class="cs k04">đi làm đi chơi<br/>đều hợp nha</span>`],
-    ["K05", "Một chữ đập", `<span class="cs k05">XINH</span>`],
-    ["K06", "Bật nảy", `<span class="cs k06"><span>váy</span> <span>lụa</span></span>`],
-    ["K07", "Đánh máy", `<span class="cs k07">POV: đi làm<i></i></span>`],
-    ["K08", "Hộp nền", `<span class="cs k08"><span>size S tới XL</span></span>`],
-    ["K09", "Quét lộ chữ", `<span class="cs k09">mát lắm nè</span>`],
-    ["K10", "Đổi độ đậm", `<span class="cs k10">rất <b>gọn</b> eo</span>`],
-    ["K11", "Nhãn sticker", `<span class="cs k11">vải lụa</span>`],
-    ["K12", "Song ngữ", `<span class="cs k12">mát lắm<small>so breezy</small></span>`],
-    ["K13", "Viết tay", `<span class="cs k13">xinh xỉu</span>`],
-    ["K14", "Vệt đỏ", `<span class="cs k14"><span>giảm giá</span></span>`],
-    ["K15", "Đảo màu", `<span class="cs k15">tự đảo</span>`],
-    ["K16", "Sau lưng người", `<span class="cs">chờ H6</span>`, true],
-  ].map(([id, name, html, off]) => ({ id, name, html, off: Boolean(off) }));
-
-  const AUTO = "auto"; // ô "Agent chọn": agent tự chọn mẫu theo skill Đạo diễn của luồng
-  const tplName = (id) => TEMPLATES.find((t) => t.id === id)?.name || id;
-  const capName = (id) => CAPTIONS.find((c) => c.id === id)?.name || "";
-
   const toPath = (url, mediaDir) =>
     (typeof module !== "undefined" && module.exports ? require("./post.js") : window.PostView).sourcePath(url, mediaDir);
 
+  // #108: mở clip là vào thẳng timeline; meta chỉ có tên + nguồn, không chọn mẫu / kiểu phụ đề trước
   function editBody(clips, opts, mediaDir) {
     return {
-      clips: clips.filter((c) => c.on).map((c) => ({ src: toPath(c.url, mediaDir) })),
-      meta: {
-        title: opts.title || "",
-        template: opts.template === AUTO ? "" : opts.template || "",
-        caption_style: opts.caption || "",
-        source: opts.source || "",
-      },
+      clips: clips.map((c) => ({ src: toPath(c.url, mediaDir) })),
+      meta: { title: opts.title || "", source: opts.source || "" },
     };
   }
 
-  // Tin đầu kèm một dòng mẫu + kiểu phụ đề để agent đọc trong hội thoại (meta của edit.json cũng có).
-  function chatBody(text, pick, model) {
-    let t = String(text || "").trim();
-    if (pick) {
-      const tpl = pick.template === AUTO ? "agent chọn" : `${tplName(pick.template)} (${pick.template})`;
-      t += `\n\nMẫu dựng: ${tpl} · Kiểu phụ đề: ${pick.caption} ${capName(pick.caption)}`.trimEnd();
-    }
+  function chatBody(text, model) {
+    const t = String(text || "").trim();
     return model ? { text: t, model } : { text: t };
   }
 
@@ -94,10 +46,11 @@
     return { events, rest };
   }
 
-  function newJob(edit) {
+  // status: idle (mở clip, chưa nhờ agent) | running | done | cancelled | error
+  function newJob(edit, status = "idle") {
     return {
-      id: edit.id, title: edit.title || "", template: edit.template || AUTO, caption: edit.caption || "",
-      source: edit.source || "", lastId: 0, items: [], applied: 0, round: 0, status: "running",
+      id: edit.id, title: edit.title || "", source: edit.source || "", clips: edit.clips || 0,
+      lastId: 0, items: [], applied: 0, round: 0, status, analyzing: false,
       render: null, frame: "", draft: "", url: "", file: "", summary: "", error: "", lastRender: null,
     };
   }
@@ -111,14 +64,18 @@
     if (ev.id && ev.id <= job.lastId) return false;
     if (ev.id) job.lastId = ev.id;
     const d = ev.data || {};
-    if (ev.event === "step") {
+    if (ev.event === "step" && job.analyzing) {
+      // chép lời do chinhan bấm (thư viện): báo bằng toast, không thành bước của agent trong khung chat
+    } else if (ev.event === "step") {
       finish(job);
       job.items.push({ kind: "step", text: d.text || "", at: now, ops: 0, state: "now" });
       const m = String(d.text || "").match(/vòng (\d+)\/(\d+)/);
       if (m) job.round = Number(m[1]);
-      job.status = "running";
+      if (!d.job) job.status = "running"; // cảnh báo của render (có job) không phải agent chạy
     } else if (ev.event === "say") {
       job.items.push({ kind: "say", text: d.text || "", at: now });
+    } else if (ev.event === "op" && d.by === "user") {
+      // thao tác tay / thư viện: timeline tự vẽ, không tính vào bước của agent
     } else if (ev.event === "op") {
       if (d.op?.op === "undo") job.applied = Math.max(0, job.applied - 1);
       else {
@@ -131,7 +88,10 @@
       job.render = { job: d.job, progress: Number(d.progress) || 0, stage: d.stage || "" };
       if (d.frame) job.frame = d.frame;
     } else if (ev.event === "done") {
-      if (d.agent) {
+      if (d.analysis) {
+        finish(job);
+        job.analyzing = false;
+      } else if (d.agent) {
         finish(job);
         Object.assign(job, { status: "done", url: d.url || "", file: d.file || "", summary: d.summary || "" });
       } else if (d.job) {
@@ -140,7 +100,10 @@
         job.render = { job: d.job, progress: 1, stage: "Xong" };
       }
     } else if (ev.event === "error") {
-      if (d.agent) {
+      if (d.analysis) {
+        finish(job);
+        job.analyzing = false;
+      } else if (d.agent) {
         finish(job);
         job.status = d.cancelled ? "cancelled" : "error";
         job.error = d.error || "";
@@ -158,8 +121,17 @@
     return model || "Antigravity";
   }
 
+  // Bảng tiến độ Xuất MP4 (09e): khung đã render / tổng khung (24 khung/giây), thời gian còn lại ước theo tốc độ hiện tại.
+  function exportNums(progress, seconds, elapsedMs) {
+    const p = Math.max(0, Math.min(1, Number(progress) || 0));
+    const all = Math.max(1, Math.round((Number(seconds) || 0) * 24));
+    const left = p > 0.02 && elapsedMs > 0 ? Math.round(((elapsedMs / p) * (1 - p)) / 1000) : null;
+    const leftText = left == null ? "Đang ước tính" : left >= 60 ? `${Math.floor(left / 60)} phút ${left % 60} giây` : `${left} giây`;
+    return { pct: Math.round(p * 100), frames: `${Math.round(p * all)} / ${all}`, left: leftText };
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { TEMPLATES, CAPTIONS, editBody, chatBody, parseSse, newJob, reduce, steps, percent, undoOps, modelLabel };
+    module.exports = { editBody, chatBody, parseSse, newJob, reduce, steps, percent, undoOps, modelLabel, exportNums };
     return;
   }
 
@@ -170,33 +142,32 @@
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const ui = () => window.EmBongUI;
   const pv = () => window.PostView;
+  const lib = () => window.PostLibrary;
   const hhmmss = (t) => new Date(t).toTimeString().slice(0, 8);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const ring = (p, r = 8) => {
     const c = 2 * Math.PI * r;
     return `<svg class="ring" viewBox="0 0 22 22"><circle class="bg" cx="11" cy="11" r="${r}"/><circle class="fg" cx="11" cy="11" r="${r}" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${(c * (1 - p / 100)).toFixed(2)}"/></svg>`;
   };
+  const slug = (s) =>
+    String(s || "hau-ky").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "hau-ky";
 
   const st = {
-    mode: "start", // start | hien | nen | manual
-    src: "row",
-    rowId: "",
-    clips: [], // {url, name, on}
+    mode: "hien", // hien | nen | manual
     media: [],
     mediaDir: "",
-    template: AUTO,
-    caption: "K01",
-    run: "hien",
     model: null,
     job: null,
-    edits: {}, // id → {title, template, caption} của các bản dựng mở trong phiên này
+    edits: {}, // id → {title} của các bản dựng mở trong phiên này
     jobs: [],
     exportJob: "",
+    exp: null, // {id, at, name, seconds, progress, done, error}
     previewUrl: "",
     retryMs: 1000,
     revealMs: 35,
     reconnects: 0,
     ctrl: null,
+    waitAnalysis: null, // {resolve, reject} khi chờ chép lời cho thư viện
   };
 
   async function api(url, opts = {}) {
@@ -208,7 +179,9 @@
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const e = data.error?.message || (typeof data.detail === "string" ? data.detail : "") || data.error;
-      throw new Error(e || `HTTP ${res.status}`);
+      const err = new Error(e || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
     }
     return data;
   }
@@ -230,96 +203,67 @@
     st.mode = mode;
     $("#postAgent").classList.toggle("hidden", mode === "manual");
     $("#postManual").classList.toggle("hidden", mode !== "manual");
-    $("#postAgent").dataset.mode = mode === "manual" ? "start" : mode;
+    $("#postAgent").dataset.mode = mode === "manual" ? "hien" : mode;
     if (mode === "nen") loadJobs();
     paint();
   }
 
-  // ---------- màn bắt đầu ----------
-  function renderSource() {
-    $("#paSrcSeg").querySelectorAll("[data-pa-src]").forEach((b) => b.classList.toggle("is-active", b.dataset.paSrc === st.src));
-    const sel = $("#paSrcSelect");
-    sel.classList.toggle("hidden", st.src === "import");
-    if (st.src === "row") {
-      const rows = pv()?.rowsWithClips() || [];
-      sel.innerHTML = rows.length
-        ? `<option value="">Chọn luồng…</option>` +
-          rows.map(({ r, i }) => `<option value="${esc(r.id)}" ${r.id === st.rowId ? "selected" : ""}>${esc(pv().rowLabel(r, i))}</option>`).join("")
-        : `<option value="">Chưa có luồng nào có clip</option>`;
-    } else if (st.src === "media") {
-      const vids = st.media.filter((m) => m.type === "video");
-      sel.innerHTML = vids.length
-        ? `<option value="">Thêm video từ Thư viện…</option>` + vids.map((m) => `<option value="${esc(m.url)}">${esc(m.name)}</option>`).join("")
-        : `<option value="">Thư viện chưa có video</option>`;
-    }
-  }
-
-  function renderClips() {
-    const on = st.clips.filter((c) => c.on).length;
-    $("#paClipChip").textContent = st.clips.length ? `${on}/${st.clips.length} clip` : "Chưa có clip";
-    $("#paClips").innerHTML = st.clips.length
-      ? st.clips
-          .map(
-            (c, i) => `<button class="cpk${c.on ? " on" : " off"}" data-pa-clip="${i}" title="${esc(c.name)} · bấm để chọn / bỏ">
-              <video src="${esc(c.url)}#t=0.5" muted preload="metadata"></video><span class="ck">${ic("check")}</span>Clip ${i + 1}</button>`
-          )
-          .join("")
-      : `<span class="hint-txt">Chọn luồng, thêm video từ Thư viện hoặc Nhập MP4.</span>`;
-  }
-
-  function renderPicks() {
-    $("#paTplGrid").innerHTML =
-      `<button class="tpl auto${st.template === AUTO ? " on" : ""}" data-pa-tpl="${AUTO}" title="Agent chọn theo skill Đạo diễn của luồng"><b>${ic("wand-sparkles")} Agent chọn</b><span>theo luồng</span></button>` +
-      TEMPLATES.map((t) => `<button class="tpl${st.template === t.id ? " on" : ""}" data-pa-tpl="${t.id}" title="${esc(t.name)}"><b>${esc(t.name)}</b><span>${t.dur}</span></button>`).join("");
-    $("#paTplChip").textContent = st.template === AUTO ? "Agent chọn" : tplName(st.template);
-    $("#paCapGrid").innerHTML = CAPTIONS.map(
-      (c) =>
-        `<button class="capk${st.caption === c.id ? " on" : ""}${c.off ? " off" : ""}" data-pa-cap="${c.id}" title="${c.id} · ${esc(c.name)}${c.off ? " · chờ GĐ H6" : ""}" ${c.off ? "disabled" : ""}>
-          <span class="tile${c.id === "K15" ? " k15-tile" : ""}">${c.html}</span><span class="nm"><b>${c.id}</b>${esc(c.name)}</span></button>`
-    ).join("");
-    $("#paCapChip").textContent = `${st.caption} ${capName(st.caption)}`;
-    $("#paRunSeg").querySelectorAll("[data-pa-run]").forEach((b) => b.classList.toggle("is-active", b.dataset.paRun === st.run));
-  }
-
-  function pickRow(id) {
-    const row = (ui()?.getRows() || []).find((r) => r.id === id);
-    st.rowId = id || "";
-    st.clips = row ? pv().rowClips(row).map((c) => ({ url: c.url, name: c.name, on: true })) : [];
-    renderClips();
-  }
-
-  function title() {
-    const rows = pv()?.rowsWithClips() || [];
-    const hit = st.src === "row" && rows.find(({ r }) => r.id === st.rowId);
-    if (hit) return hit.r.productTitle || pv().rowLabel(hit.r, hit.i);
-    return st.clips.find((c) => c.on)?.name || "Video mới";
-  }
-
-  async function startEdit() {
-    const btn = $("#btnPaStart");
-    if (btn.disabled) return;
-    if (!st.clips.some((c) => c.on)) return ui()?.showToast("Chưa chọn clip nào", true);
-    const text = $("#paText").value.trim() || "Dựng video này theo mẫu và kiểu phụ đề đã chọn.";
-    btn.disabled = true;
+  // ---------- mở clip: vào thẳng timeline (#108) ----------
+  async function openClips(clips, opts = {}) {
+    if (!clips.length) return;
     try {
       if (!st.mediaDir) st.mediaDir = (await api("/admin/status")).media_dir || "";
-      const pick = { template: st.template, caption: st.caption };
-      const name = title();
-      const source = st.src === "row" && st.rowId ? `row:${st.rowId}` : st.src;
-      const edit = await api("/flowfit/api/post/edits", { method: "POST", body: editBody(st.clips, { ...pick, title: name, source }, st.mediaDir) });
-      const job = newJob({ id: edit.id, title: name, source, ...pick });
-      job.thumb = st.clips.find((c) => c.on).url; // khung tạm ở chế độ Nền khi chưa có bản nháp
-      st.edits[edit.id] = { title: name, template: pick.template, caption: pick.caption };
-      job.items.push({ kind: "user", text });
+      const title = opts.title || clips[0].name || "Video mới";
+      const source = opts.source || "";
+      const edit = await api("/flowfit/api/post/edits", { method: "POST", body: editBody(clips, { title, source }, st.mediaDir) });
+      const job = newJob({ id: edit.id, title, source, clips: clips.length });
+      job.thumb = clips[0].url; // khung tạm ở chế độ Nền khi chưa có bản nháp
+      st.edits[edit.id] = { title };
       openJob(job, edit);
-      await api(editUrl(edit.id, "/chat"), { method: "POST", body: chatBody(text, pick, await model()) });
-      $("#paText").value = "";
-      setMode(st.run);
+      if (st.mode !== "hien") setMode("hien");
+      else paint();
+      lib()?.refresh();
     } catch (err) {
       ui()?.showToast(`Hậu kỳ: ${err.message}`, true);
-    } finally {
-      btn.disabled = false;
     }
+  }
+
+  // Dựng video mới: timeline trống, kéo clip từ Nguồn vào
+  function blank() {
+    if (st.ctrl) st.ctrl.abort();
+    st.ctrl = null;
+    st.job = null;
+    st.previewUrl = "";
+    window.PostTimeline?.load(null, { url: "" });
+    setMode("hien");
+  }
+
+  // Chép lời (Whisper) cho thư viện: có analysis.json thì xong ngay, chưa có thì POST /analyze rồi chờ stream báo xong.
+  async function ensureAnalysis() {
+    const job = st.job;
+    if (!job) throw new Error("Chưa có bản dựng");
+    try {
+      await api(editUrl(job.id, "/analysis"));
+      return;
+    } catch (err) {
+      if (err.status !== 404) throw err;
+    }
+    if (!st.waitAnalysis) {
+      job.analyzing = true;
+      const wait = new Promise((resolve, reject) => (st.waitAnalysis = { resolve, reject }));
+      wait.catch(() => {}).finally(() => (st.waitAnalysis = null));
+      st.waitAnalysis.promise = wait;
+      try {
+        await api(editUrl(job.id, "/analyze"), { method: "POST" });
+      } catch (err) {
+        job.analyzing = false;
+        st.waitAnalysis.reject(err);
+        return wait;
+      }
+      ui()?.showToast("Đang chép lời các clip…");
+      paint();
+    }
+    return st.waitAnalysis.promise;
   }
 
   // ---------- stream sống ở mức app ----------
@@ -367,10 +311,18 @@
   function onEvent(job, ev) {
     const before = job.status;
     if (!reduce(job, ev)) return;
-    if (ev.event === "op") window.PostTimeline?.onOp(ev.data);
-    if ((ev.event === "say" || ev.event === "step") && ev.data?.plan) window.PostTimeline?.setPlan(ev.data.plan);
+    const d = ev.data || {};
+    if (ev.event === "op") window.PostTimeline?.onOp(d), lib()?.refresh();
+    if ((ev.event === "say" || ev.event === "step") && d.plan) window.PostTimeline?.setPlan(d.plan);
     if (ev.event === "say") reveal();
     if (ev.event === "render" || ev.event === "done") loadJobs();
+    if (d.analysis && st.waitAnalysis && st.job === job) {
+      ev.event === "done" ? st.waitAnalysis.resolve() : st.waitAnalysis.reject(new Error(d.error || "chép lời lỗi"));
+    }
+    if (st.exp && d.job === st.exp.id) {
+      if (ev.event === "render") st.exp.progress = Number(d.progress) || 0;
+      if (ev.event === "error") st.exp.error = d.error || "lỗi";
+    }
     const r = job.lastRender;
     if (st.exportJob && r && r.job === st.exportJob) {
       st.exportJob = "";
@@ -417,13 +369,14 @@
   async function sendChat(text) {
     const job = st.job;
     text = String(text || "").trim();
-    if (!job || !text) return;
+    if (!text) return;
+    if (!job) return ui()?.showToast("Thêm clip vào timeline trước (tab Nguồn)", true);
     job.items.push({ kind: "user", text });
     job.status = "running";
     job.render = null; // vòng mới: % tính lại từ lần render kế tiếp
     paint();
     try {
-      await api(editUrl(job.id, "/chat"), { method: "POST", body: chatBody(text, null, await model()) });
+      await api(editUrl(job.id, "/chat"), { method: "POST", body: chatBody(text, await model()) });
     } catch (err) {
       ui()?.showToast(`Gửi agent lỗi: ${err.message}`, true);
     }
@@ -453,11 +406,18 @@
   }
 
   async function render(save) {
-    if (!st.job) return;
+    if (!st.job) return ui()?.showToast("Chưa có bản dựng để xuất", true);
+    if (st.exp && !st.exp.done && !st.exp.error) return showExport(true);
     try {
       const r = await api(editUrl(st.job.id, "/render"), { method: "POST" });
-      if (save) st.exportJob = r.id;
+      if (save) {
+        st.exportJob = r.id;
+        const d = new Date();
+        const p2 = (n) => String(n).padStart(2, "0");
+        st.exp = { id: r.id, at: Date.now(), name: `${slug(st.job.title)}_${p2(d.getMonth() + 1)}${p2(d.getDate())}.mp4`, seconds: window.PostTimeline?.total() || 0, progress: 0, done: false, error: "", open: true };
+      }
       ui()?.showToast(save ? "Đang xuất MP4…" : "Đang dựng bản xem thử…");
+      paint();
     } catch (err) {
       ui()?.showToast(`Hậu kỳ: ${err.message}`, true);
     }
@@ -473,8 +433,11 @@
       const saved = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(saved.error?.message || `HTTP ${res.status}`);
       st.job.url = saved.url;
+      if (st.exp) Object.assign(st.exp, { done: true, progress: 1, saved: saved.name });
       notify(`Đã xuất ${saved.name} vào Thư viện`, false);
+      paint();
     } catch (err) {
+      if (st.exp) st.exp.error = err.message;
       ui()?.showToast(`Lưu vào Thư viện lỗi: ${err.message}`, true);
     }
   }
@@ -500,23 +463,25 @@
   // ---------- vẽ ----------
   function paint() {
     paintNav();
-    if (st.mode === "start" || st.mode === "manual") return;
+    if (st.mode === "manual") return;
     paintTop();
     if (st.mode === "hien") paintHien();
     else paintNen();
   }
 
+  const exporting = () => Boolean(st.exp && !st.exp.done && !st.exp.error);
+
   function paintNav() {
     const nav = document.querySelector('.nav-item[data-view="post"]');
     if (!nav) return;
     const job = st.job;
-    const running = Boolean(job && job.status === "running");
+    const running = Boolean(job && (job.status === "running" || exporting()));
     nav.classList.toggle("has-job", running);
     let prog = nav.querySelector(".nav-prog");
     if (!running) return prog?.remove();
     if (!prog) nav.insertAdjacentHTML("beforeend", `<span class="nav-prog"></span>`), (prog = nav.querySelector(".nav-prog"));
-    const p = percent(job);
-    prog.title = `Đang dựng · ${job.title} · ${stageText(job)}`;
+    const p = exporting() ? Math.round(st.exp.progress * 100) : percent(job);
+    prog.title = `${exporting() ? "Đang xuất MP4" : "Đang dựng"} · ${job.title} · ${stageText(job)}`;
     prog.innerHTML = `${ring(p)}<span>${p}%</span>`;
     const peek = $("#paPeek");
     if (!peek.classList.contains("hidden")) paintPeek();
@@ -528,6 +493,7 @@
     if (job.status === "cancelled") return "Đã dừng";
     if (job.status === "error") return "Lỗi";
     if (job.render && job.render.progress < 1) return `Render ${percent(job)}%`;
+    if (job.status === "idle") return "Dựng tay";
     return current(job)?.text || "Đang chờ agent";
   }
 
@@ -539,16 +505,55 @@
     $("#paPeekBar").style.width = `${percent(job)}%`;
   }
 
+  function sourceLabel(job) {
+    const src = String(job.source || "");
+    if (src.startsWith("row:")) {
+      const hit = (pv()?.rowsWithClips() || []).find(({ r }) => `row:${r.id}` === src);
+      if (hit) return `Luồng ${hit.i + 1}`;
+    }
+    return { media: "Thư viện", import: "Máy" }[src] || "";
+  }
+
   function paintTop() {
     const job = st.job;
     $("#paModeSeg").querySelectorAll("[data-pa-mode]").forEach((b) => b.classList.toggle("is-active", b.dataset.paMode === st.mode));
     if (st.mode === "nen") {
       const n = (s) => st.jobs.filter((j) => j.status === s).length;
       $("#paTopInfo").innerHTML = `<span><strong>${n("running")}</strong> đang chạy</span><span><strong>${n("queued")}</strong> chờ</span><span class="is-done"><strong>${n("done")}</strong> xong</span>`;
-    } else $("#paTopInfo").innerHTML = job ? `<span><strong>${esc(job.title)}</strong></span>` : "";
-    $("#paTplLabel").textContent = job ? (job.template === AUTO ? "Agent chọn" : tplName(job.template)) : "—";
-    $("#paCapLabel").textContent = job ? `${job.caption} ${capName(job.caption)}` : "—";
+    }
+    const clips = (window.PostTimeline?.state.edit?.clips || []).length || job?.clips || 0;
+    const from = job ? sourceLabel(job) : "";
+    $("#paClipName").innerHTML = job
+      ? `<span class="ph"></span><b>${esc(job.title || "Bản dựng")}</b><span class="sub">${esc([from, clips ? `${clips} clip` : ""].filter(Boolean).join(" · "))}</span>`
+      : `<span class="sub">Video mới · kéo clip từ Nguồn</span>`;
+    $("#btnPaCancel").classList.toggle("hidden", !job || job.status !== "running");
     $("#btnPaCancel").disabled = !job || job.status !== "running";
+    paintExport();
+  }
+
+  function paintExport() {
+    const btn = $("#btnPaExport");
+    const e = st.exp;
+    const on = exporting();
+    btn.classList.toggle("is-exporting", on);
+    const html = on
+      ? `${ic("loader-circle")}<span>Đang xuất ${Math.round(e.progress * 100)}%</span><span class="fill" style="width:${Math.round(e.progress * 100)}%"></span>`
+      : `${ic("download")}<span>Xuất MP4</span>`;
+    if (btn.dataset.html !== html) (btn.innerHTML = html), (btn.dataset.html = html);
+    const pop = $("#paExpPop");
+    pop.classList.toggle("hidden", !e || !e.open || st.mode !== "hien");
+    if (!e) return;
+    const n = exportNums(e.done ? 1 : e.progress, e.seconds, Date.now() - e.at);
+    $("#paExpHead").textContent = e.error ? "Xuất MP4 lỗi" : e.done ? "Đã xuất MP4" : "Đang xuất MP4";
+    pop.classList.toggle("is-done", e.done);
+    pop.classList.toggle("is-fail", Boolean(e.error));
+    $("#paExpName").textContent = e.saved || e.name;
+    $("#paExpMeta").textContent = `1080×1920 · 24 khung/giây · ${window.PostTimeline?.fmt(e.seconds) || ""}`;
+    $("#paExpBar").style.width = `${n.pct}%`;
+    $("#paExpFrames").innerHTML = `Khung <b>${n.frames}</b>`;
+    $("#paExpLeft").innerHTML = e.done || e.error ? "" : n.left === "Đang ước tính" ? "Đang ước tính thời gian…" : `Còn khoảng <b>${n.left}</b>`;
+    $("#paExpPct").textContent = `${n.pct}%`;
+    $("#paExpNote").textContent = e.error ? e.error : e.done ? "Đã lưu vào Thư viện." : "Vẫn sửa được timeline; bản đang xuất giữ đúng lúc bấm Xuất. Xong sẽ vào Thư viện.";
   }
 
   function stepsHtml(job) {
@@ -569,17 +574,23 @@
     paintChat();
   }
 
+  const HELLO = `<div class="m-agent"><div class="who">${ic("bot")}Agent</div>Bạn tự kéo thả như CapCut. Cần mình làm hộ thì nói, mình bấm đúng các nút trên màn này.</div>`;
+  const EXAMPLES = `<div class="empty-hint"><b>Ví dụ</b>"Thêm hook 2 giây đầu" · "Phụ đề karaoke" · "Nhạc nhẹ hơn" · "Cắt khoảng lặng clip 2"</div>`;
+
   function paintChat() {
     const job = st.job;
-    if (!job || st.mode !== "hien") return;
-    const all = steps(job);
+    if (st.mode !== "hien") return;
+    const all = job ? steps(job) : [];
     const done = all.filter((s) => s.state !== "now").length;
-    $("#paStepsSum").innerHTML = `${ic("list-checks")}<b>${done}/${all.length}</b> bước<span class="bar-s"><i style="width:${all.length ? (done / all.length) * 100 : 0}%"></i></span><span>Đã áp <b>${job.applied}</b> thao tác</span>`;
-    let html = "";
+    $("#paActing").classList.toggle("hidden", !job || job.status !== "running");
+    $("#paStepsSum").classList.toggle("hidden", !all.length);
+    $("#paStepsSum").innerHTML = job ? `${ic("list-checks")}<b>${done}/${all.length}</b> bước<span class="bar-s"><i style="width:${all.length ? (done / all.length) * 100 : 0}%"></i></span><span>Đã áp <b>${job.applied}</b> thao tác</span>` : "";
+    let html = HELLO;
     let open = false;
     // undo của server lùi thao tác mới nhất trước: chỉ bước cuối còn thao tác mới hoàn tác đúng được
-    const last = job.items.findLastIndex((it) => it.kind === "step" && it.ops && it.state !== "undone");
-    job.items.forEach((it, i) => {
+    const items = job ? job.items : [];
+    const last = items.findLastIndex((it) => it.kind === "step" && it.ops && it.state !== "undone");
+    items.forEach((it, i) => {
       if (it.kind !== "step" && open) (html += `</div>`), (open = false);
       if (it.kind === "user") html += `<div class="m-user">${esc(it.text)}</div>`;
       else if (it.kind === "say") {
@@ -595,10 +606,13 @@
       }
     });
     if (open) html += `</div>`;
-    if (job.status === "done") html += `<div class="applied">${ic("circle-check")}Xong · đã áp <b>${job.applied}</b> thao tác${job.url ? " · bản cuối trong Thư viện" : ""}</div>`;
-    else if (job.status !== "running") html += `<div class="applied is-fail">${ic("circle-alert")}${esc(job.error || "Agent dừng")}</div>`;
+    if (job && job.status === "done") html += `<div class="applied">${ic("circle-check")}Xong · đã áp <b>${job.applied}</b> thao tác${job.url ? " · bản cuối trong Thư viện" : ""}</div>`;
+    else if (job && (job.status === "error" || job.status === "cancelled")) html += `<div class="applied is-fail">${ic("circle-alert")}${esc(job.error || "Agent dừng")}</div>`;
+    if (!items.some((it) => it.kind === "user")) html += EXAMPLES;
     const box = $("#paMsgs");
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    if (box.dataset.html === html) return;
+    box.dataset.html = html;
     box.innerHTML = html;
     if (atEnd) box.scrollTop = box.scrollHeight;
   }
@@ -612,8 +626,8 @@
     const frame = job.frame ? `<img src="${esc(job.frame.startsWith("/files/") ? `/flowfit${job.frame}` : job.frame)}" alt="" />` : job.draft || job.thumb ? `<video src="${esc(job.draft || job.thumb)}#t=1" muted preload="metadata"></video>` : "";
     const fr = $("#paJobFrame");
     if (fr.dataset.src !== frame) (fr.innerHTML = `${frame}<span class="v-live"><i></i>Khung mới nhất</span>`), (fr.dataset.src = frame);
-    $("#paJobTitle").innerHTML = `${esc(job.title)} <span class="badge badge-idle">${esc(job.template === AUTO ? "Agent chọn" : tplName(job.template))}</span><span class="badge badge-idle">${esc(job.caption)}</span>`;
-    const rendering = job.render && job.render.progress < 1 && job.status === "running";
+    $("#paJobTitle").innerHTML = `${esc(job.title)}${sourceLabel(job) ? ` <span class="badge badge-idle">${esc(sourceLabel(job))}</span>` : ""}`;
+    const rendering = job.render && job.render.progress < 1;
     $("#paJobStage").innerHTML = rendering ? `Render ${percent(job)}% <small>· ${esc(job.render.stage)}</small>` : esc(stageText(job));
     $("#paJobBar").style.width = `${job.status === "done" ? 100 : percent(job)}%`;
     $("#paJobMeta").innerHTML = `<span>Tự xem lại <b>vòng ${job.round || 0}/3</b></span><span>Đã áp <b>${job.applied}</b> thao tác</span>`;
@@ -648,99 +662,37 @@
   // ---------- mở tab ----------
   async function show() {
     if (st.mode === "manual") return;
-    if (st.mode !== "start") return paint();
+    paint();
     try {
       const [status, media] = await Promise.all([api("/admin/status"), api("/admin/media")]);
       st.mediaDir = status.media_dir || "";
       st.media = media.media || [];
     } catch {
-      // vẫn mở màn; báo lỗi khi bấm Bắt đầu dựng
+      // vẫn mở màn; báo lỗi khi thêm clip
     }
-    if (st.src === "row" && !st.rowId && !st.clips.length) {
-      const first = pv()?.rowsWithClips()[0];
-      if (first) pickRow(first.r.id);
-    }
-    renderSource();
-    renderClips();
-    renderPicks();
-    model();
+    lib()?.show();
+    model().then(() => st.mode === "hien" && paintHien());
   }
 
   // ---------- sự kiện ----------
   function bind() {
-    $("#paSrcSeg").addEventListener("click", (e) => {
-      const b = e.target.closest("[data-pa-src]");
-      if (!b) return;
-      if (b.dataset.paSrc === "import") return $("#paImportInput").click();
-      st.src = b.dataset.paSrc;
-      renderSource();
-    });
-    $("#paSrcSelect").addEventListener("change", (e) => {
-      const v = e.target.value;
-      if (!v) return;
-      if (st.src === "row") pickRow(v);
-      else {
-        const m = st.media.find((x) => x.url === v);
-        if (st.rowId) (st.rowId = ""), (st.clips = []);
-        st.clips.push({ url: v, name: m ? m.name : v, on: true });
-        e.target.value = "";
-        renderClips();
-      }
-    });
-    $("#paImportInput").addEventListener("change", async (e) => {
-      for (const f of [...e.target.files]) {
-        try {
-          const saved = await pv().upload(f);
-          if (st.rowId) (st.rowId = ""), (st.clips = []);
-          st.clips.push({ url: saved.url, name: saved.name, on: true });
-        } catch (err) {
-          ui()?.showToast(`Không nhập được ${f.name}: ${err.message}`, true);
-        }
-      }
-      e.target.value = "";
-      renderClips();
-    });
-    $("#paClips").addEventListener("click", (e) => {
-      const b = e.target.closest("[data-pa-clip]");
-      if (!b) return;
-      const c = st.clips[Number(b.dataset.paClip)];
-      c.on = !c.on;
-      renderClips();
-    });
-    $("#paTplGrid").addEventListener("click", (e) => {
-      const b = e.target.closest("[data-pa-tpl]");
-      if (b) (st.template = b.dataset.paTpl), renderPicks();
-    });
-    $("#paCapGrid").addEventListener("click", (e) => {
-      const b = e.target.closest("[data-pa-cap]:not([disabled])");
-      if (b) (st.caption = b.dataset.paCap), renderPicks();
-    });
-    $("#paRunSeg").addEventListener("click", (e) => {
-      const b = e.target.closest("[data-pa-run]");
-      if (b) (st.run = b.dataset.paRun), renderPicks();
-    });
-    $("#paQuick").addEventListener("click", (e) => {
-      const c = e.target.closest(".chip");
-      if (!c) return;
-      const t = $("#paText");
-      t.value = [t.value.trim(), c.textContent.trim().toLowerCase()].filter(Boolean).join(", ");
-      t.focus();
-    });
-    $("#btnPaStart").addEventListener("click", startEdit);
-    $("#btnPaManual").addEventListener("click", () => setMode("manual"));
     $("#btnPostAgent").addEventListener("click", () => {
-      setMode(st.job ? "hien" : "start");
+      setMode("hien");
       show();
     });
     $("#btnPaNew").addEventListener("click", () => {
-      setMode("start");
+      blank();
       show();
     });
     $("#paModeSeg").addEventListener("click", (e) => {
       const b = e.target.closest("[data-pa-mode]");
-      if (b && st.job) setMode(b.dataset.paMode);
+      if (b) setMode(b.dataset.paMode);
     });
     $("#btnPaExport").addEventListener("click", () => render(true));
+    $("#btnPaExpHide").addEventListener("click", () => {
+      if (st.exp) st.exp.open = false;
+      paintExport();
+    });
     $("#btnPaCancel").addEventListener("click", cancel);
     $("#btnPaStop").addEventListener("click", cancel);
     $("#btnPaOpenHien").addEventListener("click", () => setMode("hien"));
@@ -748,10 +700,6 @@
     $("#paMsgs").addEventListener("click", (e) => {
       const b = e.target.closest("[data-pa-undo]");
       if (b) undoStep(Number(b.dataset.paUndo));
-    });
-    $("#paQuickHien").addEventListener("click", (e) => {
-      const c = e.target.closest(".chip");
-      if (c) sendChat(c.textContent);
     });
     const composer = (input, btn) => {
       const go = () => {
@@ -772,6 +720,7 @@
         setMode("hien");
       }
     });
+    setInterval(() => exporting() && paintExport(), 1000); // "Còn khoảng" chạy theo giờ kể cả khi chưa có sự kiện mới
 
     // sidebar: rê chuột lên Hậu kỳ khi có job → thẻ job nhỏ; bấm thẻ mở chế độ Nền
     const nav = document.querySelector('.nav-item[data-view="post"]');
@@ -797,10 +746,10 @@
     });
   }
 
-  window.PostAgent = { show, state: st, setMode, manual: () => setMode("manual") };
+  window.PostAgent = { show, state: st, setMode, manual: () => setMode("manual"), openClips, ensureAnalysis, blank };
   document.addEventListener("DOMContentLoaded", () => {
     if (!$("#postAgent")) return;
     bind();
-    renderPicks();
+    paint();
   });
 })();

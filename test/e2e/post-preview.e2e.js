@@ -165,7 +165,7 @@ async function main() {
     const renderPng = path.join(dataDir, "render-1.7.png");
     execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", String(Math.floor(AT * 24) / 24 - 0.001), "-i", path.join(dataDir, "flowfit", "post", edit.id, `render-${job.id}`, "hau_ky.mp4"), "-frames:v", "1", renderPng]);
 
-    // 2) Chrome mở app, mở bản dựng vừa tạo qua màn Bắt đầu dựng (POST /edits thật, /chat bị chặn)
+    // 2) Chrome mở app, mở luồng ở tab Nguồn (POST /edits thật, /chat bị chặn)
     const cdpPort = await freePort();
     chrome = spawn(CHROME, ["--headless=new", "--no-sandbox", "--hide-scrollbars", "--autoplay-policy=no-user-gesture-required",
       `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${profile}`, `--window-size=${W},${H}`, "about:blank"], { stdio: "ignore" });
@@ -211,8 +211,8 @@ async function main() {
     let id = "";
     await check("Hậu kỳ Hiện: một <hyperframes-player>, không còn Nháp sống / Bản render / Xem thử", async () => {
       await ev(`document.querySelector('.nav-item[data-view="post"]').click()`);
-      await waitFor(`document.querySelectorAll('#paClips .cpk.on').length===2`);
-      await ev(`document.querySelector('#paText').value='Dựng thử'; document.querySelector('#btnPaStart').click()`);
+      await waitFor(`document.querySelector('[data-open-row]')`);
+      await ev(`document.querySelector('[data-open-row]').click()`); // #108: Nguồn · Mở luồng, vào thẳng timeline
       await waitFor(`document.querySelector('#postAgent').dataset.mode==='hien' && window.PostAgent.state.job`);
       id = await ev(`return window.PostAgent.state.job.id`);
       const s = await ev(`const h=document.querySelector('#paHien').innerText + document.querySelector('#postAgent .hk-top').innerText;
@@ -302,6 +302,11 @@ async function main() {
       await sleep(800);
       const { data } = await send("Page.captureScreenshot", { format: "png" });
       fs.writeFileSync(path.join(OUT, "107-hau-ky-xem-truoc.png"), Buffer.from(data, "base64"));
+      // #108: cùng màn với FlowFit thật (thư viện từ library.json thật), theme tối như mockup 09
+      await ev(`document.documentElement.dataset.theme='dark'; document.querySelector('[data-lib-tab="chu"]').click()`);
+      await sleep(800);
+      const dark = await send("Page.captureScreenshot", { format: "png" });
+      fs.writeFileSync(path.join(OUT, "108-flowfit-that.png"), Buffer.from(dark.data, "base64"));
     }
     if (errors.length) console.log(`  lỗi JS trang: ${errors.join(" | ")}`);
     ws.close();

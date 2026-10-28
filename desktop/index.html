@@ -748,75 +748,45 @@
 
         <!-- VIEW: HẬU KỲ -->
         <section class="view-panel" id="view-post">
-          <div class="pa" id="postAgent" data-mode="start">
+          <div class="pa" id="postAgent" data-mode="hien">
             <header class="topbar hk-top">
               <div class="topbar-left">
                 <h1 class="view-title">Hậu kỳ</h1>
-                <div class="seg pa-run" role="group" id="paModeSeg" title="Hiện: xem agent dựng · Nền: chạy ngầm, trả MP4 vào Thư viện">
+                <div class="seg" role="group" id="paModeSeg" title="Hiện: dựng trên timeline · Nền: chạy ngầm, trả MP4 vào Thư viện">
                   <button class="seg-btn" data-pa-mode="hien"><i data-lucide="monitor-play"></i>Hiện</button>
                   <button class="seg-btn" data-pa-mode="nen"><i data-lucide="layers"></i>Nền</button>
                 </div>
-                <div class="stat-inline pa-run" id="paTopInfo"></div>
-                <div class="stat-inline pa-start-only"><span>Video mới</span></div>
+                <span class="clip-name" id="paClipName" title="Clip đang dựng"></span>
+                <div class="stat-inline pa-nen-only" id="paTopInfo"></div>
               </div>
               <div class="topbar-actions">
-                <span class="sel-label pa-run" title="Mẫu dựng"><i data-lucide="layout-template"></i>Mẫu <b id="paTplLabel">—</b></span>
-                <span class="sel-label pa-run" title="Kiểu phụ đề"><i data-lucide="captions"></i>Phụ đề <b id="paCapLabel">—</b></span>
-                <span class="tsep pa-run"></span>
-                <button class="btn btn-primary pa-run" id="btnPaExport" title="Render bản dựng hiện tại vào Thư viện"><i data-lucide="download"></i><span>Xuất MP4</span></button>
-                <button class="btn btn-danger-soft pa-run" id="btnPaCancel" title="Dừng agent, giữ các thao tác đã áp"><i data-lucide="circle-stop"></i><span>Dừng agent</span></button>
-                <button class="btn pa-nen-only" id="btnPaNew" title="Chọn clip, mẫu, kiểu phụ đề cho video mới"><i data-lucide="plus"></i><span>Dựng video mới</span></button>
-                <button class="btn btn-ghost pa-start-only" id="btnPaManual" title="Ghép clip, nhạc, khóa giọng bằng tay như trước"><i data-lucide="scissors"></i><span>Dựng tay</span></button>
+                <button class="btn btn-danger-soft hidden" id="btnPaCancel" title="Dừng agent, giữ các thao tác đã làm"><i data-lucide="circle-stop"></i><span>Dừng agent</span></button>
+                <button class="btn pa-nen-only" id="btnPaNew" title="Mở timeline trống, kéo clip từ Nguồn vào"><i data-lucide="plus"></i><span>Dựng video mới</span></button>
+                <div class="exp-wrap pa-hien-only">
+                  <button class="btn btn-primary" id="btnPaExport" title="Render 1080×1920 từ đúng timeline này, lưu vào Thư viện"><i data-lucide="download"></i><span>Xuất MP4</span></button>
+                  <div class="hk-pop exp-pop hidden" id="paExpPop" role="status">
+                    <div class="hd"><i data-lucide="loader-circle"></i><span id="paExpHead">Đang xuất MP4</span></div>
+                    <div class="file"><span class="ph"></span><div><b id="paExpName"></b><span id="paExpMeta"></span></div></div>
+                    <div class="bar-l"><i id="paExpBar"></i></div>
+                    <div class="nums"><span id="paExpFrames"></span><span id="paExpLeft"></span><b id="paExpPct">0%</b></div>
+                    <p id="paExpNote">Vẫn sửa được timeline; bản đang xuất giữ đúng lúc bấm Xuất. Xong sẽ vào Thư viện.</p>
+                    <div class="row"><button class="btn btn-ghost" id="btnPaExpHide" title="Ẩn, xuất tiếp ở nền">Ẩn</button></div>
+                  </div>
+                </div>
               </div>
             </header>
 
-            <!-- màn bắt đầu: nguồn, mẫu, phụ đề, chat -->
-            <div class="src-wrap pa-start" id="paStart">
-              <details class="card pick" open>
-                <summary><span class="n">1</span><span class="ttl">Clip</span><span class="chip" id="paClipChip"></span><span class="grow"></span><i data-lucide="chevron-down" class="chev"></i></summary>
-                <div class="body">
-                  <div class="src-row">
-                    <div class="seg" role="group" id="paSrcSeg">
-                      <button class="seg-btn is-active" data-pa-src="row" title="Clip của một luồng trong Sản xuất"><i data-lucide="layout-list"></i>Luồng</button>
-                      <button class="seg-btn" data-pa-src="media" title="Video trong Thư viện"><i data-lucide="images"></i>Thư viện</button>
-                      <button class="seg-btn" data-pa-src="import" title="Nhập clip MP4 từ máy"><i data-lucide="upload"></i>Nhập</button>
-                    </div>
-                    <select class="select" id="paSrcSelect" title="Chọn nguồn clip"></select>
-                    <input type="file" id="paImportInput" accept="video/mp4,video/webm" multiple hidden />
-                    <span class="grow"></span>
-                    <div class="clips-pick" id="paClips"></div>
-                  </div>
+            <!-- chế độ Hiện (#108, mockup docs/mockups/hau-ky-capcut.html): thư viện kéo thả + xem trước + timeline + trợ lý -->
+            <div class="pa-hien hk-ed" id="paHien">
+              <div class="card lib-rail" id="paRail"></div>
+              <div class="card lib" id="paLib">
+                <div class="lib-head">
+                  <span class="card-title" id="paLibTitle">Nguồn</span>
+                  <label class="search"><i data-lucide="search"></i><input class="input" id="paLibSearch" placeholder="Tìm trong nguồn…" /></label>
                 </div>
-              </details>
-
-              <details class="card pick" open>
-                <summary><span class="n">2</span><span class="ttl">Mẫu dựng</span><span class="chip" id="paTplChip"></span><span class="grow"></span><i data-lucide="chevron-down" class="chev"></i></summary>
-                <div class="body"><div class="tpl-grid" id="paTplGrid"></div></div>
-              </details>
-
-              <details class="card pick" open>
-                <summary><span class="n">3</span><span class="ttl">Phụ đề</span><span class="chip" id="paCapChip"></span><span class="grow"></span><i data-lucide="chevron-down" class="chev"></i></summary>
-                <div class="body"><div class="cap-grid" id="paCapGrid"></div></div>
-              </details>
-
-              <div class="card start">
-                <textarea class="textarea" id="paText" placeholder="Bảo agent dựng… ví dụ: hook mạnh, phụ đề karaoke, CTA giỏ hàng"></textarea>
-                <div class="row">
-                  <div class="quick" id="paQuick">
-                    <span class="chip">Hook mạnh</span><span class="chip">Có nhạc</span><span class="chip">CTA giỏ hàng</span><span class="chip">Dưới 25 giây</span>
-                  </div>
-                  <span class="grow"></span>
-                  <div class="seg" role="group" id="paRunSeg" title="Hiện: xem agent dựng · Nền: chạy ngầm">
-                    <button class="seg-btn is-active" data-pa-run="hien"><i data-lucide="monitor-play"></i>Hiện</button>
-                    <button class="seg-btn" data-pa-run="nen"><i data-lucide="layers"></i>Nền</button>
-                  </div>
-                  <button class="btn btn-primary" id="btnPaStart"><i data-lucide="wand-sparkles"></i><span>Bắt đầu dựng</span></button>
-                </div>
+                <div class="lib-body" id="paLibBody"></div>
+                <input type="file" id="paImportInput" accept="video/mp4,video/webm" multiple hidden />
               </div>
-            </div>
-
-            <!-- chế độ Hiện: xem trước 9:16 + timeline + con trỏ agent (post-timeline.js) + khung chat agent -->
-            <div class="pa-hien" id="paHien">
               <div class="card pa-player" id="paPlayerCard">
                 <div class="card-head">
                   <span class="card-title"><i data-lucide="monitor"></i>Xem trước</span>
@@ -828,7 +798,7 @@
                 <div class="stage">
                   <div class="vframe">
                     <hyperframes-player id="paLive" disable-click-to-play no-load-timeout></hyperframes-player>
-                    <div class="pa-player-empty" id="paLiveEmpty"><i data-lucide="film"></i><span>Clip của bản dựng hiện ở đây</span></div>
+                    <div class="pa-player-empty" id="paLiveEmpty"><i data-lucide="film"></i><span>Kéo clip từ Nguồn vào track Video, hoặc bấm + trên clip</span></div>
                   </div>
                 </div>
                 <div class="pctl">
@@ -848,16 +818,25 @@
                   <button class="icon-btn sm" id="btnTlSplit" title="Tách clip tại đầu phát"><i data-lucide="scissors"></i></button>
                   <button class="icon-btn sm" id="btnTlDel" title="Xóa khối đang chọn (Delete)"><i data-lucide="trash-2"></i></button>
                   <button class="icon-btn sm is-active" id="btnTlMagnet" title="Hút vào mép khối và đầu phát"><i data-lucide="magnet"></i></button>
+                  <span class="grow"></span>
+                  <span class="mono tl-time" id="paTlTotal" title="Đầu phát / độ dài sau khi dựng"></span>
+                  <span class="grow"></span>
+                  <i data-lucide="zoom-out" class="tl-zi"></i>
+                  <input type="range" class="tl-zoom" id="paTlZoom" min="1" max="8" step="0.25" value="1" title="Phóng to timeline" />
+                  <i data-lucide="zoom-in" class="tl-zi"></i>
                   <span class="tsep"></span>
-                  <span title="Tốc độ con trỏ agent">Con trỏ</span>
+                  <button class="icon-btn sm" id="btnTlGear" title="Cài đặt con trỏ agent" aria-expanded="false"><i data-lucide="settings"></i></button>
+                </div>
+                <div class="hk-pop cur-pop hidden" id="paCurPop">
+                  <div class="hd"><i data-lucide="mouse-pointer-2"></i>Con trỏ agent</div>
                   <div class="seg" role="group" id="paTlSpeed" title="Tốc độ con trỏ agent">
                     <button class="seg-btn is-active" data-speed="1">1×</button>
                     <button class="seg-btn" data-speed="2">2×</button>
                     <button class="seg-btn" data-speed="skip" title="Áp thẳng, không diễn con trỏ">Bỏ qua</button>
                   </div>
-                  <span class="grow"></span>
-                  <input type="range" class="tl-zoom" id="paTlZoom" min="1" max="8" step="0.25" value="1" title="Phóng to timeline" />
-                  <span class="mono" id="paTlTotal" title="Độ dài sau khi dựng"></span>
+                  <p><b>1×</b> xem agent kéo thả từng bước như người. <b>2×</b> nhanh gấp đôi. <b>Bỏ qua</b> áp thẳng, không diễn con trỏ.</p>
+                  <div class="sep"></div>
+                  <label class="switch"><span>Hiện vệt đường đi</span><input type="checkbox" id="paCurTrailOn" checked /></label>
                 </div>
                 <div class="tl-lock hidden" id="paTlLock" role="status"><i data-lucide="lock"></i><span>Agent đang dựng · bấm Bỏ qua để sửa ngay</span><span class="grow"></span><button class="btn btn-ghost sm" id="btnTlHurry" type="button" title="Áp ngay mọi thao tác agent còn chờ, rồi sửa tay">Bỏ qua</button></div>
                 <div class="tl-grid">
@@ -866,7 +845,7 @@
                     <div data-track="txt"><i data-lucide="type"></i>Chữ</div>
                     <div data-track="cap"><i data-lucide="captions"></i>Phụ đề</div>
                     <div data-track="vid"><i data-lucide="video"></i>Video</div>
-                    <div data-track="fx"><i data-lucide="zap"></i>Hiệu ứng</div>
+                    <div data-track="fx"><i data-lucide="sparkles"></i>Hiệu ứng</div>
                     <div data-track="au"><i data-lucide="audio-lines"></i>Âm thanh</div>
                   </div>
                   <div class="tl-scroll" id="paTlScroll"><div class="tl-tracks" id="paTlTracks"></div></div>
@@ -875,24 +854,20 @@
               <div class="acur-layer" id="paCurLayer"></div>
               <div class="card ed-chat">
                 <div class="card-head">
-                  <span class="card-title"><i data-lucide="bot"></i>Agent dựng <span class="agent-chip" id="paModel"></span></span>
+                  <span class="card-title"><i data-lucide="bot"></i>Trợ lý <span class="agent-chip" id="paModel"></span></span>
                 </div>
-                <div class="steps-sum" id="paStepsSum"></div>
+                <div class="acting hidden" id="paActing"><i data-lucide="loader-circle"></i><span>Agent đang thao tác</span></div>
+                <div class="steps-sum hidden" id="paStepsSum"></div>
                 <div class="msgs" id="paMsgs"></div>
                 <div class="composer">
-                  <div class="quick" id="paQuickHien">
-                    <span class="chip" title="Gửi nhanh">Chữ to hơn</span>
-                    <span class="chip" title="Gửi nhanh">Bỏ nhạc</span>
-                    <span class="chip" title="Gửi nhanh">Hook khác</span>
-                  </div>
+                  <div class="quick" id="paQuickHien"></div>
                   <div class="row">
-                    <input class="input" id="paInput" placeholder="Góp ý hoặc ra lệnh cho agent…" />
+                    <input class="input" id="paInput" placeholder="Bảo agent làm hộ…" />
                     <button class="icon-btn solid" id="btnPaSend" title="Gửi"><i data-lucide="send"></i></button>
                   </div>
                 </div>
               </div>
             </div>
-
             <!-- chế độ Nền: job đang chạy, diễn biến, hàng đợi -->
             <div class="nen pa-nen" id="paNen">
               <div class="nen-l">
@@ -1255,6 +1230,7 @@
     <script src="/assets/hyperframes-player.min.js"></script>
     <script src="/assets/post-timeline.js"></script>
     <script src="/assets/post-agent.js"></script>
+    <script src="/assets/post-library.js"></script>
     <script src="/assets/director.js"></script>
     <script src="/assets/clips.js"></script>
     <script src="/assets/script-ai.js"></script>

@@ -4,45 +4,43 @@ const fs = require("fs");
 const path = require("path");
 const A = require("../desktop/assets/post-agent.js");
 
-const SKILLS = path.join(__dirname, "../flowfit/skills/post");
 
-test("13 mẫu dựng khớp front matter templates/*.md; Agent chọn là ô đầu", () => {
-  const ids = fs.readdirSync(path.join(SKILLS, "templates")).filter((f) => f.endsWith(".md")).map((f) => {
-    const m = fs.readFileSync(path.join(SKILLS, "templates", f), "utf8").match(/^---\n[\s\S]*?^id: (.+)$/m);
-    return m[1].trim();
-  });
-  assert.strictEqual(A.TEMPLATES.length, 13);
-  assert.deepStrictEqual(A.TEMPLATES.map((t) => t.id).sort(), ids.sort());
-  assert.ok(A.TEMPLATES.every((t) => t.name && /^\d+–\d+s$/.test(t.dur)));
-});
-
-test("16 kiểu phụ đề K01–K16 khớp captions.md; K16 tắt (chờ GĐ H6)", () => {
-  const md = fs.readFileSync(path.join(SKILLS, "captions.md"), "utf8");
-  const ids = [...md.matchAll(/^## (K\d\d)\./gm)].map((m) => m[1]);
-  assert.deepStrictEqual(A.CAPTIONS.map((c) => c.id), ids);
-  assert.deepStrictEqual(A.CAPTIONS.filter((c) => c.off).map((c) => c.id), ["K16"]);
-});
-
-test("editBody: clip đã chọn thành src tuyệt đối, meta có mẫu + kiểu phụ đề; Agent chọn = mẫu rỗng", () => {
+test("editBody #108: clip thành src tuyệt đối, meta chỉ có tên + nguồn (không mẫu, không kiểu phụ đề)", () => {
   const clips = [
-    { url: "/v1/media/a%20b.mp4", name: "a b", on: true },
-    { url: "/v1/media/c.mp4", name: "c", on: false },
-    { url: "/flowfit/files/post/x/hau_ky.mp4", name: "x", on: true },
+    { url: "/v1/media/a%20b.mp4", name: "a b" },
+    { url: "/flowfit/files/post/x/hau_ky.mp4", name: "x" },
   ];
-  assert.deepStrictEqual(A.editBody(clips, { template: "thu-do", caption: "K01", title: "Váy lụa", source: "row:r1" }, "/m/"), {
+  assert.deepStrictEqual(A.editBody(clips, { title: "Váy lụa", source: "row:r1" }, "/m/"), {
     clips: [{ src: "/m/a b.mp4" }, { src: "/files/post/x/hau_ky.mp4" }],
-    meta: { title: "Váy lụa", template: "thu-do", caption_style: "K01", source: "row:r1" },
+    meta: { title: "Váy lụa", source: "row:r1" },
   });
-  assert.strictEqual(A.editBody(clips, { template: "auto", caption: "K02" }, "/m").meta.template, "");
 });
 
-test("chatBody: thêm dòng mẫu + phụ đề vào tin, model theo settings.aiModel (bỏ khi trống)", () => {
-  assert.deepStrictEqual(A.chatBody("hook mạnh", { template: "thu-do", caption: "K01" }, "claude-sonnet-4-6"), {
-    text: "hook mạnh\n\nMẫu dựng: Thử đồ (thu-do) · Kiểu phụ đề: K01 Karaoke",
-    model: "claude-sonnet-4-6",
-  });
-  assert.deepStrictEqual(A.chatBody("Bỏ nhạc", null, ""), { text: "Bỏ nhạc" });
-  assert.match(A.chatBody("x", { template: "auto", caption: "K05" }).text, /Mẫu dựng: agent chọn · Kiểu phụ đề: K05/);
+test("chatBody: tin nguyên văn, model theo settings.aiModel (bỏ khi trống)", () => {
+  assert.deepStrictEqual(A.chatBody(" hook mạnh ", "claude-sonnet-4-6"), { text: "hook mạnh", model: "claude-sonnet-4-6" });
+  assert.deepStrictEqual(A.chatBody("Bỏ nhạc", ""), { text: "Bỏ nhạc" });
+});
+
+test("newJob #108: mở clip là idle (không Dừng agent, không vòng tiến độ); thao tác tay / chép lời không làm agent chạy", () => {
+  const job = A.newJob({ id: "e3", title: "Váy" });
+  assert.strictEqual(job.status, "idle");
+  A.reduce(job, { id: 1, event: "op", data: { rev: 1, op: { op: "text.add" }, by: "user" } });
+  assert.strictEqual(job.applied, 0);
+  assert.deepStrictEqual(A.steps(job), []);
+  job.analyzing = true;
+  A.reduce(job, { id: 2, event: "step", data: { text: "Đang chép lời 2 clip…" } });
+  assert.strictEqual(job.status, "idle");
+  A.reduce(job, { id: 3, event: "done", data: { analysis: true, clips: 2 } });
+  assert.strictEqual(job.analyzing, false);
+  assert.deepStrictEqual(A.steps(job), [], "chép lời chinhan bấm không thành bước agent");
+  A.reduce(job, { id: 4, event: "step", data: { text: "Lên kịch bản dựng…" } });
+  assert.strictEqual(job.status, "running");
+});
+
+test("exportNums: khung đã xuất / tổng (24 khung/giây), còn khoảng theo tốc độ", () => {
+  assert.deepStrictEqual(A.exportNums(0.46, 23.8, 34000), { pct: 46, frames: "263 / 571", left: "40 giây" });
+  assert.strictEqual(A.exportNums(0, 10, 0).left, "Đang ước tính");
+  assert.strictEqual(A.exportNums(0.1, 60, 30000).left, "4 phút 30 giây");
 });
 
 test("parseSse: tách khung id / event / data, bỏ ping, giữ phần dở dang", () => {
@@ -54,7 +52,7 @@ test("parseSse: tách khung id / event / data, bỏ ping, giữ phần dở dang
 });
 
 test("reduce: bước, câu nói, thao tác theo bước, render %, vòng tự xem lại, done của agent", () => {
-  const job = A.newJob({ id: "e1", title: "Váy" });
+  const job = A.newJob({ id: "e1", title: "Váy" }, "running");
   const evs = [
     [1, "step", { text: "Chép lời 2 clip" }],
     [2, "step", { text: "Lên kịch bản dựng (vòng 1/3)…" }],
@@ -85,7 +83,7 @@ test("reduce: bước, câu nói, thao tác theo bước, render %, vòng tự x
 });
 
 test("reduce: error của agent (Dừng) đổi trạng thái; error render nháp thì chưa", () => {
-  const job = A.newJob({ id: "e2" });
+  const job = A.newJob({ id: "e2" }, "running");
   A.reduce(job, { id: 1, event: "error", data: { job: "j", error: "ffmpeg" } });
   assert.strictEqual(job.status, "running");
   A.reduce(job, { id: 2, event: "error", data: { agent: true, cancelled: true, error: "Đã dừng theo yêu cầu" } });

@@ -188,12 +188,12 @@ html, body { width: %(w)spx; height: %(h)spx; overflow: hidden; background: #000
 .cap-in { display: inline-block; opacity: 0; line-height: 1.22; color: #fff; text-wrap: balance; }
 .cap .w { display: inline-block; }
 .k01 .cap-in { background: rgba(17,17,17,.72); border-radius: 28px; padding: 18px 30px; font-weight: 700;
-  font-size: 62px; }
-.k02 .cap-in { font-weight: 800; font-size: 68px; -webkit-text-stroke: 9px #000; paint-order: stroke fill;
+  font-size: calc(62px * var(--cs, 1)); }
+.k02 .cap-in { font-weight: 800; font-size: calc(68px * var(--cs, 1)); -webkit-text-stroke: 9px #000; paint-order: stroke fill;
   text-shadow: 0 4px 14px rgba(0,0,0,.45); }
 .k02 .w { opacity: 0; }
 .k05 { bottom: auto; top: 900px; }
-.k05 .cap-in { font-weight: 900; font-size: 128px; -webkit-text-stroke: 10px #000; paint-order: stroke fill;
+.k05 .cap-in { font-weight: 900; font-size: calc(128px * var(--cs, 1)); -webkit-text-stroke: 10px #000; paint-order: stroke fill;
   text-shadow: 0 4px 14px rgba(0,0,0,.45); }
 .cap .kw { color: %(accent)s; font-weight: 900; font-size: 1.2em; }
 .txt { position: absolute; left: 60px; width: 860px; text-align: center; overflow: visible; }
@@ -208,6 +208,14 @@ html, body { width: %(w)spx; height: %(h)spx; overflow: hidden; background: #000
 .txt-in.label { font-weight: 700; font-size: 48px; background: rgba(17,17,17,.72); border-radius: 20px;
   padding: 12px 24px; }
 """
+
+
+def caption_scale(edit) -> float:
+    """Cỡ phụ đề so với kiểu gốc (caption_style.scale, nút "Chữ to hơn" #108): 0,8–1,6 để K01 không dưới sàn 48 px."""
+    try:
+        return round(min(1.6, max(0.8, float(edit.caption_style.get('scale') or 1))), 3)
+    except (TypeError, ValueError):
+        return 1.0
 
 
 def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str], None] = print,
@@ -242,7 +250,7 @@ def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str],
 <div id="root" data-composition-id="main" data-start="0" data-duration="{d}" data-width="{width}" data-height="{height}" data-fps="{FPS}">
 {base}
 <div id="stage" data-layout-allow-overflow>
-<div id="captions" data-track-kind="captions">
+<div id="captions" data-track-kind="captions" style="--cs: {num(caption_scale(edit))}">
 {chr(10).join(caps)}
 </div>
 {chr(10).join(texts)}
