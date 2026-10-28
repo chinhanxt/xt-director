@@ -186,3 +186,14 @@ def test_cut_ranges_outside_trimmed_clip_never_lengthens_it(api, tmp_path):
     e = r.json()
     assert [(c['in'], c['out']) for c in e['clips']] == [(0, 2.0), (2.5, 3.0), (0, 2.0)]
     assert (e['captions'][0]['t0'], e['captions'][0]['t1']) == (2.7, 3.3)  # dời đúng 0,5 s đã bỏ
+
+
+def test_from_words_keeps_sentence_final_function_word_with_its_sentence():
+    """QA #79 v2: hư từ cuối câu / cuối lời ("đẹp quá!") dính chữ trước, không vắt sang câu sau, không thành nhóm lẻ."""
+    caps = post_analyze.captions(say('Váy này đẹp quá! Mua ngay đi bạn ơi'), 'K01')
+    texts = [c['text'] for c in caps]
+    assert any('đẹp quá!' in t for t in texts), texts
+    assert not any(t.startswith('quá') for t in texts), texts
+    for style in ('K01', 'K02'):
+        texts = [c['text'] for c in post_analyze.captions(say('Chất vải mát lắm, mặc đẹp quá'), style)]
+        assert not any(all(x.strip('?!,.') in post_analyze.FUNCTION for x in t.split()) for t in texts), (style, texts)
