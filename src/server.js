@@ -210,6 +210,10 @@ class MuseServer {
       });
     });
 
+    if (this.store.settings && this.store.settings.aiProxyOn) {
+      // Proxy Antigravity bật lần trước thì bật lại: agent dựng / đạo diễn xoay vòng tài khoản ngay khi mở app
+      await this.aiProxy.start().catch((err) => this.engine.log && this.engine.log(`Proxy AI: ${err.message}`, "error"));
+    }
     if (this.flowfit) {
       this.flowfitReady = this.flowfit.start().catch((err) => {
         this.engine.log && this.engine.log(`FlowFit: lỗi khởi động: ${err.message}`, "error");
@@ -302,6 +306,7 @@ class MuseServer {
         const { on } = await this._readJson(req);
         if (on) await this.aiProxy.start();
         else await this.aiProxy.stop();
+        if (typeof this.store.saveSettings === "function") this.store.saveSettings({ aiProxyOn: Boolean(on) }); // nhớ qua lần mở app sau
         result = { ok: true, ...this.aiProxy.status() };
       } else if (m && m[2] === "quota" && req.method === "POST") {
         result = { ok: true, account: await ai.checkQuota(id) };

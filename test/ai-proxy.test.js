@@ -399,3 +399,21 @@ test("Gemini 5h = 0% (dạng nhóm từ danh sách model) bị bỏ qua cho gemi
     g.close();
   }
 });
+
+test("trạng thái Proxy được nhớ: bật lần trước thì mở app lại tự bật", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "proxy-remember-"));
+  const calls = [];
+  const fake = { port: 18639, start: async () => calls.push("start"), stop: async () => calls.push("stop"), status: () => ({ on: calls.at(-1) === "start" }) };
+  const { Store } = require("../src/store");
+  const store = new Store(dir);
+  const mk = () => new MuseServer({ rootDir: process.cwd(), dataDir: dir, port: 0, engine: { startKeepaliveLoop() {}, log() {} }, store, aiProxy: fake });
+  const a = mk();
+  await a.start();
+  await fetch(`${a.baseUrl}/admin/ai/proxy`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: true }) });
+  await a.stop();
+  calls.length = 0;
+  const b = mk();
+  await b.start();
+  assert.deepStrictEqual(calls.slice(0, 1), ["start"]);
+  await b.stop();
+});
