@@ -20,6 +20,7 @@ const EDIT = "e1a2b3c4d5";
 const FRAME = 1 / 24;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clone = (o) => JSON.parse(JSON.stringify(o));
+const r3 = (x) => Math.round(x * 1000) / 1000;
 
 function makeClip(file, seconds, color) {
   execFileSync("ffmpeg", [
@@ -513,6 +514,41 @@ async function main() {
       assert.deepStrictEqual(s.dom, ["Hook mới"]);
       assert.strictEqual(s.fx, fake.state.edit.fx.length);
       assert.strictEqual(s.local, 0);
+    });
+
+    // QA v3: agent đã cắt clip 1 (op còn chờ diễn) làm clip 2 dời sớm 1 s trên bản server; người dùng kéo mép phải
+    // clip 2 đang thấy vào 0,5 s → phải gửi clip.trim clip 2 bớt đúng 0,5 s, không tính theo vị trí clip trên bản server.
+    await check("agent còn op cắt clip chờ diễn, người dùng kéo mép clip sau: cắt đúng đoạn đã kéo trên clip đã kéo", async () => {
+      await waitFor(`!${TL}.busy`, 10000);
+      const r = fake.state.rev;
+      const out1 = fake.state.edit.clips[1].out;
+      const eA = clone(fake.state.edit);
+      eA.fx.push({ t0: 0.4, t1: 1.0, block: "vet-sang", params: {} });
+      const eB = clone(eA);
+      eB.clips[0].out = r3(eB.clips[0].out - 1);
+      const eC = clone(eB);
+      eC.fx.push({ t0: 7.2, t1: 7.8, block: "vet-sang", params: {} });
+      fake.op(r + 1, { op: "fx.add", t0: 0.4, t1: 1.0, block: "vet-sang", params: {} }, eA);
+      fake.op(r + 2, { op: "clip.trim", index: 0, out: eB.clips[0].out }, eB);
+      fake.op(r + 3, { op: "fx.add", t0: 7.2, t1: 7.8, block: "vet-sang", params: {} }, eC);
+      await waitFor(`${TL}.busy && ${TL}.queue.length===2`, 3000);
+      const pps = await ev(`return ${TL}.pps`);
+      const edge = await rect('#paTlTracks .tc[data-k="vid"][data-i="1"] .eg.r');
+      const x0 = edge.l + edge.w / 2;
+      const y = edge.t + edge.h / 2;
+      const before = fake.calls.filter((c) => c.kind === "ops").length;
+      await mouse("mouseMoved", x0, y, { buttons: 0 });
+      await mouse("mousePressed", x0, y);
+      for (let k = 1; k <= 4; k++) await mouse("mouseMoved", x0 - (0.5 * pps * k) / 4, y);
+      await mouse("mouseReleased", x0 - 0.5 * pps, y);
+      const t0 = Date.now();
+      while (fake.calls.filter((c) => c.kind === "ops").length === before && Date.now() - t0 < 2000) await sleep(20);
+      await waitFor(`!${TL}.busy`, 15000);
+      const sent = fake.calls.filter((c) => c.kind === "ops").slice(before).map((c) => c.body.ops[0]);
+      assert.strictEqual(sent.length, 1, JSON.stringify(sent));
+      assert.strictEqual(sent[0].op, "clip.trim");
+      assert.strictEqual(sent[0].index, 1, "đúng clip người dùng kéo");
+      assert.ok(Math.abs(sent[0].out - (out1 - 0.5)) <= FRAME, `clip 2 out ${sent[0].out}, muốn ${r3(out1 - 0.5)} (kéo vào 0,5 s)`);
     });
 
     await check("không lỗi JS trên trang", async () => assert.deepStrictEqual(errors, []));

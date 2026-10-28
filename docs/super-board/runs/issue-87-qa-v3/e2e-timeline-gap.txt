@@ -1,0 +1,16 @@
+ok - bắt đầu dựng ở chế độ Hiện: timeline vẽ từ edit.json — 5 track, 3 clip có thumbnail, thước giờ, đầu phát
+ok - kế hoạch chưa áp (plan trong say) vẽ viền đứt
+ok - stream giả 6 sự kiện op: con trỏ xuất hiện, timeline cập nhật đúng thứ tự rev (rev 3 tới trước rev 2)
+  fps 60.0 · 30 khung · dừng 82 ms
+ok - con trỏ 1 thao tác: ≥ 50 fps trung bình, đường cong (không thẳng hàng), vượt đích rồi về, dừng trước khi kéo
+ok - 2× nhanh gấp đôi; Bỏ qua áp ngay, không còn con trỏ
+ok - kéo mép phụ đề bằng chuột gửi caption.set đúng mốc (±1 khung)
+ok - sửa chữ chèn (bấm đúp, gõ, Enter) gửi text.update
+ok - xem trước tại một mốc có phụ đề hiện đúng chữ của mốc đó; đúng clip theo joins
+ok - hoàn tác trên thanh timeline gửi undo; Delete xóa khối đang chọn
+ok - hai lần kéo mép phụ đề trong lúc agent đang diễn: gửi đúng thứ tự, lần sau giữ thay đổi của lần trước
+ok - agent còn 3 op chờ diễn, người dùng sửa phụ đề: gửi ngay, không op nào bị ghi đè, thứ tự cuối khớp rev server
+not ok - agent còn op cắt clip chờ diễn, người dùng kéo mép clip sau: cắt đúng đoạn đã kéo trên clip đã kéo
+  clip 2 out 3, muốn 2.5 (kéo vào 0,5 s)
+ok - không lỗi JS trên trang
+# pass 12 · fail 1
