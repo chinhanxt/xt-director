@@ -1,0 +1,403 @@
+{
+  "format": "openreel-edit",
+  "version": 2,
+  "project": {
+    "id": "b2533149-74d2-4efc-8655-51cefe41d289",
+    "name": "New Vertical Video",
+    "settings": {
+      "width": 1080,
+      "height": 1920,
+      "frameRate": 30,
+      "sampleRate": 48000,
+      "channels": 2
+    },
+    "timeline": {
+      "tracks": [
+        {
+          "id": "track-929d4640-195d-4575-b4de-3401ee54d235",
+          "type": "text",
+          "name": "Text 1",
+          "clips": [],
+          "transitions": [],
+          "locked": false,
+          "hidden": false,
+          "muted": false,
+          "solo": false
+        },
+        {
+          "id": "track-captions-vi",
+          "type": "text",
+          "name": "Captions",
+          "role": "captions",
+          "clips": [],
+          "transitions": [],
+          "locked": false,
+          "hidden": false,
+          "muted": false,
+          "solo": false
+        },
+        {
+          "id": "track-8966c113-1572-4de1-b0e5-7317d521f8b3",
+          "type": "video",
+          "name": "Video 1",
+          "clips": [
+            {
+              "id": "1e932a5b-ad7b-4683-8884-84bcd0dd66ec",
+              "mediaId": "1da7b6a3-3eea-413b-9a8d-2224ca9d83bd",
+              "trackId": "track-8966c113-1572-4de1-b0e5-7317d521f8b3",
+              "startTime": 0,
+              "duration": 20.042666666666666,
+              "inPoint": 0,
+              "outPoint": 20.042666666666666,
+              "effects": [],
+              "audioEffects": [],
+              "transform": {
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "scale": {
+                  "x": 1,
+                  "y": 1
+                },
+                "rotation": 0,
+                "anchor": {
+                  "x": 0.5,
+                  "y": 0.5
+                },
+                "opacity": 1,
+                "fitMode": "contain"
+              },
+              "volume": 1,
+              "keyframes": []
+            },
+            {
+              "id": "7bebe741-9f39-4de8-aee6-e9637bb92aa8",
+              "mediaId": "874fa766-7123-479a-b955-a6fd5ff6667c",
+              "trackId": "track-8966c113-1572-4de1-b0e5-7317d521f8b3",
+              "startTime": 20.042666666666666,
+              "duration": 10,
+              "inPoint": 0,
+              "outPoint": 10,
+              "effects": [],
+              "audioEffects": [],
+              "transform": {
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "scale": {
+                  "x": 1,
+                  "y": 1
+                },
+                "rotation": 0,
+                "anchor": {
+                  "x": 0.5,
+                  "y": 0.5
+                },
+                "opacity": 1,
+                "fitMode": "contain"
+              },
+              "volume": 1,
+              "keyframes": []
+            }
+          ],
+          "transitions": [
+            {
+              "id": "transition-313c8781-0ee7-4511-8dca-52e238407c09",
+              "type": "zoom",
+              "clipAId": "1e932a5b-ad7b-4683-8884-84bcd0dd66ec",
+              "clipBId": "7bebe741-9f39-4de8-aee6-e9637bb92aa8",
+              "duration": 0.6,
+              "params": {}
+            }
+          ],
+          "locked": false,
+          "hidden": false,
+          "muted": false,
+          "solo": false
+        }
+      ],
+      "subtitles": [],
+      "duration": 30.042666666666666,
+      "markers": []
+    },
+    "textClips": [
+      {
+        "id": "text-1793169887245-x8bezu2d9",
+        "trackId": "track-929d4640-195d-4575-b4de-3401ee54d235",
+        "startTime": 0,
+        "duration": 2.5,
+        "text": "ÁO ĐẸP GIÁ XINH\nĐÂY RỒI!",
+        "style": {
+          "fontFamily": "Arial",
+          "fontSize": 110,
+          "fontWeight": 900,
+          "fontStyle": "normal",
+          "color": "#FFE14D",
+          "strokeColor": "#000000",
+          "strokeWidth": 6,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 1.2,
+          "letterSpacing": 0
+        },
+        "transform": {
+          "position": {
+            "x": 0.5,
+            "y": 0.22
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          },
+          "rotation": 0,
+          "anchor": {
+            "x": 0.5,
+            "y": 0.5
+          },
+          "opacity": 1
+        },
+        "keyframes": []
+      },
+      {
+        "id": "cap-1",
+        "trackId": "track-captions-vi",
+        "text": "Xin chào mọi người",
+        "startTime": 1.5,
+        "duration": 2.5,
+        "style": {
+          "fontFamily": "Arial",
+          "fontSize": 62,
+          "fontWeight": 700,
+          "fontStyle": "normal",
+          "color": "#ffffff",
+          "strokeColor": "#000000",
+          "strokeWidth": 4,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 1.2,
+          "letterSpacing": 0,
+          "backgroundColor": "rgba(0,0,0,0.0)"
+        },
+        "transform": {
+          "position": {
+            "x": 0.5,
+            "y": 0.8
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          },
+          "rotation": 0,
+          "anchor": {
+            "x": 0.5,
+            "y": 0.5
+          },
+          "opacity": 1
+        },
+        "keyframes": []
+      },
+      {
+        "id": "cap-2",
+        "trackId": "track-captions-vi",
+        "text": "Áo raglan cổ tròn, chất cotton mát",
+        "startTime": 4,
+        "duration": 5,
+        "style": {
+          "fontFamily": "Arial",
+          "fontSize": 62,
+          "fontWeight": 700,
+          "fontStyle": "normal",
+          "color": "#ffffff",
+          "strokeColor": "#000000",
+          "strokeWidth": 4,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 1.2,
+          "letterSpacing": 0,
+          "backgroundColor": "rgba(0,0,0,0.0)"
+        },
+        "transform": {
+          "position": {
+            "x": 0.5,
+            "y": 0.8
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          },
+          "rotation": 0,
+          "anchor": {
+            "x": 0.5,
+            "y": 0.5
+          },
+          "opacity": 1
+        },
+        "keyframes": []
+      },
+      {
+        "id": "cap-3",
+        "trackId": "track-captions-vi",
+        "text": "Mặc đi chơi hay đi làm đều đẹp",
+        "startTime": 9,
+        "duration": 6,
+        "style": {
+          "fontFamily": "Arial",
+          "fontSize": 62,
+          "fontWeight": 700,
+          "fontStyle": "normal",
+          "color": "#ffffff",
+          "strokeColor": "#000000",
+          "strokeWidth": 4,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 1.2,
+          "letterSpacing": 0,
+          "backgroundColor": "rgba(0,0,0,0.0)"
+        },
+        "transform": {
+          "position": {
+            "x": 0.5,
+            "y": 0.8
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          },
+          "rotation": 0,
+          "anchor": {
+            "x": 0.5,
+            "y": 0.5
+          },
+          "opacity": 1
+        },
+        "keyframes": []
+      },
+      {
+        "id": "cap-4",
+        "trackId": "track-captions-vi",
+        "text": "Áo peplum đen thanh lịch",
+        "startTime": 20.3,
+        "duration": 4.7,
+        "style": {
+          "fontFamily": "Arial",
+          "fontSize": 62,
+          "fontWeight": 700,
+          "fontStyle": "normal",
+          "color": "#ffffff",
+          "strokeColor": "#000000",
+          "strokeWidth": 4,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 1.2,
+          "letterSpacing": 0,
+          "backgroundColor": "rgba(0,0,0,0.0)"
+        },
+        "transform": {
+          "position": {
+            "x": 0.5,
+            "y": 0.8
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          },
+          "rotation": 0,
+          "anchor": {
+            "x": 0.5,
+            "y": 0.5
+          },
+          "opacity": 1
+        },
+        "keyframes": []
+      },
+      {
+        "id": "cap-5",
+        "trackId": "track-captions-vi",
+        "text": "Bấm giỏ hàng để đặt ngay nhé!",
+        "startTime": 25,
+        "duration": 5,
+        "style": {
+          "fontFamily": "Arial",
+          "fontSize": 62,
+          "fontWeight": 700,
+          "fontStyle": "normal",
+          "color": "#ffffff",
+          "strokeColor": "#000000",
+          "strokeWidth": 4,
+          "textAlign": "center",
+          "verticalAlign": "middle",
+          "lineHeight": 1.2,
+          "letterSpacing": 0,
+          "backgroundColor": "rgba(0,0,0,0.0)"
+        },
+        "transform": {
+          "position": {
+            "x": 0.5,
+            "y": 0.8
+          },
+          "scale": {
+            "x": 1,
+            "y": 1
+          },
+          "rotation": 0,
+          "anchor": {
+            "x": 0.5,
+            "y": 0.5
+          },
+          "opacity": 1
+        },
+        "keyframes": []
+      }
+    ],
+    "media": [
+      {
+        "id": "1da7b6a3-3eea-413b-9a8d-2224ca9d83bd",
+        "name": "a.mp4",
+        "type": "video",
+        "metadata": {
+          "duration": 20.042666666666666,
+          "width": 720,
+          "height": 1280,
+          "frameRate": 24,
+          "codec": "avc",
+          "sampleRate": 24000,
+          "channels": 1,
+          "audioTrackCount": 1,
+          "fileSize": 8045101,
+          "hasVideo": true,
+          "hasAudio": true
+        },
+        "sourceFile": {
+          "name": "a.mp4",
+          "size": 8045101,
+          "lastModified": 1793169513158
+        }
+      },
+      {
+        "id": "874fa766-7123-479a-b955-a6fd5ff6667c",
+        "name": "b.mp4",
+        "type": "video",
+        "metadata": {
+          "duration": 10,
+          "width": 720,
+          "height": 1280,
+          "frameRate": 24,
+          "codec": "avc",
+          "sampleRate": 24000,
+          "channels": 1,
+          "audioTrackCount": 1,
+          "fileSize": 6110252,
+          "hasVideo": true,
+          "hasAudio": true
+        },
+        "sourceFile": {
+          "name": "b.mp4",
+          "size": 6110252,
+          "lastModified": 1793169513173
+        }
+      }
+    ]
+  }
+}
