@@ -55,6 +55,13 @@ def test_each_rule_in_the_table_fires_alone(rule, analysis, meta, style, want):
     assert SR.hard_rules(clips, meta, style) == want  # cả bảng: không luật nào khác bắt nhầm
 
 
+def test_karaoke_rule_reads_meta_caption_style_the_ui_sends():
+    meta = {'title': 'Váy lụa', 'template': '', 'caption_style': 'K01', 'source': 'luong-1'}  # editBody() của UI
+    assert SR.hard_rules({'clips': []}, meta, {}) == ['R-text-keyword-caption']
+    assert SR.hard_rules({'clips': []}, {**meta, 'caption_style': 'k01'}, {}) == ['R-text-keyword-caption']
+    assert SR.hard_rules({'clips': []}, meta, {'style': 'K03'}) == []  # caption.style mới hơn meta lúc tạo
+
+
 def test_every_rule_in_the_table_has_a_test():
     ids = {r['id'] for r in SR.rules()}
     tested = {'still-head', 'still-tail', 'silence-mid', 'still-mid', 'mau-thu-do', 'mau-lookbook', 'mau-truoc-sau',
@@ -236,3 +243,53 @@ def test_plan_context_drops_last_recipes_until_shorter_than_the_97_context(tmp_p
     assert len(ctx) < len(post_agent.context(tmp_path, meta))
     assert kept == ids[:len(kept)] and kept and all(f'## Công thức {i}' in ctx for i in kept)
     assert '## Mẫu dựng lookbook' in ctx and '## Mẫu dựng thu-do' not in ctx
+
+
+def test_wants_light_only_for_short_or_small_edit_messages():
+    assert SR.wants_light('bỏ nhạc') and SR.wants_light('x' * 80)
+    assert not SR.wants_light('x' * 81)
+    long_small = 'Mình xem lại rồi, đoạn đầu ổn nhưng phần chữ to lên một chút cho dễ đọc trên điện thoại nha'
+    assert len(long_small) > 80 and SR.wants_light(long_small)
+
+
+LONG = ('Dựng lại cả video theo mẫu lookbook: mở bằng cảnh xoay váy, cắt theo nhịp nhạc, '
+        'thêm chữ giá ở giữa và kết bằng lời nhắc bấm giỏ hàng')
+
+
+def test_long_big_request_skips_light_model_and_goes_straight_to_plan(api, fakes):
+    client, server, eid = api
+    assert len(LONG) > SR.SHORT and not SR.wants_light(LONG)
+    folder = server.DATA / 'post' / eid
+    edit = json.loads((folder / 'edit.json').read_text())
+    edit['meta'] = {**edit.get('meta', {}), 'template': 'lookbook'}
+    (folder / 'edit.json').write_text(json.dumps(edit, ensure_ascii=False))
+    fakes['routes'] = [route('direct', [], [{'op': 'audio.set', 'music': ''}], 'không được dùng')]
+    fakes['replies'] = [reply('Dựng lại.', [{'op': 'text.add', 't0': 0, 't1': 1.5, 'text': 'Lookbook', 'pos': 'top'}])]
+    fakes['verdicts'] = [{'pass': True, 'issues': ''}]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': LONG})
+    evs = wait_agent(server, eid)
+
+    assert fakes['light'] == [] and len(fakes['agent']) == 1 and evs[-1]['event'] == 'done'
+    step = router_step(server, eid)
+    assert step['route'] == 'plan' and step['model'] is None
+    assert step['recipes'][:3] == ['R-hook-text', 'R-pace-music-cut', 'R-cta-gio-hang']  # luật mẫu lookbook
+    prompt = fakes['agent'][0]['prompt']
+    assert '## Công thức R-hook-text' in prompt and fakes['agent'][0]['files'] == []
+    assert prompt.count('## Mẫu dựng ') <= 2
+
+
+def test_long_message_with_small_edit_keyword_still_asks_light_model(api, fakes):
+    client, server, eid = api
+    text = 'Bản này ổn rồi, chỉ cần bỏ nhạc nền đi vì mình sẽ lồng tiếng sau, còn lại giữ nguyên giúp mình nha'
+    assert len(text) > SR.SHORT
+    fakes['routes'] = [route('direct', [], [{'op': 'audio.set', 'music': ''}], 'Đã bỏ nhạc.')]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': text})
+    evs = wait_agent(server, eid)
+    assert len(fakes['light']) == 1 and fakes['agent'] == []
+    assert evs[-1]['data']['route'] == 'direct'
+
+
+def test_picked_templates_cap_at_two_like_97():
+    import post_agent
+    every = ' '.join(p.stem for p in (SR.SKILLS / 'templates').glob('*.md'))
+    assert len(post_agent.picked_templates({}, every)) == 2

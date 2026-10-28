@@ -140,7 +140,7 @@ def picked_templates(meta: dict, text: str) -> list[Path]:
     low = text.lower()
     named = [p for p in all_ if p.stem in low or front(p).get('name', '').lower() in low]
     fit = templates(meta)
-    return named or ([] if len(fit) == len(all_) else fit)
+    return (named or ([] if len(fit) == len(all_) else fit))[:2]  # trần 2 mẫu như context() #97
 
 
 def plan_context(folder: Path, meta: dict, ids: list[str], text: str) -> tuple[str, list[str]]:
@@ -220,14 +220,16 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
             skipped = True
         ms['semantic'], t = round((time.perf_counter() - t) * 1000, 1), time.perf_counter()
         picks = [items[i] for i in dict.fromkeys(forced + near) if i in items]
+        asked = SR.wants_light(text)
         light = await SR.dispatch(SR.light_prompt(text, picks, summary(edit), OPS_SPEC), run_light, set(items),
-                                  SR.light_models(await SR.agy_models()))
+                                  SR.light_models(await SR.agy_models())) if asked else None
         ms['light'] = round((time.perf_counter() - t) * 1000, 1)
         ids = list(dict.fromkeys(forced + (light['recipes'] if light else []) + near))[:SR.MAX_RECIPES]
-        route = light['route'] if light else 'old'
+        route = light['route'] if light else ('old' if asked else 'plan')  # tin dài: luật + nghĩa → thẳng plan
         names = {'rules': 'luật', 'semantic': 'nghĩa', 'light': 'điều phối'}
         took = ' · '.join(f'{names[k]} {v:.0f} ms' for k, v in ms.items())
-        verdict = {'direct': 'làm luôn', 'plan': 'chuyển model lớn', 'old': 'điều phối lỗi, về cách cũ'}[route]
+        verdict = {'direct': 'làm luôn', 'plan': 'chuyển model lớn' if asked else 'tin dài, chuyển thẳng model lớn',
+                   'old': 'điều phối lỗi, về cách cũ'}[route]
         log.emit('step', {'text': f'Bộ chọn skill: {took} → {verdict}', 'router': {
             'route': route, 'recipes': ids, 'ms': ms, 'semantic_skipped': skipped, 'model': light and light['model']}})
         return {'route': route, 'ids': ids, 'light': light, 'ms': ms, 'semantic_skipped': skipped}

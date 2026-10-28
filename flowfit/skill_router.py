@@ -25,6 +25,9 @@ LIGHT_TRIES = 2
 LIGHT_TIMEOUT = 45
 TOP_K = 5
 MAX_RECIPES = 5  # trần số công thức gửi model lớn: prompt plan không dài hơn prompt #97
+SHORT = 80  # tin ngắn hơn thế mới hỏi model nhẹ (~10 s); tin dài đi thẳng tuyến plan
+DIRECT_HINTS = ('bỏ nhạc', 'tắt nhạc', 'đổi nhạc', 'chữ to', 'chữ nhỏ', 'to lên', 'nhỏ lại', 'to hơn',
+                'nhỏ hơn', 'đổi hook', 'đổi phụ đề', 'kiểu phụ đề', 'bỏ phụ đề', 'xoá chữ', 'xóa chữ')
 
 
 def front(text: str) -> dict:
@@ -85,7 +88,9 @@ def template_of(meta: dict) -> str:
 
 def hard_rules(analysis: dict, meta: dict, caption_style: dict, table: list[dict] | None = None) -> list[str]:
     """Công thức bắt buộc theo bảng luật, giữ thứ tự bảng, không trùng."""
-    template, style = template_of(meta), str((caption_style or {}).get('style') or '')
+    # kiểu phụ đề: caption.style của bản dựng (op mới nhất) trước, rồi meta.caption_style mà UI gửi lúc tạo
+    style = str((caption_style or {}).get('style') or meta.get('caption_style') or '').upper()
+    template = template_of(meta)
     out = []
     for rule in rules() if table is None else table:
         cond = rule['when']
@@ -190,6 +195,12 @@ def light_models(available: list[str]) -> list[str]:
     def light(m):
         return m.startswith('gemini') and ('lite' in m or m.endswith('-low'))
     return list(dict.fromkeys([m for m in LIGHT_PREFER if m in available] + [m for m in available if light(m)]))
+
+
+def wants_light(text: str) -> bool:
+    """Chỉ tin ngắn hoặc có ý sửa nhỏ mới đáng tốn một lượt model nhẹ; việc lớn khỏi chờ thêm ~10 s."""
+    low = text.lower()
+    return len(text.strip()) <= SHORT or any(k in low for k in DIRECT_HINTS)
 
 
 def light_prompt(text: str, picks: list[dict], summary: dict, ops_spec: str) -> str:
