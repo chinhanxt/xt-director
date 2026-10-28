@@ -161,8 +161,10 @@ def units(words: list[dict]) -> list[list[dict]]:
         out.append(u)
         i += len(u)
     merged = []
-    for u in out:
-        if merged and len(u) == 1 and key(u[0]['w']) in PARTICLES and not ends_sentence(merged[-1][-1]):
+    for k, u in enumerate(out):
+        # "không" cuối câu / cuối lời là tiểu từ hỏi ("đẹp không?"), không phải hư từ phủ định
+        final = len(u) == 1 and key(u[0]['w']) == 'không' and (ends_sentence(u[0]) or k == len(out) - 1)
+        if merged and len(u) == 1 and (key(u[0]['w']) in PARTICLES or final) and not ends_sentence(merged[-1][-1]):
             merged[-1] = merged[-1] + u
         else:
             merged.append(u)
@@ -174,7 +176,9 @@ def ends_sentence(w: dict) -> bool:
 
 
 def is_function(u: list[dict]) -> bool:
-    return key(u[-1]['w']) in FUNCTION
+    """Đơn vị kết thúc bằng hư từ; "không" hỏi đã dính chữ trước ("đẹp không?") không tính."""
+    last = key(u[-1]['w'])
+    return last in FUNCTION and not (len(u) > 1 and last == 'không')
 
 
 def size(units_: list[list[dict]]) -> int:

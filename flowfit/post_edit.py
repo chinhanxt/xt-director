@@ -304,6 +304,8 @@ def cut_ranges(e: Edit, op: ClipCutRanges):
     for t0, t1 in sorted(op.ranges):
         check_span(t0, t1, 'clip.cut_ranges')
         t0, t1 = max(t0, c.in_), min(t1, c.out)
+        if t1 <= t0:  # khoảng (mốc file gốc) nằm ngoài in–out của clip: bỏ qua
+            continue
         if t0 > at:
             keep.append((at, t0))
         at = max(at, t1)
