@@ -158,3 +158,11 @@ test("styles.css: không có keyframe scale chạy lặp vô hạn (không zoom 
   const rules = block.replace(/\/\*[\s\S]*?\*\//g, "");
   assert.ok(rules.length > 100 && !/scale|@keyframes|animation/.test(rules), "con trỏ không dùng scale / keyframe");
 });
+
+test("enqueue: hai thao tác tay lúc agent đang diễn giữ đúng thứ tự người dùng làm, cùng đứng trước op agent còn chờ", () => {
+  const q = [];
+  T.enqueue(q, { type: "op", rev: 11 });
+  T.enqueue(q, { type: "user", id: "A" });
+  T.enqueue(q, { type: "user", id: "B" });
+  assert.deepStrictEqual(q.map((t) => t.id || t.rev), ["A", "B", 11]);
+});

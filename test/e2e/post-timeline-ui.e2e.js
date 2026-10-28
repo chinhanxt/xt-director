@@ -423,6 +423,36 @@ async function main() {
       assert.deepStrictEqual(fake.calls.filter((c) => c.kind === "ops").pop().body, { ops: [{ op: "fx.remove", index: 0 }], by: "user" });
     });
 
+    await check("hai lần kéo mép phụ đề trong lúc agent đang diễn: gửi đúng thứ tự, lần sau giữ thay đổi của lần trước", async () => {
+      await ev(`document.querySelector('#paTlSpeed [data-speed="1"]').click()`);
+      const pps = await ev(`return ${TL}.pps`);
+      const drag = async (i, from, to) => {
+        const edge = await rect(`#paTlTracks .tc.cap[data-i="${i}"] .eg.r`);
+        const x0 = edge.l + edge.w / 2;
+        const y = edge.t + edge.h / 2;
+        const x1 = x0 + (to - from) * pps;
+        await mouse("mouseMoved", x0, y, { buttons: 0 });
+        await mouse("mousePressed", x0, y);
+        for (let k = 1; k <= 4; k++) await mouse("mouseMoved", x0 + ((x1 - x0) * k) / 4, y);
+        await mouse("mouseReleased", x1, y);
+      };
+      const e10 = clone(fake.state.edit);
+      e10.fx = [...(e10.fx || []), { t0: 7.0, t1: 7.8, block: "vet-sang", params: {} }];
+      const before = fake.calls.filter((c) => c.kind === "ops").length;
+      const rev = fake.state.rev + 1; // các rev trước đã là thao tác tay của chính mình
+      fake.op(rev, { op: "fx.add", t0: 7.0, t1: 7.8, block: "vet-sang", params: {} }, e10);
+      await waitFor(`${TL}.busy`, 3000);
+      await drag(1, 2.62, 2.9); // câu 2: 2,62 → 2,9 s
+      await drag(2, 4.9, 5.3); // câu 3: 4,9 → 5,3 s
+      await waitFor(`${TL}.rev>=${rev} && !${TL}.busy`, 10000);
+      await sleep(250);
+      const sent = fake.calls.filter((c) => c.kind === "ops").slice(before).map((c) => c.body.ops[0]);
+      assert.strictEqual(sent.length, 2, JSON.stringify(sent));
+      const t1s = sent.map((o) => o.captions.map((c) => c.t1));
+      assert.ok(Math.abs(t1s[0][1] - 2.9) <= FRAME && Math.abs(t1s[0][2] - 4.9) <= FRAME, `lần 1 gửi trước: ${JSON.stringify(t1s)}`);
+      assert.ok(Math.abs(t1s[1][1] - 2.9) <= FRAME && Math.abs(t1s[1][2] - 5.3) <= FRAME, `lần 2 mất thay đổi của lần 1: ${JSON.stringify(t1s)}`);
+    });
+
     await check("không lỗi JS trên trang", async () => assert.deepStrictEqual(errors, []));
 
     if (OUT && frames.length) {
