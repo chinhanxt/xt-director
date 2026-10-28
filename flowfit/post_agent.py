@@ -20,6 +20,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 import director as AI
+from post_edit import OP, OpError
 
 SKILLS = Path(__file__).resolve().parent / 'skills' / 'post'
 MAX_ROUNDS = 3
@@ -169,7 +170,6 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 reply = AI.extract_json(text)
                 if not isinstance(reply, dict) or not isinstance(reply.get('ops', []), list):
                     raise AI.DirectorError('cần một object {"say", "ops": [...]}')
-                from post_edit import OP, OpError
                 ops = [OP.validate_python(o) for o in reply.get('ops', [])]
                 h.plan(edit_id, ops)  # kiểm cả lô một lần: một thao tác sai thì không áp cái nào
             except (AI.DirectorError, ValidationError, OpError) as exc:

@@ -312,3 +312,15 @@ def test_cancel_between_two_ops_keeps_the_applied_one(api, fakes, monkeypatch):
     edit = client.get(f'/api/post/edits/{eid}').json()
     assert edit['rev'] == 2 and [t['text'] for t in edit['texts']] == ['Ai dáng nhỏ coi nè']
     assert fakes['renders'] == []
+
+
+def test_non_json_reply_is_reported_back_not_crash(api, fakes):
+    # Chạy thật 28/10: agy trả lời không phải JSON → UnboundLocalError OpError, job chết ngay vòng 1.
+    client, server, eid = api
+    fakes['replies'] = ['Mình sẽ dựng video thử đồ như sau…', reply('Thêm hook.', [HOOK])]
+    fakes['verdicts'] = [{'pass': True, 'issues': ''}]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook'})
+    evs = wait_agent(server, eid)
+
+    assert len(fakes['agent']) == 2 and '422' in fakes['agent'][1]['prompt']
+    assert evs[-1]['event'] == 'done'
