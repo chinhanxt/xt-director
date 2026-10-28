@@ -5,6 +5,7 @@ Phần xử lý tách khỏi UI: tab Hậu kỳ (và sau này timeline kiểu Ca
   GET  /api/post/render/{id}  → trạng thái, tiến độ 0..1, file MP4 (/files/...) khi xong
   /api/post/edits, /api/post/jobs → bản dựng gốc edit.json + job render nền (post_edit.py, #76)
   GET  /api/post/options      → nhạc CC0 + giọng mẫu cho tab Hậu kỳ; /music/{id}, /voice/{tên} để nghe thử
+  GET  /api/post/library      → skills/post/library.json: ô kéo thả của tab Hậu kỳ (#108)
 Clip gốc chỉ được đọc: mọi bước làm trên bản cắt trong thư mục tạm của job.
 """
 import asyncio
@@ -26,6 +27,7 @@ from flow_import import has_audio
 
 FPS, XFADE = 24, 0.25  # khớp server.assemble: 24 fps, mối hòa 0,25 s
 MIN_KEEP = 0.2  # mỗi clip sau khi cắt phải còn ít nhất chừng này giây
+LIBRARY = Path(__file__).resolve().parent / 'skills' / 'post' / 'library.json'  # thư viện kéo thả (#108)
 
 
 class ClipIn(BaseModel):
@@ -267,11 +269,17 @@ def create_router(data: Path, assemble: Callable, probe: Callable, rel: Callable
 
     @router.get('/music/{music_id}')
     async def music_file(music_id: str):
+        """Nhạc hoặc SFX trong catalog (nghe thử ở tab Âm thanh, #108)."""
         import audio_bed
         song = audio_bed.catalog().get(music_id)
-        if not song or not music_id.startswith('music-'):
-            raise HTTPException(404, 'Không có bài nhạc này')
+        if not song:
+            raise HTTPException(404, 'Không có âm thanh này')
         return FileResponse(audio_bed.LIBRARY / song['file'])
+
+    @router.get('/library')
+    async def library():
+        """Thư viện kéo thả của tab Hậu kỳ (#108): skills/post/library.json nguyên văn."""
+        return json.loads(LIBRARY.read_text())
 
     @router.get('/voice/{name}')
     async def voice_file(name: str):

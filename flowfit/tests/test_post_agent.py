@@ -340,3 +340,20 @@ def test_qc_issue_contradicted_by_edit_is_dropped():
     assert v['pass'] is True and v['issues'] == ''
     v = post_agent.drop_contradicted({'pass': False, 'issues': '0.0s: thiếu chữ hook. 9.0s: câu thoại cuối bị cắt.'}, e)
     assert v['pass'] is False and 'cắt' in v['issues'] and 'hook' not in v['issues']
+
+
+def test_edit_opened_without_template_or_caption_style_still_chats(server, fakes, tmp_path):  # noqa: F811
+    """#108: mở clip vào thẳng timeline, meta chỉ có title + source (không template / caption_style) → chat chạy."""
+    a = tmp_path / 'a.mp4'
+    clip(a, 3.0)
+    with TestClient(make_app(server)) as client:
+        r = client.post('/api/post/edits', json={'clips': [{'src': str(a)}], 'meta': {'title': 'Váy', 'source': 'row:r1'}})
+        assert r.status_code == 200, r.text
+        eid = r.json()['id']
+        fakes['replies'] = [reply('Thêm hook.', [HOOK])]
+        assert client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook'}).status_code == 200
+        evs = wait_agent(server, eid)
+        assert evs[-1]['event'] == 'done', evs[-1]
+        assert [t['text'] for t in client.get(f'/api/post/edits/{eid}').json()['texts']] == ['Ai dáng nhỏ coi nè']
+        router = next(e for e in evs if e['event'] == 'step' and 'router' in e['data'])
+        assert router['data']['router']['route'] in ('plan', 'old', 'direct')
