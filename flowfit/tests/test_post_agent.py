@@ -349,3 +349,15 @@ def test_agy_env_drops_dead_app_proxy(monkeypatch):
     monkeypatch.setattr(director.socket if hasattr(director, 'socket') else __import__('socket'), 'create_connection',
                         lambda *a, **k: (_ for _ in ()).throw(OSError('refused')))
     assert 'CLOUD_CODE_URL' not in director.agy_env()  # proxy app tắt → agy dùng tài khoản đăng nhập sẵn
+
+
+def test_qc_issue_contradicted_by_edit_is_dropped():
+    # Chạy thật 28/10: QC báo "thiếu hook ở 0.0s" trong khi hook có t0 = 0 → agent chạy đủ 3 vòng vô ích (#100)
+    import post_agent, post_edit
+    e = post_edit.Edit(id='x', clips=[post_edit.Clip(src='/a.mp4', out=9.2)],
+                       texts=[post_edit.Text(t0=0.0, t1=1.5, text='Đồ mới về', pos='top'),
+                              post_edit.Text(t0=8.0, t1=9.2, text='Xem giỏ hàng nha', pos='top')])
+    v = post_agent.drop_contradicted({'pass': False, 'issues': '0.0s: thiếu chữ hook trên khung hình đầu.'}, e)
+    assert v['pass'] is True and v['issues'] == ''
+    v = post_agent.drop_contradicted({'pass': False, 'issues': '0.0s: thiếu chữ hook. 9.0s: câu thoại cuối bị cắt.'}, e)
+    assert v['pass'] is False and 'cắt' in v['issues'] and 'hook' not in v['issues']
