@@ -11,7 +11,8 @@ API (gắn vào router /api/post của post_render):
   GET  /edits/{id}/stream (SSE: op, say, step, render, done, error) · POST /edits/{id}/render · GET /jobs
   POST /edits/{id}/analyze (job nền: Whisper + auto-editor, #79) · GET /edits/{id}/analysis (analysis.json)
   POST/GET /edits/{id}/chat · POST /edits/{id}/cancel (agent dựng qua chat, #81: post_agent.py)
-Phụ đề, chữ, hiệu ứng được lưu nhưng chưa vẽ khi render (GĐ H2).
+Render: bản dựng có phụ đề / chữ / hiệu ứng đi qua HyperFrames (post_render.render_hf, #80); body {"draft": true}
+  cho bản nháp 540×960. Sự kiện render có progress, stage và frame (khung vừa render, /files/...).
 """
 import asyncio
 import json
@@ -248,6 +249,10 @@ class ClipIn(BaseModel):
 class EditIn(BaseModel):
     clips: list[ClipIn] = []
     meta: dict = {}
+
+
+class RenderOpts(BaseModel):
+    draft: bool = False  # bản nháp 540×960 (nhanh) thay cho bản cuối 1080×1920
 
 
 class EventIn(BaseModel):
@@ -613,6 +618,7 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                 log.emit('error', {'job': job['id'], 'error': job['error']})
 
     def start_render(edit_id: str, quality: str = 'draft') -> tuple[DiskJob, asyncio.Task]:
+        draft = quality == 'draft'
         edit = load(edit_id)
         if not edit.clips:
             raise HTTPException(422, 'Bản dựng chưa có clip nào')
@@ -620,25 +626,30 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         log = log_of(edit_id)
         loop = asyncio.get_running_loop()
 
+        said = [0]  # số cảnh báo (notes) đã phát thành sự kiện step
+
         def notify(j: dict):
+            for text in j.get('notes', [])[said[0]:]:
+                loop.call_soon_threadsafe(log.emit, 'step', {'job': j['id'], 'text': text})
+            said[0] = len(j.get('notes', []))
             if j.get('status') == 'running':
                 loop.call_soon_threadsafe(log.emit, 'render', {'job': j['id'], 'progress': j.get('progress', 0.0),
-                                                               'stage': j.get('stage', '')})
+                                                               'stage': j.get('stage', ''), 'frame': j.get('frame')})
 
         job_id = uuid.uuid4().hex[:10]
         out = root / edit_id / f'render-{job_id}'
         out.mkdir()
         job = DiskJob(out / 'job.json', notify, id=job_id, edit=edit_id, rev=edit.rev, quality=quality,
-                      status='queued', stage='Chờ', progress=0.0, file=None, error='', notes=[], audio=None,
-                      created=time.time(), updated=time.time(), started=None, finished=None)
+                      status='queued', stage='Chờ', progress=0.0, file=None, frame=None, draft=draft, error='',
+                      notes=[], audio=None, created=time.time(), updated=time.time(), started=None, finished=None)
         task = asyncio.create_task(run(job, edit, sources, log))
         tasks.add(task)
         task.add_done_callback(tasks.discard)
         return job, task
 
     @router.post('/edits/{edit_id}/render')
-    async def render(edit_id: str):
-        job, _ = start_render(edit_id)
+    async def render(edit_id: str, opts: Optional[RenderOpts] = None):
+        job, _ = start_render(edit_id, 'draft' if opts and opts.draft else 'final')
         return {'id': job['id'], 'status': job['status']}
 
     async def analyze_job(edit_id: str, sources: list[Path], srcs: list[str], log: Events):

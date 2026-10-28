@@ -127,6 +127,81 @@ def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble
         shutil.rmtree(work, ignore_errors=True)
 
 
+class Part:
+    """Job nhìn từ một bước con: tiến độ 0..1 của bước được đổi sang đoạn [lo, hi] của cả job."""
+
+    def __init__(self, job: dict, lo: float, hi: float):
+        self.job, self.lo, self.hi = job, lo, hi
+
+    def update(self, progress: float | None = None, **kw):
+        if progress is not None:
+            kw['progress'] = round(self.lo + (self.hi - self.lo) * progress, 2)
+        self.job.update(**kw)
+
+    def __getitem__(self, key):
+        return self.job[key]
+
+    def __setitem__(self, key, value):
+        self.job[key] = value
+
+
+def has_overlay(edit: post_edit.Edit) -> bool:
+    return bool(edit.captions or edit.texts or edit.fx)
+
+
+def render_hf(job: dict, edit: post_edit.Edit, req: RenderIn, sources: list[Path], folder: Path, assemble: Callable,
+              probe: Callable, rel: Callable, spans_fn: Callable = whisper_spans) -> Path:
+    """Bản dựng có phụ đề / chữ / hiệu ứng (#80): ffmpeg dựng lớp nền + trộn âm, HyperFrames vẽ lớp trên, ffmpeg ghép
+    tiếng lại. job['draft'] = bản nháp 540×960, ngược lại 1080×1920. Ghi tiến độ, cảnh báo (notes) và khung xem trước."""
+    import audio_bed
+    import post_hf
+
+    def step(stage: str, progress: float, **kw):
+        job.update(stage=stage, progress=round(progress, 2), updated=time.time(), **kw)
+
+    def warn(text: str):
+        job['notes'].append(text)
+        job.update(notes=job['notes'], updated=time.time())
+
+    draft = bool(job.get('draft'))
+    base_dir, project, out = folder / 'nen', folder / 'hf', folder / 'hf-out'
+    final = folder / 'hau_ky.mp4'
+    try:
+        base = render(Part(job, 0.0, 0.3), req, sources, base_dir, assemble, probe, spans_fn)
+        if job.get('audio') is None:  # không nhạc / SFX: vẫn master −14 LUFS, AAC
+            step('Chuẩn âm lượng', 0.3)
+            mastered = base_dir / 'master.mp4'
+            job['audio'] = audio_bed.mix(base, mastered, [], [], music=None, whoosh=False, chime=False)
+            base = mastered
+        step('Dựng composition HyperFrames', 0.32)
+        post_hf.build(edit, base, probe(base), project, scale=post_hf.DRAFT_SCALE if draft else 1.0, warn=warn)
+        report = post_hf.lint(project)
+        if not report.get('ok'):
+            raise RuntimeError('composition lỗi: ' + '; '.join(f.get('message', '') for f in report.get('findings', [])
+                                                            if f.get('severity') == 'error')[:300])
+        post_hf.wait_machine(lambda pids: step(f'Chờ render HyperFrames khác trên máy (PID {pids[0]})', 0.33))
+        preview = folder / 'frame.jpg'
+
+        def progress(p: float, stage: str, frame: Path | None):
+            extra = {}
+            if frame is not None:
+                try:
+                    shutil.copy(frame, preview)
+                    extra['frame'] = rel(preview)
+                except OSError:  # khung bị HyperFrames dọn giữa chừng: bỏ lượt này
+                    pass
+            step(stage, 0.35 + 0.6 * p, **extra)
+
+        step('Render HyperFrames', 0.35)
+        video = post_hf.render(project, out / 'video.mp4', draft, progress)
+        step('Ghép tiếng', 0.96)
+        post_hf.mux(video, base, final)
+        return final
+    finally:
+        for d in (base_dir, project, out):
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def create_router(data: Path, assemble: Callable, probe: Callable, rel: Callable, absf: Callable) -> APIRouter:
     router = APIRouter(prefix='/api/post')
     jobs: dict[str, dict] = {}
@@ -154,6 +229,8 @@ def create_router(data: Path, assemble: Callable, probe: Callable, rel: Callable
                                      join='cut' if i == 0 else post_edit.JOIN_TO_RENDER[edit.joins[i - 1].type])
                               for i, (c, src) in enumerate(zip(edit.clips, sources))],
                        audio=AudioIn(**edit.audio.model_dump()))
+        if has_overlay(edit):
+            return render_hf(job, edit, req, sources, folder, assemble, probe, rel)
         return render(job, req, sources, folder, assemble, probe)
 
     post_edit.register(router, data, lock, source, probe, rel, render_edit)

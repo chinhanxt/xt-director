@@ -33,7 +33,8 @@ def fakes(monkeypatch, tmp_path):
 
     rec = {'agent': [], 'qc': [], 'renders': [], 'replies': [], 'verdicts': [], 'gate': None}
 
-    def render(job, req, sources, folder, assemble, probe):
+    def render(job, *args, **kwargs):  # khớp cả render (6 tham số) lẫn render_hf (#80, thêm edit)
+        folder = next(a for a in args if isinstance(a, Path) and a.is_dir())
         job.update(stage='Render', progress=0.5)
         rec['renders'].append(job['quality'])
         out = folder / 'hau_ky.mp4'
@@ -59,6 +60,7 @@ def fakes(monkeypatch, tmp_path):
         return rec['verdicts'].pop(0)
 
     monkeypatch.setattr(post_render, 'render', render)
+    monkeypatch.setattr(post_render, 'render_hf', render)
     monkeypatch.setattr(post_analyze, 'analyze_edit', analyze_edit)
     monkeypatch.setattr(post_agent, 'run_agent', run_agent)
     monkeypatch.setattr(post_agent, 'qc_draft', qc_draft)
