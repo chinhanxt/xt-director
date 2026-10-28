@@ -336,7 +336,8 @@
       r.error ? ui()?.showToast(`Xuất MP4 lỗi: ${r.error}`, true) : saveToLibrary(`/flowfit${r.file}`);
     }
     if (before === "running" && job.status !== "running") {
-      if (job.status === "done") notify(`Đã dựng xong ${job.title || "bản dựng"}${job.url ? ", đã lưu vào Thư viện" : ""}`, false);
+      const watching = st.mode === "hien" && st.job === job && !document.hidden && $("#paTl")?.offsetParent; // đang xem chính bản này: khung chat đã báo, không che ô nhập
+      if (job.status === "done" && !watching) notify(`Đã dựng xong ${job.title || "bản dựng"}${job.url ? ", đã lưu vào Thư viện" : ""}`, false);
       else notify(`${job.title || "Bản dựng"}: ${job.error || "agent dừng"}`, job.status === "error");
     }
     paint();

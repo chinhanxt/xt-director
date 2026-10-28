@@ -149,6 +149,8 @@ def text_parts(edit) -> tuple[list[str], list[str]]:
         if role == 'cta':
             js.append(f'tl.fromTo("{sel}", {{opacity: 0, scale: 0.9}}, {{opacity: 1, scale: 1, duration: 0.2, '
                       f'ease: "back.out(1.4)"}}, {num(t.t0)});')
+        elif role == 'hook' and t.t0 < 0.05:  # hook mở video: có sẵn từ khung đầu (ảnh bìa, 1,5 s đầu)
+            js.append(f'tl.set("{sel}", {{opacity: 1}}, 0);')
         else:
             js.append(f'tl.fromTo("{sel}", {{opacity: 0, y: 40}}, {{opacity: 1, y: 0, duration: 0.2, '
                       f'ease: "power3.out"}}, {num(t.t0)});')

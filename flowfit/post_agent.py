@@ -219,6 +219,15 @@ def suppress_all(fn, *args):
         pass
 
 
+_warmers: list[Callable[[], None]] = []
+
+
+async def warm_all():
+    """Gọi lúc dịch vụ khởi động (server lifespan): tin chat đầu không phải chờ phiên agy / model nhúng."""
+    for w in _warmers:
+        w()
+
+
 def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = None):
     """Gắn API chat. `library`: thư mục media của app (Thư viện), mặc định <data app>/media."""
     library = library or h.data.parent / 'media'
@@ -249,6 +258,8 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
         warmed.append(True)
         threading.Thread(target=lambda: suppress_all(semantic.search, 'khởi động', SR.recipes()), daemon=True).start()
         asyncio.get_running_loop().create_task(warm_sessions())
+
+    _warmers.append(warm)
 
     async def warm_sessions():
         light = SR.light_models(await SR.agy_models())
