@@ -11,7 +11,7 @@ import asyncio
 import json
 import os
 import re
-import shutil
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -206,6 +206,13 @@ Trả về DUY NHẤT một khối ```json:
 {{"say": "câu nói ngắn tiếng Việt, mỗi bước một câu", "ops": [ ...thao tác theo thứ tự... ]}}"""
 
 
+def suppress_all(fn, *args):
+    try:
+        fn(*args)
+    except Exception:  # noqa: BLE001 — chỉ là nạp sẵn: thiếu model thì tin chat tự bỏ qua tầng nghĩa
+        pass
+
+
 def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = None):
     """Gắn API chat. `library`: thư mục media của app (Thư viện), mặc định <data app>/media."""
     library = library or h.data.parent / 'media'
@@ -227,6 +234,15 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
         return await asyncio.shield(task)  # hủy agent không hủy render/phân tích đang chạy dở trong thread
 
     semantic = SR.Semantic(root / 'router-embed')
+    warmed = []
+
+    def warm():
+        """Mở bản dựng thì nạp sẵn model nhúng + danh sách model agy, tin chat đầu không phải chờ ~8 s + ~5 s."""
+        if warmed or 'PYTEST_CURRENT_TEST' in os.environ:
+            return
+        warmed.append(True)
+        threading.Thread(target=lambda: suppress_all(semantic.search, 'khởi động', SR.recipes()), daemon=True).start()
+        asyncio.get_running_loop().create_task(SR.agy_models())
 
     async def select(edit_id: str, text: str, log) -> dict:
         """Bộ chọn skill: luật cứng → tìm theo nghĩa → model nhẹ. Trả {route, ids, light, ms}; route 'old' = cách cũ."""
@@ -289,25 +305,16 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
             except OpError as exc:  # bản dựng vừa được sửa tay: phần còn lại để model lớn làm trên edit.json mới
                 log.emit('step', {'text': f'Thao tác nhanh {i + 1} không còn hợp lệ, chuyển model lớn: {exc}'})
                 return False
-        await export(edit_id, lines, None, 0, log, route='direct')
+        finish(lines, 0, log, route='direct')
         return True
 
-    async def export(edit_id: str, said: list[str], passed, rounds: int, log, **extra):
-        job, task = h.start_render(edit_id, 'final')
-        await finished(task)
-        if job['status'] != 'done':
-            raise AI.DirectorError(f"Render bản cuối lỗi: {job.get('error') or job['status']}")
-        final = h.folder(edit_id) / f"render-{job['id']}" / Path(job['file']).name
-        library.mkdir(parents=True, exist_ok=True)
-        saved = library / f"hau-ky-{edit_id}-{time.strftime('%Y%m%d-%H%M%S')}.mp4"
-        shutil.copy(final, saved)
-        add_chat(edit_id, 'agent', f'Xong bản cuối, đã vào Thư viện ({saved.name}).')
-        log.emit('done', {'agent': True, 'file': job['file'], 'library': str(saved), 'url': f'/v1/media/{saved.name}',
-                          'summary': ' '.join(said[-3:]) or 'Đã dựng xong.', 'passed': passed, 'rounds': rounds,
-                          **extra})
+    def finish(said: list[str], rounds: int, log, **extra):
+        """Xong lượt chat: thao tác đã áp lên bản dựng, xem trước cập nhật ngay; chỉ render khi bấm Xuất MP4."""
+        log.emit('done', {'agent': True, 'file': None, 'summary': ' '.join(said[-3:]) or 'Đã sửa.', 'passed': None,
+                          'rounds': rounds, **extra})
 
     async def turn(edit_id: str, model: str, log):
-        """Một lượt agent: phân tích (nếu chưa) → ≤ 3 vòng (kịch bản → áp → nháp → QC) → bản cuối."""
+        """Một lượt agent: phân tích (nếu chưa) → kịch bản → áp (sai thì sửa, ≤ 3 lần). Không render, không QC trong lượt chat."""
         folder = h.folder(edit_id)
         if not h.load(edit_id).clips:
             raise AI.DirectorError('Bản dựng chưa có clip nào')
@@ -321,16 +328,15 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
             stat(edit_id, text, sel, 'direct')
             return
         big = time.perf_counter()
-        feedback, draft, said, verdict, applied = '', None, [], None, False
+        feedback, said, applied = '', [], False
         for round_ in range(1, MAX_ROUNDS + 1):
-            log.emit('step', {'text': f'Lên kịch bản dựng (vòng {round_}/{MAX_ROUNDS})…'})
-            work = {'nhap.mp4': draft} if draft is not None else {}
+            log.emit('step', {'text': 'Lên kịch bản dựng…' if round_ == 1 else f'Sửa thao tác (lần {round_}/{MAX_ROUNDS})…'})
             meta = h.load(edit_id).meta
             if sel['route'] == 'plan':
                 ctx, sel['ids'] = plan_context(folder, meta, sel['ids'], text)
             else:
                 ctx = context(folder, meta)
-            answer = await run_agent(build_prompt(read_chat(edit_id), feedback, round_, ctx), work, model)
+            answer = await run_agent(build_prompt(read_chat(edit_id), feedback, round_, ctx), {}, model)
             try:
                 reply = AI.extract_json(answer)
                 if not isinstance(reply, dict) or not isinstance(reply.get('ops', []), list):
@@ -368,29 +374,12 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 applied = True
             else:
                 feedback = ''
-            if feedback:
-                continue
-            job, task = h.start_render(edit_id, 'draft')
-            await finished(task)
-            if job['status'] != 'done':
-                raise AI.DirectorError(f"Render nháp lỗi: {job.get('error') or job['status']}")
-            draft = folder / f"render-{job['id']}" / Path(job['file']).name
-            log.emit('step', {'text': 'Tự kiểm bản nháp…'})
-            verdict = drop_contradicted(await qc_draft(draft, model), h.load(edit_id))
-            log.emit('step', {'text': 'Tự kiểm: đạt.' if verdict['pass'] else f"Tự kiểm: {verdict['issues']}"})
-            if verdict['pass']:
+            if not feedback:
                 break
-            feedback = f"QC bản nháp chưa đạt: {verdict['issues']}"
         if not applied:
             raise AI.DirectorError(f'Agent trả thao tác sai {MAX_ROUNDS} vòng liền, bản dựng giữ nguyên. {feedback}')
-        passed = bool(verdict and verdict['pass'])
-        if verdict is not None and not passed:
-            left = f"Hết {MAX_ROUNDS} vòng tự kiểm, còn lỗi: {verdict['issues']}"
-            log.emit('say', {'text': left})
-            said.append(left)
-            add_chat(edit_id, 'agent', left)
         stat(edit_id, text, sel, 'big', big_ms=round((time.perf_counter() - big) * 1000, 1))
-        await export(edit_id, said, passed, round_, log)
+        finish(said, round_, log)
 
     async def job(edit_id: str, model: str):
         log = h.log_of(edit_id)
@@ -416,6 +405,7 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
 
     @router.get('/edits/{edit_id}/chat')
     async def history(edit_id: str):
+        warm()
         return {'messages': read_chat(edit_id), 'running': bool(running.get(edit_id))}
 
     @router.post('/edits/{edit_id}/cancel')

@@ -108,31 +108,25 @@ def wait_agent(server, edit_id, count: int = 1, kinds=('done', 'error')) -> list
     raise AssertionError(f'agent chưa xong: {[e["event"] for e in events(server, edit_id)]}')
 
 
-def test_chat_runs_analysis_ops_draft_qc_then_final_in_order(api, fakes):
+def test_chat_applies_ops_in_order_without_any_render_or_qc(api, fakes):
     client, server, eid = api
     fakes['replies'] = [reply('Thêm hook trên đầu. Thêm phụ đề karaoke.', [HOOK, CAPS, FX, CTA])]
-    fakes['verdicts'] = [{'pass': True, 'issues': ''}]
     r = client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng kiểu thử đồ', 'model': 'gemini-x'})
     assert r.status_code == 200, r.text
 
     evs = wait_agent(server, eid)
     kinds = [e['event'] for e in evs if e['event'] != 'op' or e['data']['rev'] > 1]  # bỏ op clip.add lúc dựng test
-    first = {k: kinds.index(k) for k in ('step', 'say', 'op', 'render')}
-    assert first['step'] < first['say'] < first['op'] < first['render']
+    first = {k: kinds.index(k) for k in ('step', 'say', 'op')}
+    assert first['step'] < first['say'] < first['op']
     assert evs[[e['event'] for e in evs].index('step')]['data']['text'].startswith('Đang chép lời')
     ops = [e['data']['op']['op'] for e in evs if e['event'] == 'op' and e['data']['rev'] > 1]
     assert ops == ['text.add', 'caption.from_words', 'fx.add', 'text.add']  # từng thao tác một, đúng thứ tự
     says = [e['data']['text'] for e in evs if e['event'] == 'say']
     assert says[:2] == ['Thêm hook trên đầu.', 'Thêm phụ đề karaoke.']
-    qc_at = next(i for i, e in enumerate(evs) if e['event'] == 'step' and e['data']['text'].startswith('Tự kiểm'))
-    last_render = max(i for i, e in enumerate(evs) if e['event'] == 'render')
-    assert first['render'] < qc_at and evs[-1]['event'] == 'done' and evs[-1]['data']['agent']
-    assert qc_at < last_render  # bản cuối render sau QC
-    assert fakes['renders'] == ['draft', 'final'] and len(fakes['qc']) == 1
-
-    done = evs[-1]['data']
-    assert done['file'].endswith('.mp4') and done['passed'] is True and done['summary']
-    assert Path(done['library']).read_bytes() == b'fake mp4'  # bản cuối đã chép vào Thư viện
+    # lượt chat chỉ sửa bản dựng: không render nháp, không QC, không render bản cuối (chỉ Xuất MP4 mới render)
+    assert 'render' not in kinds and fakes['renders'] == [] and fakes['qc'] == [] and len(fakes['agent']) == 1
+    assert evs[-1]['event'] == 'done' and evs[-1]['data']['agent'] and evs[-1]['data']['file'] is None
+    assert evs[-1]['data']['summary']
 
     edit = client.get(f'/api/post/edits/{eid}').json()
     assert [t['text'] for t in edit['texts']] == ['Ai dáng nhỏ coi nè', 'Bấm giỏ hàng']
@@ -159,21 +153,6 @@ def test_bad_op_is_reported_back_as_422_and_nothing_half_applied(api, fakes):
     assert ops == ['text.add']  # vòng 1 không áp gì, vòng 2 áp đúng một hook
     assert evs[-1]['event'] == 'done'
     assert [t['text'] for t in client.get(f'/api/post/edits/{eid}').json()['texts']] == ['Ai dáng nhỏ coi nè']
-
-
-def test_qc_failing_three_times_stops_after_round_three_and_still_exports(api, fakes):
-    client, server, eid = api
-    fakes['replies'] = [reply('Thêm hook.', [HOOK]), reply('Dời chữ.', [CTA]), reply('Thêm fx.', [FX])]
-    fakes['verdicts'] = [{'pass': False, 'issues': 'phụ đề che túi'}] * 3
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng đi'})
-    evs = wait_agent(server, eid)
-
-    assert len(fakes['agent']) == 3 and len(fakes['qc']) == 3
-    assert 'phụ đề che túi' in fakes['agent'][1]['prompt']  # lỗi QC gửi lại cho agent sửa
-    assert fakes['renders'] == ['draft', 'draft', 'draft', 'final']
-    assert evs[-1]['event'] == 'done' and evs[-1]['data']['passed'] is False and evs[-1]['data']['file']
-    says = [e['data']['text'] for e in evs if e['event'] == 'say']
-    assert any('phụ đề che túi' in s for s in says)
 
 
 def test_two_chats_run_one_after_another_and_cancel_keeps_rev(api, fakes):
