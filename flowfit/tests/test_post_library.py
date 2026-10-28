@@ -115,6 +115,8 @@ def test_expand_use_like_dropping_a_tile():
     hook = post_library.expand({'item': 'chu-hook', 'at': 11.9, 'params': {'text': 'Váy lụa xanh', 'nope': 1}}, edit)
     assert hook == [{'op': 'text.add', 't0': 11.5, 't1': 12.0, 'text': 'Váy lụa xanh', 'pos': 'top', 'style': {'role': 'hook'}}]
     assert post_library.expand({'item': 'noi-fade', 'at': 8.1}, edit) == [{'op': 'join.set', 'index': 1, 'type': 'fade'}]
+    cta = post_library.expand({'item': 'chu-cta'}, edit)[0]  # CTA cuối, agent bỏ trống at: đặt sát cuối video
+    assert (cta['t0'], cta['t1']) == (9.0, 12.0)
     with_caps = edit.model_copy(update={'captions': [post_edit.Caption(t0=0, t1=1, text='Xin chào')]})
     assert post_library.expand({'item': 'K02'}, with_caps)[0]['op'] == 'caption.style'
     for bad in ({'item': 'khong-co'}, {'item': 'phu-de-k16'}, {'item': 'chu-hook', 'at': 'x'}, {}):

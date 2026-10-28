@@ -93,11 +93,14 @@ def expand(use: dict, edit) -> list[dict]:
         # chưa có phụ đề: thả kiểu nào thì tạo phụ đề tự động bằng kiểu đó (như post-library.js run())
         style = item['style']
         item = next(it for it in library()['items'] if it['tab'] == 'phu-de' and it.get('needs') == 'analysis')
+    starts, end = layout(edit)
+    at = use.get('at')
+    if at is None and 'cuối' in str(item.get('group') or '').lower():
+        at = max(0.0, end - float(item.get('dur') or 3))  # CTA cuối: bỏ trống at = đặt sát cuối video
     try:
-        t0 = float(use.get('at') or 0)
+        t0 = float(at or 0)
     except (TypeError, ValueError):
         raise OpError(f'use {key}: at phải là số giây')
-    starts, end = layout(edit)
     if item.get('dur'):
         t0 = min(t0, max(0.0, end - min(item['dur'], 0.5)))
     t0 = round(max(0.0, t0) * FPS) / FPS
@@ -137,4 +140,5 @@ def brief() -> str:
     return ('## Thư viện (ưu tiên `use`; chỉ viết `ops` thô cho việc thư viện không có: cắt, xoá, sửa chữ)\n'
             + '\n'.join(lines)
             + '\n`use`: [{"item": "<id hoặc K01…>", "at": <giây thả trên timeline>, "params"?: {"text": "..."}}]'
-            ' · params ghi đè trường của thao tác (text, pos, style, music) · chuyển cảnh: at = giây chỗ nối')
+            ' · params ghi đè trường của thao tác (text, pos, style, music) · chuyển cảnh: at = giây chỗ nối'
+            ' · CTA cuối: bỏ trống at (tự đặt sát cuối video), KHÔNG ghi at = 0')
