@@ -1,0 +1,257 @@
+"""Agent dựng qua chat (#81): agy giả, render giả, QC giả; kiểm thứ tự sự kiện, 422, giới hạn vòng, hàng đợi, hủy."""
+import asyncio
+import json
+import socket
+import threading
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+import uvicorn
+from fastapi.testclient import TestClient
+
+from test_post_edit import clip, make_app, new_edit, server  # noqa: F401  (fixture server)
+
+HOOK = {'op': 'text.add', 't0': 0, 't1': 1.5, 'text': 'Ai dáng nhỏ coi nè', 'pos': 'top'}
+CTA = {'op': 'text.add', 't0': 2.5, 't1': 3.5, 'text': 'Bấm giỏ hàng', 'pos': 'bottom'}
+CAPS = {'op': 'caption.from_words', 'style': 'K01'}
+FX = {'op': 'fx.add', 't0': 1.0, 't1': 2.0, 'block': 'light-sweep-pass'}
+
+
+def reply(say: str, ops: list[dict]) -> str:
+    return 'Kế hoạch đây.\n```json\n' + json.dumps({'say': say, 'ops': ops}, ensure_ascii=False) + '\n```'
+
+
+@pytest.fixture
+def fakes(monkeypatch, tmp_path):
+    """render, phân tích, agy, QC đều giả; trả bảng ghi lại các lần gọi + kịch bản agy/QC để test điền."""
+    import post_agent
+    import post_analyze
+    import post_render
+    from post_edit import write_json
+
+    rec = {'agent': [], 'qc': [], 'renders': [], 'replies': [], 'verdicts': [], 'gate': None}
+
+    def render(job, req, sources, folder, assemble, probe):
+        job.update(stage='Render', progress=0.5)
+        rec['renders'].append(job['quality'])
+        out = folder / 'hau_ky.mp4'
+        out.write_bytes(b'fake mp4')
+        return out
+
+    def analyze_edit(sources, srcs, path, say):
+        say(f'Đang chép lời {len(srcs)} clip…')
+        result = {'clips': [{'index': i, 'src': s, 'hash': 'x', 'words': [
+            {'w': 'Xin', 't0': 0.1, 't1': 0.5}, {'w': 'chào', 't0': 0.6, 't1': 1.0}], 'segments': [], 'cuts': []}
+            for i, s in enumerate(srcs)]}
+        write_json(path, result)
+        return result
+
+    async def run_agent(prompt, files, model):
+        rec['agent'].append({'prompt': prompt, 'files': sorted(files), 'model': model})
+        if rec['gate'] is not None:
+            await asyncio.to_thread(rec['gate'].wait, 5)
+        return rec['replies'].pop(0)
+
+    async def qc_draft(video, model):
+        rec['qc'].append(str(video))
+        return rec['verdicts'].pop(0)
+
+    monkeypatch.setattr(post_render, 'render', render)
+    monkeypatch.setattr(post_analyze, 'analyze_edit', analyze_edit)
+    monkeypatch.setattr(post_agent, 'run_agent', run_agent)
+    monkeypatch.setattr(post_agent, 'qc_draft', qc_draft)
+    monkeypatch.setattr(post_agent, 'PAUSE', 0.01)
+    return rec
+
+
+@pytest.fixture
+def api(server, fakes, tmp_path):  # noqa: F811
+    a = tmp_path / 'a.mp4'
+    clip(a, 4.0)
+    with TestClient(make_app(server)) as client:
+        edit_id = new_edit(client)
+        assert client.post(f'/api/post/edits/{edit_id}/ops', json={'ops': [{'op': 'clip.add', 'src': str(a)}]}).is_success
+        yield client, server, edit_id
+
+
+def events(server, edit_id) -> list[dict]:
+    path = server.DATA / 'post' / edit_id / 'events.jsonl'
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def wait_agent(server, edit_id, count: int = 1, kinds=('done', 'error')) -> list[dict]:
+    for _ in range(200):
+        evs = events(server, edit_id)
+        if len([e for e in evs if e['event'] in kinds and e['data'].get('agent')]) >= count:
+            return evs
+        time.sleep(0.05)
+    raise AssertionError(f'agent chưa xong: {[e["event"] for e in events(server, edit_id)]}')
+
+
+def test_chat_runs_analysis_ops_draft_qc_then_final_in_order(api, fakes):
+    client, server, eid = api
+    fakes['replies'] = [reply('Thêm hook trên đầu. Thêm phụ đề karaoke.', [HOOK, CAPS, FX, CTA])]
+    fakes['verdicts'] = [{'pass': True, 'issues': ''}]
+    r = client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng kiểu thử đồ', 'model': 'gemini-x'})
+    assert r.status_code == 200, r.text
+
+    evs = wait_agent(server, eid)
+    kinds = [e['event'] for e in evs if e['event'] != 'op' or e['data']['rev'] > 1]  # bỏ op clip.add lúc dựng test
+    first = {k: kinds.index(k) for k in ('step', 'say', 'op', 'render')}
+    assert first['step'] < first['say'] < first['op'] < first['render']
+    assert evs[[e['event'] for e in evs].index('step')]['data']['text'].startswith('Đang chép lời')
+    ops = [e['data']['op']['op'] for e in evs if e['event'] == 'op' and e['data']['rev'] > 1]
+    assert ops == ['text.add', 'caption.from_words', 'fx.add', 'text.add']  # từng thao tác một, đúng thứ tự
+    says = [e['data']['text'] for e in evs if e['event'] == 'say']
+    assert says[:2] == ['Thêm hook trên đầu.', 'Thêm phụ đề karaoke.']
+    qc_at = next(i for i, e in enumerate(evs) if e['event'] == 'step' and e['data']['text'].startswith('Tự kiểm'))
+    last_render = max(i for i, e in enumerate(evs) if e['event'] == 'render')
+    assert first['render'] < qc_at and evs[-1]['event'] == 'done' and evs[-1]['data']['agent']
+    assert qc_at < last_render  # bản cuối render sau QC
+    assert fakes['renders'] == ['draft', 'final'] and len(fakes['qc']) == 1
+
+    done = evs[-1]['data']
+    assert done['file'].endswith('.mp4') and done['passed'] is True and done['summary']
+    assert Path(done['library']).read_bytes() == b'fake mp4'  # bản cuối đã chép vào Thư viện
+
+    edit = client.get(f'/api/post/edits/{eid}').json()
+    assert [t['text'] for t in edit['texts']] == ['Ai dáng nhỏ coi nè', 'Bấm giỏ hàng']
+    assert [c['text'] for c in edit['captions']] == ['Xin chào'] and edit['fx'][0]['block'] == 'light-sweep-pass'
+
+    call = fakes['agent'][0]
+    assert call['model'] == 'gemini-x' and 'dựng kiểu thử đồ' in call['prompt']
+    assert {'edit.json', 'analysis.json', 'skill-_base.md', 'skill-ops.md'} <= set(call['files'])
+    chat = client.get(f'/api/post/edits/{eid}/chat').json()['messages']
+    assert [m['role'] for m in chat][:2] == ['user', 'agent'] and chat[0]['text'] == 'dựng kiểu thử đồ'
+
+
+def test_bad_op_is_reported_back_as_422_and_nothing_half_applied(api, fakes):
+    client, server, eid = api
+    bad = {'op': 'text.update', 'index': 7, 'text': 'x'}
+    fakes['replies'] = [reply('Thêm hook.', [HOOK, bad]), reply('Sửa lại.', [HOOK])]
+    fakes['verdicts'] = [{'pass': True, 'issues': ''}]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook'})
+    evs = wait_agent(server, eid)
+
+    assert '422' in fakes['agent'][1]['prompt'] and 'text.update: không có vị trí 7' in fakes['agent'][1]['prompt']
+    ops = [e['data']['op']['op'] for e in evs if e['event'] == 'op' and e['data']['rev'] > 1]
+    assert ops == ['text.add']  # vòng 1 không áp gì, vòng 2 áp đúng một hook
+    assert evs[-1]['event'] == 'done'
+    assert [t['text'] for t in client.get(f'/api/post/edits/{eid}').json()['texts']] == ['Ai dáng nhỏ coi nè']
+
+
+def test_qc_failing_three_times_stops_after_round_three_and_still_exports(api, fakes):
+    client, server, eid = api
+    fakes['replies'] = [reply('Thêm hook.', [HOOK]), reply('Dời chữ.', [CTA]), reply('Thêm fx.', [FX])]
+    fakes['verdicts'] = [{'pass': False, 'issues': 'phụ đề che túi'}] * 3
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng đi'})
+    evs = wait_agent(server, eid)
+
+    assert len(fakes['agent']) == 3 and len(fakes['qc']) == 3
+    assert 'phụ đề che túi' in fakes['agent'][1]['prompt']  # lỗi QC gửi lại cho agent sửa
+    assert fakes['renders'] == ['draft', 'draft', 'draft', 'final']
+    assert evs[-1]['event'] == 'done' and evs[-1]['data']['passed'] is False and evs[-1]['data']['file']
+    says = [e['data']['text'] for e in evs if e['event'] == 'say']
+    assert any('phụ đề che túi' in s for s in says)
+
+
+def test_two_chats_run_one_after_another_and_cancel_keeps_rev(api, fakes):
+    client, server, eid = api
+    fakes['replies'] = [reply('Một.', []), reply('Hai.', [])]
+    fakes['verdicts'] = []
+    fakes['gate'] = threading.Event()
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'câu một'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'câu hai'})
+    time.sleep(0.3)
+    assert len(fakes['agent']) == 1  # tin hai chờ, không chạy song song trên cùng bản dựng
+    rev = client.get(f'/api/post/edits/{eid}').json()['rev']
+
+    r = client.post(f'/api/post/edits/{eid}/cancel')
+    assert r.status_code == 200 and r.json()['cancelled'] == 2
+    evs = wait_agent(server, eid, kinds=('error',))
+    assert evs[-1]['data']['cancelled'] is True
+    time.sleep(0.2)
+    assert len(fakes['agent']) == 1 and client.get(f'/api/post/edits/{eid}').json()['rev'] == rev
+
+    fakes['gate'].set()
+    fakes['gate'] = None
+    fakes['replies'] = [reply('Ba.', []), reply('Bốn.', [])]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'câu ba'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'câu bốn'})
+    evs = wait_agent(server, eid, count=2, kinds=('done',))
+    says = [e['data']['text'] for e in evs if e['event'] == 'say']
+    assert says[-2:] == ['Ba.', 'Bốn.']  # nối tiếp đúng thứ tự
+    assert 'câu ba' in fakes['agent'][-1]['prompt']  # lịch sử chat đi kèm tin sau
+
+
+def test_agent_failure_emits_error_and_keeps_last_rev(api, fakes, monkeypatch):
+    client, server, eid = api
+    import director
+
+    async def broken(prompt, files, model):
+        raise director.DirectorError('AGYXT quá thời gian')
+
+    import post_agent
+    monkeypatch.setattr(post_agent, 'run_agent', broken)
+    rev = client.get(f'/api/post/edits/{eid}').json()['rev']
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng'})
+    evs = wait_agent(server, eid, kinds=('error',))
+    assert 'quá thời gian' in evs[-1]['data']['error']
+    assert client.get(f'/api/post/edits/{eid}').json()['rev'] == rev
+
+
+def test_chat_on_unknown_edit_is_404_and_empty_text_is_422(api):
+    client, _, eid = api
+    assert client.post('/api/post/edits/0123456789/chat', json={'text': 'x'}).status_code == 404
+    assert client.post(f'/api/post/edits/{eid}/chat', json={'text': ''}).status_code == 422
+    assert client.get(f'/api/post/edits/{eid}/chat').json() == {'messages': [], 'running': False}
+
+
+# --- Stream: client đóng giữa chừng, job vẫn chạy; nối lại đủ sự kiện ---
+
+@pytest.fixture
+def live(server, fakes, tmp_path):  # noqa: F811
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        port = s.getsockname()[1]
+    srv = uvicorn.Server(uvicorn.Config(make_app(server), host='127.0.0.1', port=port, log_level='warning'))
+    t = threading.Thread(target=srv.run, daemon=True)
+    t.start()
+    while not srv.started:
+        time.sleep(0.05)
+    yield f'http://127.0.0.1:{port}'
+    srv.should_exit = True
+    t.join(5)
+
+
+def test_closing_stream_midway_job_still_finishes_and_resume_sees_all(live, server, fakes, tmp_path):
+    a = tmp_path / 'a.mp4'
+    clip(a, 4.0)
+    eid = httpx.post(f'{live}/api/post/edits', json={'clips': [{'src': str(a)}]}).json()['id']
+    fakes['replies'] = [reply('Thêm hook.', [HOOK, CTA])]
+    fakes['verdicts'] = [{'pass': True, 'issues': ''}]
+    fakes['gate'] = threading.Event()
+    httpx.post(f'{live}/api/post/edits/{eid}/chat', json={'text': 'dựng'})
+
+    seen = []
+    with httpx.stream('GET', f'{live}/api/post/edits/{eid}/stream', timeout=10) as r:
+        for line in r.iter_lines():
+            if line.startswith('id: '):
+                seen.append(int(line[4:]))
+            if line.startswith('event: step'):
+                break  # đóng client ngay sau sự kiện đầu
+    fakes['gate'].set()
+
+    evs = wait_agent(server, eid)
+    assert evs[-1]['event'] == 'done'
+    got = []
+    with httpx.stream('GET', f'{live}/api/post/edits/{eid}/stream', headers={'Last-Event-ID': str(seen[-1])},
+                      timeout=10) as r:
+        for line in r.iter_lines():
+            if line.startswith('id: '):
+                got.append(int(line[4:]))
+            if line.startswith('event: done') and got[-1] == evs[-1]['id']:
+                break
+    assert got == [e['id'] for e in evs if e['id'] > seen[-1]]
