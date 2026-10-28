@@ -119,7 +119,7 @@ def test_small_request_goes_direct_and_big_model_is_not_called(api, fakes):
     ops = [e['data']['op'] for e in evs if e['event'] == 'op' and e['data']['rev'] > 2]
     assert [(o['op'], o['music']) for o in ops] == [('audio.set', '')]
     assert client.get(f'/api/post/edits/{eid}').json()['audio']['music'] == ''
-    assert evs[-1]['event'] == 'done' and evs[-1]['data']['route'] == 'direct' and fakes['renders'] == ['final']
+    assert evs[-1]['event'] == 'done' and evs[-1]['data']['route'] == 'direct' and fakes['renders'] == []
     step = router_step(server, eid)
     assert step['route'] == 'direct' and set(step['ms']) == {'rules', 'semantic', 'light'}
     stats = [json.loads(line) for line in (server.DATA / 'post' / 'router-stats.jsonl').read_text().splitlines()]
