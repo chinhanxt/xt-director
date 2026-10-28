@@ -1,0 +1,50 @@
+---
+id: gia-dung-demo
+name: Gia dụng – trình diễn
+category: Gia dụng
+desc: Một thao tác cho thấy lợi ích (mở ra, gấp lại, xếp gọn, bật lên); dựng theo nỗi đau → thao tác → kết quả, mũi tên chỉ đúng chỗ đang dùng.
+duration_hint: 15-28
+fits_skills: [san-pham, sale, review]
+---
+
+# Mẫu: Gia dụng – trình diễn
+
+## Khi dùng
+Đồ bếp, đồ sắp xếp, đồ vệ sinh, đồ dùng nhỏ; luồng `san-pham`, `sale` hoặc `review` có thao tác thật trong khung.
+
+## Dòng thời gian (3 clip, ~20 s)
+| Giây | Beat | Hình | Chữ / hiệu ứng |
+|---|---|---|---|
+| 0–1,5 | Hook nỗi đau / kết quả trước | Clip 1: tình huống bừa hoặc sản phẩm đã hoạt động | Hook K05 hoặc `strikethrough-replace` (`bừa` → `gọn`) chỉ khi footage cho thấy cả hai |
+| 1,5–7 | Giới thiệu | Clip 1 tiếp, sản phẩm đưa lên ngực | K02; nhãn K11 tên gọi đời thường |
+| 7–14 | Thao tác | Clip 2: mở/gấp/xếp | `cursor-annotate` hoặc `hw-arrow` vào chỗ thao tác đúng lúc tay làm; `light-sweep-pass` khi xong |
+| 14–20 | Kết quả + chốt | Clip 3: trạng thái sau | `mk-specs-list` ≤ 3 dòng điều vừa thấy (tuỳ chọn); CTA |
+
+## Phụ đề
+K02, nhấn K03; đồ vui nhộn dùng K06.
+
+## Hook chữ
+- `Bếp chật thì coi nè`
+- `Gọn trong một nốt nhạc`
+- `Món nhỏ mà đáng tiền` (chỉ khi chinhan muốn giọng sale)
+- `Ai hay quên cái này`
+
+## Chuyển cảnh
+Nối liền trên thao tác. Đổi trạng thái (match cut bừa → gọn): cắt thẳng + `editorial-flash-overlay` ngắn, hoặc `iris-reveal` mở từ chỗ sản phẩm.
+
+## Motion graphics
+Một mũi tên mỗi thao tác. Dừng hình `freeze-frame-dressing` 0,8 s ở khung kết quả đẹp nhất (tuỳ chọn, 1 lần). Khung giá chỉ khi chinhan đưa.
+
+## Nhạc
+`music-cozy-acoustic` hoặc `music-lofi-tea`; giọng sale: `music-funky-house` (thoại ít). Chime: `cash-register-cha-ching` nếu mẫu sale, `success-chime` nếu review.
+
+## CTA
+`Bấm giỏ hàng bên dưới nha` / `Lưu lại kẻo lạc nha`.
+
+## Mật độ
+Vừa: ~1 phần tử mỗi 2–3 s, dồn vào beat thao tác.
+
+## Lỗi hay gặp
+- Mũi tên trỏ sai thời điểm (trước khi tay làm) → khớp theo khung, không theo lời.
+- Nhãn kích thước/dung tích tự bịa → chỉ ghi khi chinhan đưa.
+- Cắt ngang thao tác để rút ngắn → người xem không thấy bằng chứng; rút ở chỗ khác.

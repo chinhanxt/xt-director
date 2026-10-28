@@ -58,6 +58,8 @@ Thứ tự H2 trước H5: có MP4 dùng được sớm, chế độ Hiện xây
 
 ## 5. Bộ skill dựng (giống bộ skill Đạo diễn AI)
 
+Bản v1 (H3): `flowfit/skills/post/` — `_base.md`, `captions.md` (16 kiểu), `motion.md`, `ops.md`, `templates/` (13 mẫu).
+
 - `_base` dựng: nhịp TikTok, vùng an toàn 9:16, cỡ chữ, màu, không che mặt / sản phẩm, luật âm thanh (−14 LUFS, nhạc thấp hơn giọng ~18 dB).
 - Hook 1,5 giây đầu: các kiểu chữ hook + hiệu ứng vào.
 - Phụ đề: 3–4 kiểu (karaoke tô chữ đang nói, từ khoá đổi màu, gọn 2 dòng).
