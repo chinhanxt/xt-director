@@ -1,0 +1,638 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mockup GĐ H4b · Hậu kỳ kiểu CapCut</title>
+    <link rel="stylesheet" href="assets/styles.css" />
+    <link rel="stylesheet" href="assets/mockup.css" />
+    <link rel="stylesheet" href="assets/hau-ky-capcut.css" />
+  </head>
+  <body class="mk">
+    <!-- ==================== THANH CHỌN MÀN (chỉ có trong mockup) ==================== -->
+    <div class="mk-bar">
+      <span class="mk-title">Mockup GĐ H4b · Hậu kỳ kiểu CapCut</span>
+      <a href="#mac-dinh">09 · Mặc định (dựng tay)</a>
+      <a href="#keo-tha">09b · Kéo từ thư viện</a>
+      <a href="#agent">09c · Agent đang thao tác</a>
+      <a href="#con-tro">09d · Cài đặt con trỏ</a>
+      <a href="#xuat">09e · Đang xuất MP4</a>
+    </div>
+
+    <div class="app-shell">
+      <!-- ==================== SIDEBAR ==================== -->
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark"><i data-lucide="clapperboard"></i></span>
+          <span class="brand-name">Muse Studio</span>
+        </div>
+
+        <nav class="side-nav grouped">
+          <div class="nav-group">Tạo</div>
+          <button class="nav-item" data-nav="batch" title="Sản xuất video hàng loạt">
+            <i data-lucide="layout-list"></i><span class="nav-label">Sản xuất</span><span class="nav-badge">4</span>
+          </button>
+          <button class="nav-item" data-nav="chat" title="Chat, trợ lý sản xuất, viết kịch bản">
+            <i data-lucide="sparkles"></i><span class="nav-label">Kịch bản AI</span>
+          </button>
+          <button class="nav-item" data-nav="post" title="Dựng hậu kỳ, xuất MP4">
+            <i data-lucide="scissors"></i><span class="nav-label">Hậu kỳ</span>
+          </button>
+
+          <div class="nav-group">Tài nguyên</div>
+          <button class="nav-item" data-nav="media" title="Video &amp; ảnh đã tạo">
+            <i data-lucide="images"></i><span class="nav-label">Thư viện</span><span class="nav-badge">14</span>
+          </button>
+          <button class="nav-item" data-nav="kol" title="Thư viện chân dung KOL">
+            <i data-lucide="contact-round"></i><span class="nav-label">KOL</span>
+          </button>
+          <button class="nav-item" data-nav="ref" title="Video tham khảo, AI phân tích phong cách">
+            <i data-lucide="film"></i><span class="nav-label">Video mẫu</span>
+          </button>
+
+          <div class="nav-group">Phát hành</div>
+          <button class="nav-item" data-nav="publish" title="Đăng YouTube / Instagram / TikTok">
+            <i data-lucide="send"></i><span class="nav-label">Đăng bài</span>
+          </button>
+
+          <div class="nav-group">Hệ thống</div>
+          <button class="nav-item" data-nav="accounts" title="Tài khoản Muse và tài khoản AI">
+            <i data-lucide="users"></i><span class="nav-label">Tài khoản</span><span class="nav-badge">3</span>
+          </button>
+          <button class="nav-item" data-nav="tasks" title="Tiến trình, nhật ký engine, dịch vụ Python, agy">
+            <i data-lucide="activity"></i><span class="nav-label">Nhật ký</span><span class="nav-badge">2</span>
+          </button>
+          <button class="nav-item" data-nav="api" title="Cổng OpenAI API &amp; cấu hình">
+            <i data-lucide="settings-2"></i><span class="nav-label">API &amp; Cài đặt</span>
+          </button>
+        </nav>
+
+        <div class="side-status">
+          <div class="side-status-head">
+            <span>Hệ thống</span>
+            <button class="icon-btn xs" title="Thu gọn"><i data-lucide="chevron-down"></i></button>
+          </div>
+          <div class="stat-line" title="Trạng thái Chrome CDP"><i data-lucide="app-window"></i><span><span class="status-dot"></span>Sẵn sàng</span></div>
+          <div class="stat-line" title="Tài khoản LIVE / Tổng"><i data-lucide="user-check"></i><strong>3 / 3 tài khoản</strong></div>
+          <div class="stat-line" title="Tiến trình đang chạy"><i data-lucide="loader"></i><strong>1 luồng</strong></div>
+          <div class="stat-line" title="AI agy · sẵn sàng Gemini 6/8 · Claude 4/8">
+            <i data-lucide="bot"></i><span>AI agy <span class="agy-dot on"></span></span><strong>6/8</strong>
+          </div>
+          <div class="endpoint-box" title="OpenAI Base URL · bấm để sao chép">
+            <i data-lucide="link"></i><span>http://127.0.0.1:18638/v1</span><i data-lucide="copy"></i>
+          </div>
+        </div>
+
+        <div class="sidebar-footer">
+          <div class="zoom-controls" title="Thu phóng giao diện">
+            <button class="icon-btn sm" title="Thu nhỏ (Ctrl −)"><i data-lucide="minus"></i></button>
+            <span class="zoom-val" title="Bấm để về 100% (Ctrl 0)">100%</span>
+            <button class="icon-btn sm" title="Phóng to (Ctrl +)"><i data-lucide="plus"></i></button>
+          </div>
+          <span class="grow"></span>
+          <button class="icon-btn" title="Hiện / ẩn khối trạng thái hệ thống"><i data-lucide="gauge"></i></button>
+          <button class="icon-btn" title="Đổi giao diện sáng / tối"><i data-lucide="moon"></i></button>
+        </div>
+      </aside>
+
+      <main class="workspace">
+        <section class="view-panel active" id="pg-hau-ky">
+          <!-- ============ THANH TRÊN: chỉ một nút chính ============ -->
+          <header class="topbar hk-top">
+            <div class="topbar-left">
+              <h1 class="view-title">Hậu kỳ</h1>
+              <div class="seg" role="group" title="Hiện: dựng trên timeline · Nền: chạy ngầm, trả MP4 vào Thư viện">
+                <button class="seg-btn is-active"><i data-lucide="monitor-play"></i>Hiện</button>
+                <button class="seg-btn"><i data-lucide="layers"></i>Nền</button>
+              </div>
+              <button class="clip-name" title="Đổi clip đang dựng">
+                <span class="ph c"></span><b>Váy lụa xanh</b>Luồng 3 · 3 clip<i data-lucide="chevron-down"></i>
+              </button>
+            </div>
+            <div class="topbar-actions">
+              <button class="btn btn-danger-soft hidden" id="btnStop" title="Dừng agent, giữ các thao tác đã làm"><i data-lucide="circle-stop"></i><span>Dừng agent</span></button>
+              <div class="exp-wrap">
+                <button class="btn btn-primary" id="btnExport" title="Render 1080×1920 từ đúng timeline này, lưu vào Thư viện"><i data-lucide="download"></i><span>Xuất MP4</span></button>
+                <div class="pop exp-pop arrow-up hidden" id="expPop">
+                  <div class="hd"><i data-lucide="loader-circle"></i>Đang xuất MP4</div>
+                  <div class="file">
+                    <span class="ph c"></span>
+                    <div><b>vay-lua-xanh_1029.mp4</b><span>1080×1920 · 30 khung/giây · 0:23,8</span></div>
+                  </div>
+                  <div class="bar-l"><i style="width: 46%"></i></div>
+                  <div class="nums"><span>Khung <b>329 / 714</b></span><span>Còn khoảng <b>40 giây</b></span><b>46%</b></div>
+                  <p>Vẫn sửa được timeline; bản đang xuất giữ đúng lúc bấm Xuất. Xong sẽ vào Thư viện.</p>
+                  <div class="row">
+                    <button class="btn btn-ghost" title="Ẩn, xuất tiếp ở nền">Ẩn</button>
+                    <button class="btn btn-danger-soft" title="Hủy lần xuất này">Hủy xuất</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </header>
+
+          <div class="ed" id="ed">
+            <!-- ============ TRÁI: tab thư viện ============ -->
+            <div class="card lib-rail" id="libRail">
+              <button class="rail-btn" data-tab="nguon" title="Clip từ Luồng / Thư viện"><i data-lucide="folder-open"></i>Nguồn</button>
+              <span class="rail-sep"></span>
+              <button class="rail-btn" data-tab="chu" title="Hook, nhãn, CTA"><i data-lucide="type"></i>Chữ</button>
+              <button class="rail-btn" data-tab="phu-de" title="Phụ đề K01–K16"><i data-lucide="captions"></i>Phụ đề</button>
+              <button class="rail-btn" data-tab="hieu-ung" title="Ánh sáng, mũi tên, khoanh vùng"><i data-lucide="sparkles"></i>Hiệu ứng</button>
+              <button class="rail-btn" data-tab="chuyen" title="Chuyển cảnh giữa hai clip"><i data-lucide="arrow-left-right"></i>Chuyển cảnh</button>
+              <button class="rail-btn" data-tab="am-thanh" title="Nhạc và hiệu ứng âm thanh"><i data-lucide="music"></i>Âm thanh</button>
+              <button class="rail-btn" data-tab="mau" title="Mẫu dựng, một bấm"><i data-lucide="layout-template"></i>Mẫu</button>
+            </div>
+
+            <div class="card lib" id="lib">
+              <div class="lib-head">
+                <div class="row">
+                  <span class="card-title" id="libTitle">Nguồn</span>
+                  <button class="icon-btn xs" title="Thu gọn thư viện"><i data-lucide="panel-left"></i></button>
+                </div>
+                <label class="search"><i data-lucide="search"></i><input class="input" id="libSearch" placeholder="Tìm…" /></label>
+              </div>
+              <div class="lib-body" id="libBody"></div>
+            </div>
+
+            <!-- ============ GIỮA: một khung xem trước ============ -->
+            <div class="card pv">
+              <div class="card-head">
+                <span class="card-title"><i data-lucide="monitor"></i>Xem trước</span>
+                <span class="pv-meta"><span class="hint" title="Khung này chạy đúng HTML HyperFrames sẽ được render, nên giống hệt bản xuất"><i data-lucide="info"></i>Giống hệt bản xuất</span><span class="muted-badge">9:16 · 1080×1920</span></span>
+              </div>
+              <div class="stage">
+                <div class="vframe" id="vframe"><div class="ph c"></div></div>
+              </div>
+              <div class="pctl">
+                <span class="now" id="tNow">0:00,0</span><span>/ 0:23,8</span>
+                <span class="grow"></span>
+                <button class="icon-btn sm" title="Về đầu"><i data-lucide="skip-back"></i></button>
+                <button class="icon-btn play" title="Phát (Space)"><i data-lucide="play"></i></button>
+                <button class="icon-btn sm" title="Tới cuối"><i data-lucide="skip-forward"></i></button>
+                <span class="grow"></span>
+                <button class="icon-btn sm" title="Âm lượng"><i data-lucide="volume-2"></i></button>
+                <button class="icon-btn sm" title="Toàn màn hình"><i data-lucide="maximize"></i></button>
+              </div>
+            </div>
+
+            <!-- ============ DƯỚI: timeline 5 track ============ -->
+            <div class="card tlc" id="tlc"></div>
+
+            <!-- ============ PHẢI: trợ lý ============ -->
+            <div class="card chat" id="chat"></div>
+
+            <div class="ov" id="ov"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="assets/ui.js"></script>
+    <script>
+      "use strict";
+      /* Mockup GĐ H4b: dữ liệu mẫu, chuyển màn, kéo thả, con trỏ agent. Không dùng trong app. */
+      (() => {
+        // Icon Lucide (ISC) thêm cho mockup này; ui.js đã có bộ cơ bản.
+        const EXTRA = {"undo-2":"<path d=\"M9 14 4 9l5-5\"/><path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11\"/>","redo-2":"<path d=\"m15 14 5-5-5-5\"/><path d=\"M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13\"/>","square":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/>","type":"<polyline points=\"4 7 4 4 20 4 20 7\"/><line x1=\"9\" x2=\"15\" y1=\"20\" y2=\"20\"/><line x1=\"12\" x2=\"12\" y1=\"4\" y2=\"20\"/>","shapes":"<path d=\"M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/><circle cx=\"17.5\" cy=\"17.5\" r=\"3.5\"/>","arrow-left-right":"<path d=\"M8 3 4 7l4 4\"/><path d=\"M4 7h16\"/><path d=\"m16 21 4-4-4-4\"/><path d=\"M20 17H4\"/>","captions":"<rect width=\"18\" height=\"14\" x=\"3\" y=\"5\" rx=\"2\" ry=\"2\"/><path d=\"M7 15h4M15 15h2M7 11h2M13 11h4\"/>","layout-template":"<rect width=\"18\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"9\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"/><rect width=\"5\" height=\"7\" x=\"16\" y=\"14\" rx=\"1\"/>","mic":"<path d=\"M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z\"/><path d=\"M19 10v2a7 7 0 0 1-14 0v-2\"/><line x1=\"12\" x2=\"12\" y1=\"19\" y2=\"22\"/>","audio-lines":"<path d=\"M2 10v3\"/><path d=\"M6 6v11\"/><path d=\"M10 3v18\"/><path d=\"M14 8v7\"/><path d=\"M18 5v13\"/><path d=\"M22 10v3\"/>","mouse-pointer-2":"<path d=\"M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z\"/>","panel-right":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M15 3v18\"/>","panel-left":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/>","skip-forward":"<polygon points=\"5 4 15 12 5 20 5 4\"/><line x1=\"19\" x2=\"19\" y1=\"5\" y2=\"19\"/>","skip-back":"<polygon points=\"19 20 9 12 19 4 19 20\"/><line x1=\"5\" x2=\"5\" y1=\"19\" y2=\"5\"/>","list-checks":"<path d=\"m3 17 2 2 4-4\"/><path d=\"m3 7 2 2 4-4\"/><path d=\"M13 6h8\"/><path d=\"M13 12h8\"/><path d=\"M13 18h8\"/>","chevron-up":"<path d=\"m18 15-6-6-6 6\"/>","shopping-cart":"<circle cx=\"8\" cy=\"21\" r=\"1\"/><circle cx=\"19\" cy=\"21\" r=\"1\"/><path d=\"M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12\"/>","clock":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><polyline points=\"12 6 12 12 16 14\"/>","loader-circle":"<path d=\"M21 12a9 9 0 1 1-6.219-8.56\"/>","monitor-play":"<path d=\"M10 7.75a.75.75 0 0 1 1.142-.638l3.664 2.249a.75.75 0 0 1 0 1.278l-3.664 2.25a.75.75 0 0 1-1.142-.64z\"/><path d=\"M12 17v4\"/><path d=\"M8 21h8\"/><rect x=\"2\" y=\"3\" width=\"20\" height=\"14\" rx=\"2\"/>","sticker":"<path d=\"M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z\"/><path d=\"M14 3v4a2 2 0 0 0 2 2h4\"/><path d=\"M8 13h.01\"/><path d=\"M16 13h.01\"/><path d=\"M10 16s.8 1 2 1c1.3 0 2-1 2-1\"/>","bell":"<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>","magnet":"<path d=\"m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15\"/><path d=\"m5 8 4 4\"/><path d=\"m12 15 4 4\"/>","zap":"<path d=\"M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z\"/>","circle-stop":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><rect x=\"9\" y=\"9\" width=\"6\" height=\"6\" rx=\"1\"/>","video":"<path d=\"m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5\"/><rect x=\"2\" y=\"6\" width=\"14\" height=\"12\" rx=\"2\"/>","maximize":"<path d=\"M8 3H5a2 2 0 0 0-2 2v3\"/><path d=\"M21 8V5a2 2 0 0 0-2-2h-3\"/><path d=\"M3 16v3a2 2 0 0 0 2 2h3\"/><path d=\"M16 21h3a2 2 0 0 0 2-2v-3\"/>","file-video":"<path d=\"M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z\"/><path d=\"M14 2v4a2 2 0 0 0 2 2h4\"/><path d=\"m10 11 5 3-5 3v-6Z\"/>","ellipsis-vertical":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"12\" cy=\"5\" r=\"1\"/><circle cx=\"12\" cy=\"19\" r=\"1\"/>","arrow-up-right":"<path d=\"M7 7h10v10\"/><path d=\"M7 17 17 7\"/>"};
+        Object.assign(EXTRA, {
+          settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+          "zoom-in": '<circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/>',
+          "zoom-out": '<circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="8" x2="14" y1="11" y2="11"/>',
+          search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+          "circle-dot": '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/>',
+          aperture: '<circle cx="12" cy="12" r="10"/><path d="m14.31 8 5.74 9.94"/><path d="M9.69 8h11.48"/><path d="m7.38 12 5.74-9.94"/><path d="M9.69 16 3.95 6.06"/><path d="M14.31 16H2.83"/><path d="m16.62 12-5.74 9.94"/>',
+          "move-right": '<path d="M18 8L22 12L18 16"/><path d="M2 12H22"/>',
+          "chevrons-right": '<path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/>',
+          "file-x": '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m14.5 12.5-5 5"/><path d="m9.5 12.5 5 5"/>',
+          "scan-line": '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/>',
+        });
+        const SHOT = new URLSearchParams(location.search).has("shot");
+        if (SHOT) document.body.classList.add("shot");
+        const $ = (id) => document.getElementById(id);
+        const ic = (n) => `<i data-lucide="${n}"></i>`;
+        const T = 24; // độ dài timeline (giây)
+        const pc = (s) => `${((s / T) * 100).toFixed(3)}%`;
+        const GRIP = `<span class="grip" title="Kéo vào timeline">${ic("grip-vertical")}</span>`;
+        const ADD = `<span class="add" title="Thêm tại đầu phát">${ic("plus")}</span>`;
+
+        // ================= THƯ VIỆN =================
+        const TITLES = { nguon: "Nguồn", chu: "Chữ", "phu-de": "Phụ đề", "hieu-ung": "Hiệu ứng", chuyen: "Chuyển cảnh", "am-thanh": "Âm thanh", mau: "Mẫu" };
+        const tile = (id, face, name, extra = "", faceCls = "") =>
+          `<div class="tile ${extra}" id="${id}" draggable="true" title="${name.replace(/<[^>]+>/g, "")} · kéo vào timeline"><div class="face ${faceCls}">${face}</div>${GRIP}${ADD}<span class="nm">${name}</span></div>`;
+
+        // Nguồn
+        const srcClip = (ph, d, n, used) =>
+          `<div class="ctile ${used ? "used" : ""}" draggable="true" title="Kéo vào track Video"><div class="ph ${ph}"><span class="d">${d}</span></div>${used ? `<span class="ok">${ic("check")}</span>` : ""}${GRIP}${n}</div>`;
+        const paneNguon = `
+          <div class="lib-tabs"><div class="seg" data-pick><button class="seg-btn is-active">Luồng</button><button class="seg-btn">Thư viện</button><button class="seg-btn">Máy</button></div></div>
+          <div class="src-grp"><div class="hd">Luồng 3 · Váy lụa xanh <span>· đang dựng</span></div>
+            <div class="clips3">${srcClip("", "8,4s", "Clip 1", 1)}${srcClip("b", "9,1s", "Clip 2", 1)}${srcClip("c", "8,2s", "Clip 3", 1)}</div></div>
+          <div class="src-grp"><div class="hd">Luồng 1 · Son Velvet 05</div>
+            <div class="clips3">${srcClip("e", "7,9s", "Clip 1")}${srcClip("sp", "8,0s", "Clip 2")}${srcClip("d", "6,5s", "Clip 3")}</div></div>
+          <div class="src-grp"><div class="hd">Thư viện <span>· gần đây</span></div>
+            <div class="clips3">${srcClip("d", "0:21", "Đầm maxi")}${srcClip("b", "0:18", "Sneaker")}${srcClip("e", "5,0s", "B-roll vải")}</div></div>
+          <div class="drop-in">${ic("upload")}Thả file video từ máy vào đây</div>`;
+
+        // Chữ (motion.md: hook, nhãn, CTA)
+        const ARROW = `<svg viewBox="0 0 30 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M3 4c10 1 18 6 22 16"/><path d="M19 17l6 3 1-7"/></svg>`;
+        const paneChu = `
+          <div class="grp">Hook <small>1,5 s đầu</small></div>
+          <div class="tiles">
+            ${tile("tx-rise", `<span class="tx rise"><span>Ai</span> <span>dáng</span> <span>nhỏ</span> <span>coi nè</span></span>`, "<b>Từng chữ nổi</b>per-word-rise")}
+            ${tile("tx-slam", `<span class="tx slam">XINH</span>`, "<b>Một chữ đập</b>headline-slam")}
+            ${tile("tx-build", `<span class="tx build">Đi làm <span>đi chơi</span></span>`, "<b>Dựng dần</b>kinetic-center")}
+            ${tile("tx-strike", `<span class="tx strike"><s>bừa</s>gọn</span>`, "<b>Gạch thay chữ</b>strikethrough")}
+            ${tile("tx-hand", `<span class="tx hand">mặc thử nè</span>`, "<b>Viết tay</b>hw-title")}
+            ${tile("tx-marker", `<span class="tx marker"><span>vải rủ</span></span>`, "<b>Vệt bút dạ</b>marker-highlight")}
+          </div>
+          <div class="grp">Nhãn</div>
+          <div class="tiles">
+            ${tile("tx-box", `<span class="tx box">Khoá kim loại</span>`, "<b>Nhãn giấy</b>hw-box-label")}
+            ${tile("tx-badge", `<span class="tx badge-p">Size S–XL</span>`, "<b>Nhãn bật</b>badge-pop")}
+            ${tile("tx-cloud", `<span class="tx cloud">mát lắm luôn</span>`, "<b>Bong bóng</b>hw-text-cloud")}
+            ${tile("tx-pill", `<span class="tx pill-l">Shop Em Bông</span>`, "<b>Viên thuốc</b>lt-soft-pill")}
+            ${tile("tx-specs", `<span class="tx specs"><i></i>Vải lụa<br/><i></i>Eo chiết<br/><i></i>Có túi</span>`, "<b>Danh sách</b>checklist-card")}
+            ${tile("tx-arrow", `<span class="tx arrow">${ARROW}</span>`, "<b>Mũi tên vẽ tay</b>hw-arrow")}
+          </div>
+          <div class="grp">CTA cuối</div>
+          <div class="tiles">
+            ${tile("tx-cta", `<span class="tx cta">Xem giỏ hàng nha</span>`, "<b>Câu mời + nút</b>cta-close")}
+            ${tile("tx-cta2", `<span class="tx cta-2">Lưu lại kẻo lạc</span>`, "<b>Lời chốt</b>cta-lockup")}
+          </div>`;
+
+        // Phụ đề K01–K16 (captions.md)
+        const CAPS = [
+          ["K01", "Karaoke", `<span class="cs k01">vải <b>rủ</b> mát</span>`],
+          ["K02", "Viền đậm", `<span class="cs k02">giỏ hàng</span>`],
+          ["K03", "Từ khoá", `<span class="cs k03">che <b>bụng</b></span>`],
+          ["K04", "Gọn 2 dòng", `<span class="cs k04">đi làm đi chơi<br/>đều hợp nha</span>`],
+          ["K05", "Một chữ đập", `<span class="cs k05">XINH</span>`],
+          ["K06", "Bật nảy", `<span class="cs k06"><span>váy</span> <span>lụa</span></span>`],
+          ["K07", "Đánh máy", `<span class="cs k07">POV: đi làm<i></i></span>`],
+          ["K08", "Hộp nền", `<span class="cs k08"><span>size S–XL</span></span>`],
+          ["K09", "Quét lộ chữ", `<span class="cs k09">mát lắm nè</span>`],
+          ["K10", "Đổi độ đậm", `<span class="cs k10">rất <b>gọn</b> eo</span>`],
+          ["K11", "Sticker", `<span class="cs k11">vải lụa</span>`],
+          ["K12", "Song ngữ", `<span class="cs k12">mát lắm<small>so breezy</small></span>`],
+          ["K13", "Viết tay", `<span class="cs k13">xinh xỉu</span>`],
+          ["K14", "Vệt đỏ", `<span class="cs k14"><span>giảm giá</span></span>`],
+          ["K15", "Đảo màu", `<span class="cs k15">tự đảo</span>`, "", "k15-face"],
+          ["K16", "Sau lưng", `<span class="cs" style="opacity:.8;font-size:10px">chờ H6</span>`, "off"],
+        ];
+        const panePhuDe = `
+          <div class="auto-cap">
+            <button class="btn btn-primary" id="btnAutoCap" title="Chép lời bằng Whisper, khớp từng chữ, đặt kiểu đang chọn lên track Phụ đề"><i data-lucide="wand-sparkles"></i><span>Tạo phụ đề tự động</span></button>
+            <span>Chép lời 3 clip rồi đặt kiểu <b>K01</b>. Kéo kiểu khác vào track để đổi.</span>
+          </div>
+          <div class="grp">Kiểu chính <small>thử đồ: K01 + K03</small></div>
+          <div class="tiles three">${CAPS.map(([id, n, f, st, fc]) => tile(`cap-${id}`, f, `<b>${id}</b>${n}`, st || "", fc || "")).join("")}</div>
+          <p class="lib-note">K03 là lớp nhấn: kéo đè lên phụ đề đang có. K16 cần mặt nạ tách người (GĐ H6).</p>`;
+
+        // Hiệu ứng (motion.md mục 2, 5, 9)
+        const fxSvg = (d) => `<svg viewBox="0 0 40 30" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">${d}</svg>`;
+        const paneHieuUng = `
+          <div class="grp">Ánh sáng</div>
+          <div class="tiles">
+            ${tile("fx-sweep", `<span class="dur">1,0 s</span>`, "<b>Vệt sáng lướt</b>light-sweep", "", "fx-face fx-sweep")}
+            ${tile("fx-leak", `<span class="dur">0,8 s</span>`, "<b>Light leak</b>organic", "", "fx-face fx-leak")}
+            ${tile("fx-flash", `<span class="dur">0,2 s</span>`, "<b>Đèn flash nhẹ</b>editorial", "", "fx-face fx-flash")}
+            ${tile("fx-grain", `<span class="dur">cả cảnh</span>`, "<b>Hạt phim</b>grain-overlay", "", "fx-face fx-grain")}
+            ${tile("fx-vig", `<span class="dur">cả cảnh</span>`, "<b>Viền tối</b>vignette", "", "fx-face fx-vig")}
+            ${tile("fx-spot", `<span class="dur">2,0 s</span>`, "<b>Spotlight</b>feather-highlight", "", "fx-face fx-spot")}
+          </div>
+          <div class="grp">Chỉ sản phẩm</div>
+          <div class="tiles">
+            ${tile("fx-arrow", fxSvg('<path d="M5 6c12 0 22 6 26 18"/><path d="M24 21l7 3 1-8"/>') + `<span class="dur">0,5 s</span>`, "<b>Mũi tên vẽ tay</b>hw-arrow", "", "fx-face")}
+            ${tile("fx-circle", fxSvg('<ellipse cx="20" cy="15" rx="15" ry="10"/>') + `<span class="dur">0,5 s</span>`, "<b>Khoanh elip</b>callout-circle", "", "fx-face")}
+            ${tile("fx-pen", fxSvg('<path d="M6 22c6-10 10 2 16-8s8 2 12-4"/>') + `<span class="dur">0,8 s</span>`, "<b>Bút vẽ vòng</b>cursor-annotate", "", "fx-face")}
+            ${tile("fx-beam", fxSvg('<path d="M6 24 L16 10 L26 18 L34 6" stroke-dasharray="3 3"/><circle cx="34" cy="6" r="2.5" fill="#fff"/>') + `<span class="dur">0,8 s</span>`, "<b>Vệt sáng chuỗi</b>tracing-beam", "", "fx-face")}
+          </div>
+          <div class="grp">Khác</div>
+          <div class="tiles">
+            ${tile("fx-freeze", fxSvg('<rect x="9" y="5" width="22" height="20" rx="2"/><path d="M16 11v8M24 11v8"/>') + `<span class="dur">1,0 s</span>`, "<b>Dừng hình</b>freeze-frame", "", "fx-face")}
+            ${tile("fx-confetti", fxSvg('<path d="M8 8l2 3M30 6l-2 4M14 22l3-2M26 24l-2-3M20 6v4M6 18h4M34 16h-4"/>') + `<span class="dur">≤ 1 s</span>`, "<b>Pháo giấy</b>chỉ sale", "", "fx-face")}
+          </div>`;
+
+        // Chuyển cảnh (motion.md mục 8)
+        const tr = (id, icn, name, dur) => tile(id, `<span class="a"></span><span class="b"></span>${ic(icn)}<span class="dur">${dur}</span>`, name, "", "tr-face");
+        const paneChuyen = `
+          <p class="lib-note">Kéo thả vào điểm nối giữa hai clip trên track Video.</p>
+          <div class="tiles">
+            ${tr("tr-cut", "square-split-horizontal", "<b>Cắt thẳng</b>mặc định", "0 s")}
+            ${tr("tr-fade", "blend", "<b>Mờ qua</b>fade-through", "0,3 s")}
+            ${tr("tr-morph", "link", "<b>Nối liền</b>cross-warp-morph", "0,4 s")}
+            ${tr("tr-whip", "chevrons-right", "<b>Whip</b>whip-pan-cut", "0,25 s")}
+            ${tr("tr-iris", "aperture", "<b>Mở tròn</b>iris-reveal", "0,4 s")}
+            ${tr("tr-paper", "file-x", "<b>Giấy xé</b>torn-paper-rip", "0,5 s")}
+            ${tr("tr-leak", "sun", "<b>Light leak</b>light-leak", "0,5 s")}
+            ${tr("tr-wipe", "move-right", "<b>Quét ngang</b>directional-wipe", "0,3 s")}
+            ${tr("tr-zoom", "circle-dot", "<b>Xuyên qua</b>1 lần/video", "0,4 s")}
+            ${tr("tr-glitch", "scan-line", "<b>Glitch</b>chromatic-wipe", "0,3 s")}
+          </div>`;
+
+        // Âm thanh (audio/: nhạc theo mood + SFX)
+        let seed = 11;
+        const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+        const miniWave = () =>
+          `<svg class="mini-wave" viewBox="0 0 120 14" preserveAspectRatio="none"><g fill="var(--faint)">${Array.from({ length: 40 }, (_, i) => {
+            const h = 2 + rnd() * 11;
+            return `<rect x="${i * 3}" y="${7 - h / 2}" width="1.6" height="${h}" rx=".8"/>`;
+          }).join("")}</g></svg>`;
+        const au = (n, s, d, cls = "", wave = false) =>
+          `<div class="au ${cls}" draggable="true" title="Kéo vào track Âm thanh"><button class="pl" title="${cls.includes("playing") ? "Dừng nghe" : "Nghe thử"}">${ic(cls.includes("playing") ? "pause" : "play")}</button><div class="nm"><b>${n}</b><span>${s}</span>${wave ? miniWave() : ""}</div><span class="du">${d}</span><span class="g">${ic("grip-vertical")}</span></div>`;
+        const paneAmThanh = `
+          <label class="switch" title="Tự hạ nhạc khi có thoại (duck)"><input type="checkbox" checked />Tự hạ nhạc khi có thoại</label>
+          <div class="grp">Nhạc <small>theo mood</small></div>
+          <div class="au-list">
+            ${au("Nắng sớm", "Acoustic nhẹ · 92 BPM", "0:32", "used")}
+            ${au("Dạo phố", "Pop tươi · 118 BPM", "0:28", "playing", true)}
+            ${au("Giờ vàng", "Chậm điện ảnh · 76 BPM", "1:02")}
+            ${au("Phòng ngủ", "Lo-fi ấm · 84 BPM", "0:45")}
+            ${au("Flash sale", "Dance nhanh · 128 BPM", "0:30")}
+            ${au("Ghi chú", "Piano mỏng · 70 BPM", "0:40")}
+          </div>
+          <div class="grp">Hiệu ứng âm thanh</div>
+          <div class="au-list">
+            ${au("Whoosh ngắn", "whoosh-short · chuyển cảnh", "0,4 s", "used")}
+            ${au("Whoosh mềm", "whoosh-soft · nối mềm", "0,6 s")}
+            ${au("Pop chữ", "pop-1 · nhãn bật", "0,2 s")}
+            ${au("Giấy sột soạt", "paper-handle-1", "0,5 s")}
+            ${au("Chime CTA", "tiếng nhẹ · lời mời mua", "0,8 s", "used")}
+            ${au("Riser lộ hàng", "riser · trước cú lộ", "1,5 s")}
+            ${au("Đập hook", "impact · chữ đập", "0,6 s")}
+          </div>`;
+
+        // Mẫu (templates/)
+        const TPLS = [
+          ["Thử đồ", "Thời trang · 18–30s", "c", 1], ["Chớp mắt đổi đồ", "Thời trang · 12–22s", "b"], ["Lookbook điện ảnh", "Thời trang · 12–25s", "d"],
+          ["Trước / sau", "Tổng hợp · 12–22s", "e"], ["Sale chốt đơn", "Kinh doanh · 12–25s", ""], ["Nhiều món", "Tổng hợp · 15–40s", "b"],
+          ["Chi tiết phụ kiện", "Phụ kiện · 15–25s", "d"], ["Mỹ phẩm", "Mỹ phẩm · 15–30s", "sp"], ["KOC nói vào máy", "Review · 20–45s", "e"],
+          ["Unbox", "Mở hộp · 15–30s", ""], ["Gia dụng demo", "Gia dụng · 15–28s", "b"], ["Giấu mặt", "Thời trang · 12–22s", "c"], ["Giải thích", "Giáo dục · 20–45s", "d"],
+        ];
+        const paneMau = `
+          <p class="lib-note">Áp mẫu đặt sẵn chữ, phụ đề, chuyển cảnh và nhạc lên timeline. Hoàn tác bằng Ctrl Z.</p>
+          <div class="tpl-list">${TPLS.map(([n, s, ph, fit]) =>
+            `<div class="tpl ${fit ? "fit-on" : ""}"><span class="ph ${ph}"></span><div class="nm"><b>${n}</b><span>${fit ? '<span class="fit">Hợp luồng</span> · ' + s.split(" · ")[1] : s}</span></div><button class="btn ${fit ? "btn-primary" : ""}" title="Áp mẫu lên timeline">Áp mẫu</button></div>`
+          ).join("")}</div>`;
+
+        $("libBody").innerHTML = Object.entries({ nguon: paneNguon, chu: paneChu, "phu-de": panePhuDe, "hieu-ung": paneHieuUng, chuyen: paneChuyen, "am-thanh": paneAmThanh, mau: paneMau })
+          .map(([k, h]) => `<div class="lib-pane" data-pane="${k}">${h}</div>`)
+          .join("");
+
+        function setTab(k) {
+          document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === k));
+          document.querySelectorAll("[data-pane]").forEach((p) => p.classList.toggle("on", p.dataset.pane === k));
+          $("libTitle").textContent = TITLES[k];
+          $("libSearch").placeholder = `Tìm trong ${TITLES[k].toLowerCase()}…`;
+          $("libBody").scrollTop = 0;
+        }
+
+        // ================= TIMELINE =================
+        const ruler = Array.from({ length: 8 }, (_, i) => `<span style="left:${pc(i * 3)}">0:${String(i * 3).padStart(2, "0")}</span>`).join("");
+        const CAP_LINES = [
+          [0.1, 1.6, "Ai dáng nhỏ"], [1.6, 3.2, "coi nè mọi người"], [3.4, 5.0, "váy lụa xanh"], [5.0, 6.6, "vải rủ mát lắm"],
+          [7.0, 8.6, "đi làm đi chơi"], [8.8, 10.4, "đều hợp"], [10.6, 12.3, "eo chiết gọn"], [12.5, 14.2, "che bụng luôn"],
+          [14.4, 15.5, "xoay nè"], [16.0, 17.8, "size S tới XL"], [18.0, 19.9, "màu xanh này"], [20.2, 21.8, "bấm giỏ hàng"], [21.9, 23.6, "chọn size nha"],
+        ];
+        seed = 7;
+        const bars = Array.from({ length: 220 }, () => {
+          const h = 3 + rnd() * 12;
+          return `<rect x="${i4()}" y="${8 - h / 2}" width="2" height="${h}" rx="1"/>`;
+        }).join("");
+        function i4() { i4.n = (i4.n || 0) + 4; return i4.n - 3; }
+        const wave = `<svg class="wave" viewBox="0 0 880 16" preserveAspectRatio="none"><g fill="currentColor" opacity=".55">${bars}</g></svg>`;
+        const empty = (t) => `<span class="tr-empty">${ic("plus")}${t}</span>`;
+
+        function renderTimeline(st) {
+          const chu = st.hook
+            ? `<div class="tc txt ${st.selHook ? "sel" : ""}" style="left:${pc(0.1)};width:${pc(2.1)}" title="Hook · Ai dáng nhỏ coi nè · per-word-rise">${ic("type")}Hook</div>` +
+              (st.full ? `<div class="tc txt" style="left:${pc(20.4)};width:${pc(3.4)}">${ic("type")}CTA · Xem giỏ hàng nha</div>` : "")
+            : st.dropHook ? "" : empty("Kéo chữ từ thư viện vào đây");
+          const cap =
+            st.caps === "on"
+              ? CAP_LINES.map(([a, b, t]) => `<div class="tc cap" style="left:${pc(a)};width:${pc(b - a)}">${t}</div>`).join("")
+              : st.caps === "drop" ? "" : empty("Kéo kiểu phụ đề vào đây, hoặc bấm Tạo phụ đề tự động");
+          const fx = st.full
+            ? `<div class="tc fx" style="left:${pc(5)};width:${pc(1.6)}">${ic("sparkles")}Vệt sáng</div><div class="tc fx" style="left:${pc(20.4)};width:${pc(1.7)}">${ic("sparkles")}Mũi tên</div>`
+            : empty("Kéo hiệu ứng vào đây");
+          const aud =
+            (st.music ? `<div class="tc mus" style="left:0;width:${pc(23.8)}" title="Nắng sớm · acoustic · tự hạ khi có thoại"><span class="lb">${ic("music")} Nắng sớm · acoustic · -4 dB</span>${wave}</div>` : empty("Kéo nhạc hoặc hiệu ứng âm thanh vào đây")) +
+            (st.full ? `<div class="tc sfx" style="left:${pc(15.0)};width:${pc(1.2)};z-index:2">whoosh</div><div class="tc sfx" style="left:${pc(21.0)};width:${pc(1.1)};z-index:2">chime</div>` : "");
+          $("tlc").innerHTML = `
+            <div class="tl-bar">
+              <button class="icon-btn sm" title="Hoàn tác (Ctrl Z)">${ic("undo-2")}</button>
+              <button class="icon-btn sm" title="Làm lại (Ctrl Shift Z)">${ic("redo-2")}</button>
+              <span class="tsep"></span>
+              <button class="icon-btn sm" title="Tách tại đầu phát (Ctrl B)">${ic("scissors")}</button>
+              <button class="icon-btn sm" title="Xóa đoạn chọn (Delete)">${ic("trash-2")}</button>
+              <button class="icon-btn sm is-on" title="Hút vào mép clip">${ic("magnet")}</button>
+              <span class="grow"></span>
+              <span class="time">${st.t}<span> / 0:23,8</span></span>
+              <span class="grow"></span>
+              <button class="icon-btn sm" title="Thu nhỏ timeline">${ic("zoom-out")}</button>
+              <input type="range" min="0" max="100" value="38" title="Thu phóng timeline" />
+              <button class="icon-btn sm" title="Phóng to timeline">${ic("zoom-in")}</button>
+              <span class="tsep"></span>
+              <button class="icon-btn sm ${st.pop ? "is-on" : ""}" id="btnCurSet" title="Cài đặt con trỏ agent">${ic("settings")}</button>
+            </div>
+            <div class="tl-grid">
+              <div class="tl-labels">
+                <div class="rh"></div>
+                <div>${ic("type")}Chữ</div>
+                <div>${ic("captions")}Phụ đề</div>
+                <div>${ic("video")}Video</div>
+                <div>${ic("sparkles")}Hiệu ứng</div>
+                <div>${ic("audio-lines")}Âm thanh</div>
+              </div>
+              <div class="tl-tracks" id="tlTracks">
+                <div class="ruler">${ruler}</div>
+                <div class="track ${st.dropHook ? "hot" : ""}" id="trChu">${chu}${st.dropHook ? `<div class="drop" id="dropSlot" style="left:${pc(0)};width:${pc(2.1)}">Từng chữ nổi</div>` : ""}</div>
+                <div class="track ${st.caps === "drop" ? "hot ag" : ""}" id="trCap">${cap}${st.caps === "drop" ? `<div class="drop ag" id="dropSlot" style="left:${pc(0.1)};width:${pc(23.5)}">K01 Karaoke · 13 câu theo lời</div>` : ""}</div>
+                <div class="track">
+                  <div class="tc v" style="left:0;width:${pc(7.8)}"><span>Clip 1 · 7,8s</span></div>
+                  <div class="tc v b" style="left:${pc(7.8)};width:${pc(7.8)}"><span>Clip 2 · 7,8s</span></div>
+                  <div class="tc v c" style="left:${pc(15.6)};width:${pc(8.2)}"><span>Clip 3 · 8,2s</span></div>
+                  <span class="joint-mk" style="left:${pc(7.8)}" title="Cắt thẳng">${ic("square-split-horizontal")}</span>
+                  <span class="joint-mk" style="left:${pc(15.6)}" title="${st.full ? "Nối liền · cross-warp-morph" : "Cắt thẳng"}">${ic(st.full ? "link" : "square-split-horizontal")}</span>
+                </div>
+                <div class="track">${fx}</div>
+                <div class="track">${aud}</div>
+                <span class="playhead" style="left:${pc(st.ph)}"></span>
+                ${st.dropHook || st.caps === "drop" ? `<span class="snap ${st.caps === "drop" ? "ag" : ""}" id="snap"></span>${st.dropHook ? `<span class="drop-tip" id="dropTip">${st.tip}</span>` : ""}` : ""}
+              </div>
+            </div>
+            <div class="pop arrow-up ${st.pop ? "" : "hidden"}" id="curPop" style="right:6px;top:50px">
+              <div class="hd">${ic("mouse-pointer-2")}Con trỏ agent</div>
+              <div class="seg" data-pick><button class="seg-btn is-active">1×</button><button class="seg-btn">2×</button><button class="seg-btn">Bỏ qua</button></div>
+              <p><b>1×</b> xem agent kéo thả từng bước như người. <b>2×</b> nhanh gấp đôi. <b>Bỏ qua</b> áp thẳng, không diễn con trỏ.</p>
+              <div class="sep"></div>
+              <label class="switch">Hiện vệt đường đi<input type="checkbox" checked /></label>
+              <label class="switch">Dừng khi tôi chạm chuột<input type="checkbox" checked /></label>
+            </div>`;
+        }
+
+        // ================= TRỢ LÝ =================
+        const UNDO = `<button class="icon-btn xs" title="Hoàn tác thao tác này">${ic("undo-2")}</button>`;
+        const act = (t, now) => `<div class="act ${now ? "now" : ""}">${ic(now ? "loader-circle" : "check")}<span class="t">${t}</span>${now ? "" : UNDO}</div>`;
+        const who = `<div class="who">${ic("bot")}Agent</div>`;
+        const HELLO = `<div class="m-agent">${who}Bạn tự kéo thả như CapCut. Cần mình làm hộ thì nói, mình bấm đúng các nút trên màn này.</div>`;
+        const CHAT = {
+          idle: HELLO + `<div class="empty-hint"><b>Ví dụ</b>"Thêm hook 2 giây đầu" · "Phụ đề karaoke" · "Nhạc nhẹ hơn" · "Cắt khoảng lặng clip 2"</div>`,
+          acting:
+            HELLO +
+            `<div class="m-user">Thêm hook</div>` + act("Đã thêm hook <span>· 2,1 s</span>") +
+            `<div class="m-user">Tạo phụ đề karaoke</div>` +
+            `<div class="m-agent">${who}Đã chép lời 3 clip. Đang đặt K01 lên track Phụ đề.</div>` + act("Đang kéo K01 vào Phụ đề", 1),
+          done:
+            HELLO +
+            `<div class="m-user">Thêm hook</div>` + act("Đã thêm hook <span>· 2,1 s</span>") +
+            `<div class="m-user">Tạo phụ đề karaoke</div>` + act("Đã tạo phụ đề K01 <span>· 13 câu</span>") +
+            `<div class="m-user">Chữ to hơn</div>` + act("Đã tăng phụ đề <span>· 56 → 64 px</span>") +
+            `<div class="m-user">Thêm CTA cuối</div>` + act("Đã thêm CTA <span>· 3,4 s</span>"),
+        };
+        function renderChat(kind) {
+          $("chat").innerHTML = `
+            <div class="card-head">
+              <span class="card-title">${ic("bot")}Trợ lý <span class="agent-chip"><span class="agent-dot"></span>Claude</span></span>
+              <span><button class="icon-btn sm" title="Lịch sử thao tác">${ic("clock")}</button><button class="icon-btn sm" title="Thu gọn trợ lý">${ic("panel-right")}</button></span>
+            </div>
+            ${kind === "acting" ? `<div class="acting">${ic("loader-circle")}Agent đang thao tác<span class="grow"></span></div>` : ""}
+            <div class="msgs" id="msgs">${CHAT[kind]}</div>
+            <div class="composer">
+              <div class="quick"><span class="chip">Thêm hook</span><span class="chip">Chữ to hơn</span><span class="chip">Bỏ nhạc</span><span class="chip">Tạo phụ đề</span></div>
+              <div class="row"><input class="input" placeholder="Bảo agent làm hộ…" /><button class="icon-btn solid" title="Gửi">${ic("send")}</button></div>
+            </div>`;
+        }
+
+        // ================= XEM TRƯỚC =================
+        function renderPreview(kind) {
+          const hook = `<div class="v-hook">Ai dáng nhỏ<br />coi nè</div>`;
+          const cap = `<div class="v-cap big"><span class="pill">váy <b>lụa</b> xanh</span></div>`;
+          $("vframe").innerHTML = `<div class="ph c"></div>` + (kind === "hook" ? hook : kind === "full" ? cap : "");
+        }
+
+        // ================= CON TRỎ / KÉO =================
+        const ARROW_USER = `<svg viewBox="0 0 24 24"><path d="M5 3.2v15.6l4.1-3.9 2.6 5.9 2.6-1.1-2.6-5.8h5.7z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
+        const POINTER = `<svg viewBox="0 0 24 24"><path d="M4.04 4.95a.75.75 0 0 1 .91-.91l15.2 5.6a.75.75 0 0 1-.02 1.42l-6.06 2.04a1 1 0 0 0-.63.63l-2.04 6.06a.75.75 0 0 1-1.42.02z" fill="var(--agent)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+        function placeOverlay(mode) {
+          const ov = $("ov");
+          ov.innerHTML = "";
+          document.querySelectorAll(".tile.lifted, .tile.agent-hold").forEach((t) => t.classList.remove("lifted", "agent-hold"));
+          if (!mode) return;
+          const er = $("ed").getBoundingClientRect();
+          const slot = $("dropSlot").getBoundingClientRect();
+          const tracks = $("tlTracks").getBoundingClientRect();
+          const rel = (r) => ({ l: r.left - er.left, t: r.top - er.top, r: r.right - er.left, b: r.bottom - er.top, w: r.width, h: r.height });
+          const s = rel(slot);
+          // vạch hút + nhãn mốc giờ ở mép trái chỗ thả
+          $("snap").style.left = `${slot.left - tracks.left}px`;
+          if ($("dropTip")) {
+            $("dropTip").style.left = `${slot.left - tracks.left + slot.width / 2}px`;
+            $("dropTip").style.top = `${slot.top - tracks.top - 6}px`;
+          }
+          if (mode === "user") {
+            const src = $("tx-rise");
+            src.classList.add("lifted");
+            const face = src.querySelector(".face").innerHTML;
+            const gx = s.r - 18, gy = s.t - 14;
+            ov.innerHTML = `
+              <div class="ghost-tile" style="left:${gx}px;top:${gy}px"><div class="face">${face}</div><span class="cnt">Hook · 2,1 s</span></div>
+              <div class="ucur" style="left:${gx + 10}px;top:${gy + 26}px">${ARROW_USER}</div>`;
+          } else {
+            const src = $("cap-K01");
+            src.classList.add("agent-hold");
+            const sr = rel(src.querySelector(".face").getBoundingClientRect());
+            const sx = sr.l + sr.w / 2, sy = sr.t + sr.h / 2;
+            const ex = s.l + 520, ey = s.t + s.h / 2;
+            const cx = ex + 80, cy = sy + 40;
+            const p = (t) => [(1 - t) ** 2 * sx + 2 * (1 - t) * t * cx + t * t * ex, (1 - t) ** 2 * sy + 2 * (1 - t) * t * cy + t * t * ey];
+            const tt = 0.7;
+            const [mx, my] = p(tt);
+            // đoạn đã đi (nét đứt rõ) + đoạn còn lại (mờ)
+            const seg = (a, b, n = 24) => Array.from({ length: n + 1 }, (_, i) => p(a + ((b - a) * i) / n).map((v) => v.toFixed(1)).join(",")).join(" ");
+            const face = src.querySelector(".face").innerHTML;
+            ov.innerHTML = `
+              <svg class="trail">
+                <polyline points="${seg(0, tt)}" fill="none" stroke="var(--agent)" stroke-width="1.6" stroke-dasharray="3 5" opacity=".75"/>
+                <polyline points="${seg(tt, 1, 8)}" fill="none" stroke="var(--agent)" stroke-width="1.2" stroke-dasharray="2 6" opacity=".3"/>
+                <circle cx="${ex}" cy="${ey}" r="4" fill="var(--agent)" opacity=".5"/>
+              </svg>
+              <div class="ghost-tile ag" style="left:${mx + 2}px;top:${my + 36}px;width:110px"><div class="face" style="height:50px">${face}</div></div>
+              <div class="acur" style="left:${mx - 4}px;top:${my - 4}px">${POINTER}<span class="lab">Agent</span></div>`;
+          }
+        }
+
+        // ================= MÀN =================
+        const SCREENS = {
+          "mac-dinh": { tab: "nguon", tl: { t: "0:00,0", ph: 0 }, chat: "idle", pv: "" },
+          "keo-tha": { tab: "chu", tl: { t: "0:00,0", ph: 0, music: 1, dropHook: 1, tip: "0:00,0 – 0:02,1" }, chat: "idle", pv: "", drag: "user" },
+          agent: { tab: "phu-de", tl: { t: "0:01,2", ph: 1.2, hook: 1, music: 1, caps: "drop" }, chat: "acting", pv: "hook", drag: "agent", stop: 1 },
+          "con-tro": { tab: "am-thanh", tl: { t: "0:04,1", ph: 4.1, hook: 1, music: 1, caps: "on", full: 1, pop: 1 }, chat: "done", pv: "full" },
+          xuat: { tab: "mau", tl: { t: "0:04,1", ph: 4.1, hook: 1, music: 1, caps: "on", full: 1 }, chat: "done", pv: "full", exp: 1 },
+        };
+        const postNav = document.querySelector('[data-nav="post"]');
+        postNav.classList.add("active");
+        postNav.insertAdjacentHTML("beforeend", `<span class="nav-prog hidden" id="navProg" title="Đang xuất MP4 · 46%"><svg class="ring" viewBox="0 0 22 22"><circle class="bg" cx="11" cy="11" r="8"/><circle class="fg" cx="11" cy="11" r="8" stroke-dasharray="50.27" stroke-dashoffset="27.14"/></svg>46%</span>`);
+
+        let cur = null;
+        function route() {
+          const key = SCREENS[location.hash.slice(1)] ? location.hash.slice(1) : "mac-dinh";
+          const s = (cur = SCREENS[key]);
+          document.querySelectorAll(".mk-bar a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === `#${key}`));
+          setTab(s.tab);
+          renderTimeline(s.tl);
+          renderChat(s.chat);
+          renderPreview(s.pv);
+          $("tNow").textContent = s.tl.t;
+          $("btnStop").classList.toggle("hidden", !s.stop);
+          $("expPop").classList.toggle("hidden", !s.exp);
+          $("navProg").classList.toggle("hidden", !s.exp);
+          const eb = $("btnExport");
+          eb.classList.toggle("is-exporting", !!s.exp);
+          eb.innerHTML = s.exp
+            ? `${ic("loader-circle")}<span>Đang xuất 46%</span><span class="fill" style="width:46%"></span>`
+            : `${ic("download")}<span>Xuất MP4</span>`;
+          requestAnimationFrame(() => {
+            hydrateExtra();
+            placeOverlay(s.drag);
+            $("msgs").scrollTop = 1e6;
+          });
+        }
+
+        document.addEventListener("click", (e) => {
+          const t = e.target;
+          const tab = t.closest("[data-tab]");
+          if (tab) { setTab(tab.dataset.tab); placeOverlay(null); return; }
+          const pick = t.closest("[data-pick] .seg-btn");
+          if (pick) pick.parentElement.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("is-active", b === pick));
+          if (t.closest("#btnCurSet")) { $("curPop").classList.toggle("hidden"); $("btnCurSet").classList.toggle("is-on"); return; }
+          if (!t.closest("#curPop") && $("curPop") && !$("curPop").classList.contains("hidden") && !(cur && cur.tl.pop)) $("curPop").classList.add("hidden");
+          const chip = t.closest(".composer .chip");
+          if (chip) chip.closest(".composer").querySelector(".input").value = chip.textContent;
+        });
+        window.addEventListener("resize", () => cur && placeOverlay(cur.drag));
+        window.addEventListener("hashchange", route);
+
+        // icon thêm: chạy sau ui.js (ui.js bỏ qua tên nó không có)
+        function hydrateExtra() {
+          document.querySelectorAll("i[data-lucide]").forEach((el) => {
+            const name = el.getAttribute("data-lucide");
+            if (!EXTRA[name]) return;
+            const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.75", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }))
+              svg.setAttribute(k, v);
+            svg.setAttribute("class", `lucide lucide-${name}${el.className ? " " + el.className : ""}`);
+            svg.innerHTML = EXTRA[name];
+            el.replaceWith(svg);
+          });
+        }
+        document.addEventListener("DOMContentLoaded", () => {
+          hydrateExtra();
+          new MutationObserver(hydrateExtra).observe(document.body, { childList: true, subtree: true });
+          route();
+        });
+      })();
+    </script>
+  </body>
+</html>
