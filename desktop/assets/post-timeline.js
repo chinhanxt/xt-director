@@ -234,10 +234,9 @@
   });
   const ease = (t) => t * t * t * (10 - 15 * t + 6 * t * t); // jerk nhỏ nhất: nhanh ở giữa, chậm dần tới đích
 
-  // Hàng chờ: sự kiện op xếp theo rev; thao tác tay xếp ngay sau việc đang diễn.
+  // Hàng chờ: sự kiện op xếp theo rev; thao tác tay xếp theo thứ tự người dùng làm, trước mọi op agent còn chờ.
   function enqueue(items, task) {
-    if (task.type !== "op") return items.unshift(task), items;
-    const at = items.findIndex((x) => x.type === "op" && x.rev > task.rev);
+    const at = task.type === "op" ? items.findIndex((x) => x.type === "op" && x.rev > task.rev) : items.findIndex((x) => x.type === "op");
     at < 0 ? items.push(task) : items.splice(at, 0, task);
     return items;
   }
@@ -641,12 +640,16 @@
   }
 
   async function send(task) {
-    if (task.predicted) {
-      st.edit = task.predicted;
-      paint();
-      showFrame();
-    }
+    const before = st.edit;
     try {
+      if (task.ch) {
+        // dựng từ bản mới nhất ngay trước khi gửi: giữ thay đổi của thao tác tay trước đó
+        const m = manual(st.edit, task.ch);
+        task.ops = [m.op];
+        st.edit = m.edit;
+        paint();
+        showFrame();
+      }
       const res = await fetch(`${st.url}/ops`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -658,13 +661,14 @@
       for (let r = rev - task.ops.length + 1; r <= rev; r++) st.mine.set(r, task.kind || "user");
     } catch (err) {
       window.EmBongUI?.showToast(`Sửa tay lỗi: ${err.message}`, true);
-      if (task.before) (st.edit = task.before), paint(), showFrame();
+      if (task.ch) (st.edit = before), paint(), showFrame();
     }
   }
 
-  function submit(ops, predicted, kind) {
+  // what: một thay đổi tay {track, index, …} cho manual(), hoặc mảng op gửi thẳng (undo / redo)
+  function submit(what, kind) {
     if (!st.url || !st.edit) return;
-    enqueue(st.queue, { type: "user", ops, predicted, before: st.edit, kind });
+    enqueue(st.queue, Array.isArray(what) ? { type: "user", ops: what, kind } : { type: "user", ch: what, kind });
     pump();
   }
 
@@ -734,8 +738,7 @@
       tip("");
       if (!moved) return;
       if (!ch) return paint();
-      const m = manual(st.edit, ch);
-      submit([m.op], m.edit);
+      submit(ch);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -761,8 +764,7 @@
       const text = input.value.trim();
       input.remove();
       if (!ok || !text || text === item.text) return;
-      const m = manual(st.edit, { track: k, index: i, text });
-      submit([m.op], m.edit);
+      submit({ track: k, index: i, text });
     };
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") e.preventDefault(), finish(true);
@@ -774,16 +776,15 @@
 
   function removeSel() {
     if (!st.sel || !st.edit) return;
-    const m = manual(st.edit, { ...st.sel, remove: true });
+    const ch = { ...st.sel, remove: true };
     st.sel = null;
-    submit([m.op], m.edit);
+    submit(ch);
   }
 
   function split() {
     const a = activeAt(st.edit, st.t);
     if (!a.clip || st.t - a.clip.t0 < MIN_KEEP || a.clip.t1 - st.t < MIN_KEEP) return window.EmBongUI?.showToast("Đặt đầu phát vào giữa một clip để tách", true);
-    const m = manual(st.edit, { track: "vid", index: a.clip.i, split: st.t });
-    submit([m.op], m.edit);
+    submit({ track: "vid", index: a.clip.i, split: st.t });
   }
 
   function bind() {
@@ -800,10 +801,10 @@
       const target = e.target.closest(".tc[data-k]");
       if (target) editText(target);
     });
-    $("#btnTlUndo").addEventListener("click", () => submit([{ op: "undo" }], null));
+    $("#btnTlUndo").addEventListener("click", () => submit([{ op: "undo" }]));
     $("#btnTlRedo").addEventListener("click", () => {
       const op = st.redo.pop();
-      if (op) submit([op], null, "redo");
+      if (op) submit([op], "redo");
       $("#btnTlRedo").disabled = !st.redo.length;
     });
     $("#btnTlSplit").addEventListener("click", split);
