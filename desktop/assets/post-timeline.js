@@ -235,7 +235,9 @@
   const ic = (name) => `<i data-lucide="${name}"></i>`;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const nap = (ms) => (st.hurry ? Promise.resolve() : sleep(ms));
-  const TRACKS = [["txt", "type", "Chữ"], ["cap", "captions", "Phụ đề"], ["vid", "video", "Video"], ["fx", "zap", "Hiệu ứng"], ["au", "audio-lines", "Âm thanh"]];
+  const TRACKS = [["txt", "type", "Chữ"], ["cap", "captions", "Phụ đề"], ["vid", "video", "Video"], ["fx", "sparkles", "Hiệu ứng"], ["au", "audio-lines", "Âm thanh"]];
+  // track trống: dòng gợi ý kéo thả từ thư viện (#108)
+  const EMPTY = { txt: "Kéo chữ từ thư viện vào đây", cap: "Kéo kiểu phụ đề vào đây, hoặc bấm Tạo phụ đề tự động", vid: "Kéo clip từ Nguồn vào đây", fx: "Kéo hiệu ứng vào đây", au: "Kéo nhạc hoặc hiệu ứng âm thanh vào đây" };
   const JOIN_ICON = { cut: "square-split-horizontal", fade: "blend", lien: "link" };
   const JOIN_NAME = { cut: "Cắt thẳng", fade: "Hòa 0,25 s", lien: "Nối liền" };
   const POINTER = `<svg viewBox="0 0 24 24"><path d="M4.04 4.95a.75.75 0 0 1 .91-.91l15.2 5.6a.75.75 0 0 1-.02 1.42l-6.06 2.04a1 1 0 0 0-.63.63l-2.04 6.06a.75.75 0 0 1-1.42.02z" fill="var(--agent)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
@@ -259,6 +261,8 @@
       const v = localStorage.getItem("pa.cursorSpeed");
       return v === "skip" ? "skip" : Number(v) === 2 ? 2 : 1;
     })(),
+    trail: localStorage.getItem("pa.cursorTrail") !== "0", // vệt đường đi của con trỏ agent (bánh răng)
+    drop: null, // chỗ thả từ thư viện {track, t0, t1, label, tip?, joint?} (#108)
     sel: null, // {track, index}
     plan: [],
     queue: [],
@@ -334,13 +338,12 @@
       });
       if (E.audio && E.audio.music) rows.au += `<span class="au-music">${ic("music")}${escHtml(E.audio.music)}</span>`;
     }
+    Object.keys(rows).forEach((k) => rows[k] || (rows[k] = `<span class="tr-empty">${ic("plus")}${EMPTY[k]}</span>`));
     st.plan.forEach((p) => rows[p.track] !== undefined && (rows[p.track] += `<div class="tc plan" style="left:${x(p.t0).toFixed(1)}px;width:${x(p.t1 - p.t0).toFixed(1)}px" title="Kế hoạch, chưa áp">${escHtml(p.label || "")}</div>`));
     tracks.innerHTML =
       `<div class="ruler" data-k="ruler">${ruler}</div>` +
       TRACKS.map(([k]) => `<div class="track" data-track="${k}">${rows[k]}</div>`).join("") +
-      `<span class="playhead" id="paTlHead"></span><span class="snap hidden" id="paTlSnap"></span><span class="tip-agent hidden" id="paTlTip"></span>` +
-      (E ? "" : `<div class="tl-empty">Timeline hiện ở đây khi có bản dựng</div>`);
-    $("#paTlTotal").textContent = fmt(total());
+      `<span class="playhead" id="paTlHead"></span><span class="snap hidden" id="paTlSnap"></span><span class="tip-agent hidden" id="paTlTip"></span>`;
     $("#btnTlUndo").disabled = !E || st.rev < 1;
     $("#btnTlRedo").disabled = !st.redo.length;
     $("#btnTlDel").disabled = !st.sel;
@@ -352,6 +355,8 @@
     if (head) head.style.transform = `translate3d(${x(st.t).toFixed(1)}px,0,0)`;
     const tm = $("#paLiveTime");
     if (tm) tm.innerHTML = `<b>${fmt(st.t)}</b> / ${fmt(total())}`;
+    const tt = $("#paTlTotal");
+    if (tt) tt.innerHTML = `<b>${fmt(st.t)}</b> / ${fmt(total())}`;
   }
 
   function el(track, index) {
@@ -420,6 +425,7 @@
     cursorEl().style.transform = `translate3d(${(p.x - 4).toFixed(2)}px,${(p.y - 4).toFixed(2)}px,0)`;
     if (!move) return;
     move.frames.push({ t: now, x: p.x, y: p.y });
+    if (!st.trail) return;
     const tail = move.frames.slice(-10);
     $("#paCurTrail path").setAttribute("d", tail.map((f, i) => `${i ? "L" : "M"}${f.x.toFixed(1)},${f.y.toFixed(1)}`).join(""));
   }
@@ -629,7 +635,7 @@
     st.busy = false;
     st.hurry = false;
     paintLock();
-    if (!st.busy && st.speed !== "skip") cursorEl().classList.add("fade"); // mờ dần khi hết việc, không biến mất đột ngột
+    if (!st.busy) cursorEl().classList.add("hidden"); // #108: con trỏ agent chỉ hiện khi đang diễn một thao tác
   }
 
   // Gửi thao tác tay nối tiếp. Server báo lại qua sự kiện op (by: user), apply() vẽ bản thật.
@@ -823,6 +829,21 @@
       st.magnet = !st.magnet;
       e.currentTarget.classList.toggle("is-active", st.magnet);
     });
+    const pop = $("#paCurPop");
+    const gear = $("#btnTlGear");
+    const openPop = (on) => {
+      pop.classList.toggle("hidden", !on);
+      gear.classList.toggle("is-active", on);
+      gear.setAttribute("aria-expanded", String(on));
+    };
+    gear.addEventListener("click", () => openPop(pop.classList.contains("hidden")));
+    document.addEventListener("pointerdown", (e) => !pop.classList.contains("hidden") && !e.target.closest("#paCurPop, #btnTlGear") && openPop(false));
+    $("#paCurTrailOn").checked = st.trail;
+    $("#paCurTrailOn").addEventListener("change", (e) => {
+      st.trail = e.target.checked;
+      localStorage.setItem("pa.cursorTrail", st.trail ? "1" : "0");
+      if (!st.trail) $("#paCurTrail path")?.setAttribute("d", "");
+    });
     $("#paTlSpeed").addEventListener("click", (e) => {
       const b = e.target.closest("[data-speed]");
       if (!b) return;
@@ -904,7 +925,41 @@
     showFrame();
   }
 
-  window.PostTimeline = { load, onOp, setPlan, paint: refresh, seek, showFile, x, state: st, hasEdit: () => Boolean(st.edit) };
+  // ---------- cổng cho thư viện kéo thả (post-library.js, #108) ----------
+  const tracksBox = () => $("#paTlTracks").getBoundingClientRect();
+  const timeAt = (clientX) => clamp(tAt(clientX - tracksBox().left), 0, Math.max(total(), 0));
+  function trackAt(cx, cy) {
+    const hit = document.elementFromPoint(cx, cy)?.closest("#paTlTracks .track[data-track]");
+    return hit ? hit.dataset.track : "";
+  }
+  // chỗ nối gần mốc t nhất (index của joins), -1 khi chưa có chỗ nối; within: chỉ nhận trong bán kính (giây)
+  function jointNear(t, within = Infinity) {
+    const clips = layout(st.edit).clips;
+    let best = -1;
+    let d = within;
+    for (let i = 1; i < clips.length; i++) if (Math.abs(clips[i].t0 - t) <= d) (d = Math.abs(clips[i].t0 - t)), (best = i - 1);
+    return best;
+  }
+  // khung nét đứt + nhãn mốc giờ chỗ thả; null = xoá
+  function hint(h) {
+    st.drop = h;
+    document.querySelectorAll("#paTlTracks .tc.drop.lib, #paTlTracks .drop-tip").forEach((n) => n.remove());
+    document.querySelectorAll("#paTlTracks .track.hot, #paTlTracks .joint-mk.hot").forEach((n) => n.classList.remove("hot"));
+    if (!h) return;
+    const row = document.querySelector(`#paTlTracks .track[data-track="${h.track}"]`);
+    if (!row) return;
+    row.classList.add("hot");
+    if (h.joint != null) document.querySelector(`#paTlTracks .joint-mk[data-i="${h.joint}"]`)?.classList.add("hot");
+    row.insertAdjacentHTML("beforeend", `<div class="tc drop lib" style="left:${x(h.t0).toFixed(1)}px;width:${Math.max(6, x(h.t1 - h.t0)).toFixed(1)}px">${escHtml(h.label || "")}</div>`);
+    if (h.tip) $("#paTlTracks").insertAdjacentHTML("beforeend", `<span class="drop-tip" style="left:${x(h.t0).toFixed(1)}px;top:${row.offsetTop - 4}px">${escHtml(h.tip)}</span>`);
+  }
+  // thao tác lấy từ thư viện: gửi nối tiếp như sửa tay; agent còn op chờ diễn thì từ chối (false)
+  const submitOps = (ops) => Array.isArray(ops) && ops.length > 0 && submit(ops);
+
+  window.PostTimeline = {
+    load, onOp, setPlan, paint: refresh, seek, showFile, x, state: st, hasEdit: () => Boolean(st.edit),
+    total, layout: () => layout(st.edit), timeAt, trackAt, jointNear, hint, submitOps, fmt, snap: (t) => snapT(t, "", -1),
+  };
   document.addEventListener("DOMContentLoaded", () => {
     if (!$("#paTl")) return;
     bind();

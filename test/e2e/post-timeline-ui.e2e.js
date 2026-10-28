@@ -237,11 +237,10 @@ async function main() {
     await sleep(600);
     await ev(`window.PostAgent.state.retryMs = 150; window.PostAgent.state.revealMs = 5; localStorage.removeItem('pa.cursorSpeed')`);
 
-    await check("bắt đầu dựng ở chế độ Hiện: timeline vẽ từ edit.json — 5 track, 3 clip có thumbnail, thước giờ, đầu phát", async () => {
+    await check("mở luồng ở chế độ Hiện (#108: Nguồn · Mở): timeline vẽ từ edit.json — 5 track, 3 clip có thumbnail, thước giờ, đầu phát", async () => {
       await ev(`document.querySelector('.nav-item[data-view="post"]').click()`);
-      await waitFor(`document.querySelectorAll('#paClips .cpk.on').length===3`);
-      await ev(`document.querySelector('[data-pa-tpl="thu-do"]').click(); document.querySelector('#paText').value='Dựng video thử váy này, hook mạnh, phụ đề karaoke, CTA giỏ hàng'`);
-      await ev(`document.querySelector('#btnPaStart').click()`);
+      await waitFor(`document.querySelector('[data-open-row="r1"]')`);
+      await ev(`document.querySelector('[data-open-row="r1"]').click()`);
       await waitFor(`document.querySelector('#postAgent').dataset.mode==='hien'`);
       await waitFor(`document.querySelectorAll('#paTlTracks .tc.v').length===3`);
       const s = await ev(`return {tracks:[...document.querySelectorAll('#paTlTracks .track')].map(t=>t.dataset.track), labels:[...document.querySelectorAll('.tl-labels [data-track]')].map(t=>t.textContent.trim()),
@@ -253,7 +252,7 @@ async function main() {
       assert.deepStrictEqual(s.thumbs, names.map((n) => `${clipUrl(n)}#t=0.00`));
       assert.ok(s.ruler >= 4 && s.head && s.joints === 2 && s.waves === 3, JSON.stringify(s));
       assert.strictEqual(s.player, 1);
-      assert.strictEqual(s.total, "0:09,0");
+      assert.strictEqual(s.total, "0:00,0 / 0:09,0");
     });
 
     const ops = agentOps(fake.state.edit);
@@ -287,6 +286,7 @@ async function main() {
       await sleep(250);
       await shot("08-hau-ky-hien.png");
       await waitFor(`${TL}.stats.applied.length===6 && !${TL}.busy`, 20000);
+      assert.ok(await ev(`return document.querySelector('#paCur').classList.contains('hidden')`), "#108: hết thao tác agent thì con trỏ ẩn");
       const s = await ev(`const st=${TL}; return {applied:st.stats.applied, moves:st.stats.moves.map(m=>m.action), rev:st.rev,
         caps:[...document.querySelectorAll('#paTlTracks .tc.cap')].map(c=>c.textContent.trim()), txt:[...document.querySelectorAll('#paTlTracks .tc.txt')].map(c=>c.textContent.trim()),
         fx:document.querySelectorAll('#paTlTracks .tc.fx').length, plans:[...document.querySelectorAll('#paTlTracks .tc.plan')].map(c=>c.textContent.trim()),

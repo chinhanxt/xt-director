@@ -219,43 +219,33 @@ async function main() {
     await sleep(800);
     await ev(`window.PostAgent.state.retryMs = 150; window.PostAgent.state.revealMs = 5`);
 
-    await check("màn bắt đầu: Luồng 1 tự chọn 3 clip, 13 mẫu + Agent chọn đầu, 16 kiểu phụ đề (K16 tắt)", async () => {
+    await check("#108: mở Hậu kỳ vào thẳng chế độ Hiện (không màn chọn mẫu / phụ đề); Nguồn có Luồng 1 với 3 clip", async () => {
       await ev(`document.querySelector('.nav-item[data-view="post"]').click()`);
-      await waitFor(`document.querySelectorAll('#paClips .cpk.on').length===3`);
+      await waitFor(`document.querySelectorAll('#paLibBody .ctile').length===3`);
       const s = await ev(`return {mode:document.querySelector('#postAgent').dataset.mode, manual:document.querySelector('#postManual').classList.contains('hidden'),
-        tpl:[...document.querySelectorAll('#paTplGrid .tpl')].map(b=>b.dataset.paTpl), caps:document.querySelectorAll('#paCapGrid .capk').length,
-        off:[...document.querySelectorAll('#paCapGrid .capk.off')].map(b=>b.dataset.paCap), src:document.querySelector('#paSrcSelect').selectedOptions[0].textContent}`);
-      assert.strictEqual(s.mode, "start");
+        start:Boolean(document.querySelector('#paStart, #paTplGrid, #paCapGrid')), group:document.querySelector('#paLibBody .src-grp .hd').textContent.trim()}`);
+      assert.strictEqual(s.mode, "hien");
       assert.strictEqual(s.manual, true);
-      assert.strictEqual(s.tpl.length, 14);
-      assert.strictEqual(s.tpl[0], "auto");
-      assert.strictEqual(s.caps, 16);
-      assert.deepStrictEqual(s.off, ["K16"]);
-      assert.strictEqual(s.src, "Luồng 1 · Váy lụa xanh");
+      assert.strictEqual(s.start, false);
+      assert.match(s.group, /^Luồng 1 · Váy lụa xanh/);
     });
 
-    await check("chọn 2 clip + mẫu Thử đồ + K01, gửi chat: POST /edits rồi /chat đúng payload, sang chế độ Nền", async () => {
-      await ev(`document.querySelector('[data-pa-clip="2"]').click()`);
-      await ev(`document.querySelector('[data-pa-tpl="thu-do"]').click()`);
-      await ev(`document.querySelector('[data-pa-cap="K02"]').click(); document.querySelector('[data-pa-cap="K01"]').click()`);
-      await ev(`document.querySelector('[data-pa-run="nen"]').click()`);
-      await ev(`document.querySelector('#paText').value='Dựng video thử váy này, hook mạnh, CTA giỏ hàng'`);
-      assert.strictEqual(await txt("#paClipChip"), "2/3 clip");
+    await check("Mở luồng: POST /edits (meta không mẫu / phụ đề), rồi chat gửi đúng payload; sang chế độ Nền", async () => {
+      await ev(`document.querySelector('[data-open-row="r1"]').click()`);
+      await waitFor(`window.PostAgent.state.job`);
       await shot("08e-hau-ky-nguon.png");
-      await ev(`document.querySelector('#btnPaStart').click()`);
+      await ev(`document.querySelector('#paInput').value='Dựng video thử váy này, hook mạnh, CTA giỏ hàng'; document.querySelector('#btnPaSend').click()`);
+      await waitFor(`!document.querySelector('#btnPaCancel').classList.contains('hidden')`);
+      await ev(`document.querySelector('[data-pa-mode="nen"]').click()`);
       await waitFor(`document.querySelector('#postAgent').dataset.mode==='nen'`);
       await sleep(300);
       const dir = server.store.mediaDir;
       assert.deepStrictEqual(fake.calls.map((c) => c.kind), ["edits", "chat"]);
       assert.deepStrictEqual(fake.calls[0].body, {
-        clips: [{ src: `${dir}/Hook.mp4` }, { src: `${dir}/Thử màu.mp4` }],
-        meta: { title: "Váy lụa xanh", template: "thu-do", caption_style: "K01", source: "row:r1" },
+        clips: names.map((n) => ({ src: `${dir}/${n}` })),
+        meta: { title: "Váy lụa xanh", source: "row:r1" },
       });
-      assert.deepStrictEqual(fake.calls[1].body, {
-        text: "Dựng video thử váy này, hook mạnh, CTA giỏ hàng\n\nMẫu dựng: Thử đồ (thu-do) · Kiểu phụ đề: K01 Karaoke",
-        model: "claude-sonnet-4-6-thinking",
-      });
-      await waitFor(`window.PostAgent.state.job`);
+      assert.deepStrictEqual(fake.calls[1].body, { text: "Dựng video thử váy này, hook mạnh, CTA giỏ hàng", model: "claude-sonnet-4-6-thinking" });
     });
 
     await check("Nền: % và bước cập nhật theo sự kiện giả; hàng đợi từ /api/post/jobs", async () => {
@@ -332,9 +322,9 @@ async function main() {
       assert.deepStrictEqual(call.body, { ops: [{ op: "undo" }, { op: "undo" }, { op: "undo" }], by: "user" });
     });
 
-    await check("gợi ý nhanh gửi chat; Dừng agent gọi /cancel", async () => {
-      await ev(`[...document.querySelectorAll('#paQuickHien .chip')].find(c=>c.textContent==='Chữ to hơn').click()`);
-      await waitFor(`!document.querySelector('#btnPaCancel').disabled`);
+    await check("gõ lệnh gửi chat; Dừng agent (chỉ hiện khi agent chạy) gọi /cancel", async () => {
+      await ev(`document.querySelector('#paInput').value='Chữ to hơn'; document.querySelector('#btnPaSend').click()`);
+      await waitFor(`!document.querySelector('#btnPaCancel').disabled && document.querySelector('#btnPaCancel').offsetParent!==null`);
       await sleep(200);
       const chat = fake.calls.filter((c) => c.kind === "chat").pop();
       assert.deepStrictEqual(chat.body, { text: "Chữ to hơn", model: "claude-sonnet-4-6-thinking" });
@@ -347,13 +337,13 @@ async function main() {
       await sleep(300);
       assert.ok(fake.calls.some((c) => c.kind === "cancel"), "chưa gọi /cancel");
       fake.push("error", { agent: true, cancelled: true, error: "Đã dừng theo yêu cầu" });
-      await waitFor(`document.querySelector('#btnPaCancel').disabled`);
+      await waitFor(`document.querySelector('#btnPaCancel').disabled && document.querySelector('#btnPaCancel').offsetParent===null`);
     });
 
     await check("Dựng tay mở giao diện cũ (post.js) như trước; Agent dựng quay lại", async () => {
       await ev(`document.querySelector('[data-pa-mode="nen"]').click()`);
       await ev(`document.querySelector('#btnPaNew').click()`);
-      await waitFor(`document.querySelector('#postAgent').dataset.mode==='start'`);
+      await waitFor(`document.querySelector('#postAgent').dataset.mode==='hien' && !window.PostAgent.state.job && document.querySelector('#btnPaManual')`);
       await ev(`document.querySelector('#btnPaManual').click()`);
       await waitFor(`!document.querySelector('#postManual').classList.contains('hidden') && document.querySelector('#postAgent').classList.contains('hidden')`);
       await waitFor(`document.querySelectorAll('#postClipRows .pk-item').length===3`);
