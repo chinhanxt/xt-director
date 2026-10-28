@@ -1,8 +1,9 @@
 """Whisper local (faster-whisper, CPU int8) chép lời tiếng Việt — dùng chung cho Hậu kỳ, Khoá giọng, Video mẫu.
 
 Chạy trong tiến trình riêng để model không nằm lại trong server:
-  python3 whisper_asr.py FILE...  → JSON [{clip, language, start, end, text, segments: [{start, end, text}]}]
-start/end/text = đoạn nói từ từ đầu tới từ cuối (null khi không có thoại).
+  python3 whisper_asr.py FILE...  → JSON [{clip, language, start, end, text, segments: [{start, end, text}],
+                                          words: [{w, t0, t1, p}]}]
+start/end/text = đoạn nói từ từ đầu tới từ cuối (null khi không có thoại); words = từng chữ (âm tiết) có mốc giờ.
 Model: env FLOWFIT_ASR_MODEL (hoặc VOICE_UNIFY_ASR cũ); mặc định large-v3-turbo nếu đã có trong cache, không thì small.
 Model đã có trong cache thì không gọi mạng.
 """
@@ -45,7 +46,9 @@ def transcribe(paths: list[Path]) -> list[dict]:
         out.append({'clip': str(path), 'language': info.language, 'segments': segments,
                     'start': round(words[0].start, 3) if words else None,
                     'end': round(words[-1].end, 3) if words else None,
-                    'text': ' '.join(w.word.strip() for w in words)})
+                    'text': ' '.join(w.word.strip() for w in words),
+                    'words': [{'w': w.word.strip(), 't0': round(w.start, 3), 't1': round(w.end, 3),
+                               'p': round(w.probability, 3)} for w in words if w.word.strip()]})
     return out
 
 

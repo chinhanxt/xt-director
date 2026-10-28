@@ -38,6 +38,9 @@ Chế độ Hiện: mỗi thao tác là một động tác nhìn thấy được
 {"op": "undo", "to_rev": 17}
 ```
 
+- Chuẩn bị: `POST /api/post/edits/{id}/analyze` (job nền, báo `step` / `done` qua stream) rồi `GET /api/post/edits/{id}/analysis` → mỗi clip `words` (chữ Whisper), `segments`, `cuts` (`silence` / `still`, đã chừa chữ), mốc trên **file gốc** của clip.
+- `{"op": "caption.from_words", "style": "K01"}`: server tự lấy chữ của các đoạn đang dùng, nhóm theo luật `captions.md`; thay cả track phụ đề.
+- `{"op": "clip.cut_ranges", "index": 1, "ranges": [[2.4, 3.1]]}`: bỏ các khoảng (mốc file gốc, thường lấy từ `cuts`) trong một clip; phụ đề, chữ, hiệu ứng phía sau tự dời.
 - Mốc giờ của `text.add`, `fx.add` tính trên timeline **sau** dựng thô; dựng thô đổi thì tính lại các mốc sau đó.
 - Mỗi `block` phải là tên có trong danh sách khối đã cài (`motion.md`); kiểu tự dựng ghi `"block": "custom:<tên-mô-tả>"`.
 
