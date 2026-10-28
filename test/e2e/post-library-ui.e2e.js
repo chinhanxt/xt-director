@@ -110,7 +110,7 @@ function fakeFlowfit(mediaDir, finalFile) {
           }
         }
         const clip = name.match(/^clips\/(\d+)-/);
-        if (clip) return file(state.edit.clips[Number(clip[1])].src, "video/mp4");
+        if (clip && state.edit.clips[Number(clip[1])]) return file(state.edit.clips[Number(clip[1])].src, "video/mp4");
         if (name === "assets/gsap.min.js") return file(path.join(FLOWFIT, "hf/node_modules/hyperframes/dist/vendor/npm/gsap@3.15.0/dist/gsap.min.js"), "text/javascript");
         if (name === "assets/hyperframe.runtime.js") return file(path.join(FLOWFIT, "vendor/hyperframes/hyperframe.runtime.min.js"), "text/javascript");
         const font = name.match(/^assets\/fonts\/(BeVietnamPro-[A-Za-z]+\.ttf)$/);
@@ -587,6 +587,12 @@ async function main() {
       assert.deepStrictEqual(lines, ["op act done|Đã thêm hook · 2,1 s", "op act done|Đã tạo phụ đề K01 · 6 câu"]);
       assert.strictEqual(await ev(`return document.querySelectorAll('#paMsgs [data-pa-undo]').length`), 1);
       assert.strictEqual(await ev(`const c=document.querySelector('#paCur'); return c.classList.contains('hidden')`), true, "xong thì con trỏ ẩn");
+      // mục "nhanh" (không có ô trong thư viện): diễn trên timeline, không đổi / làm trống tab thư viện
+      fake.agent({ op: "audio.set", music: "" }, "nhanh-bo-nhac", 0);
+      await waitFor(`${LT}.rev===${fake.state.rev} && !${LT}.acting && !${LT}.queue.length`, 8000);
+      const q = await ev(`return {tab:document.querySelector('#paRail .rail-btn.on')?.dataset.libTab, body:document.querySelectorAll('#paLibBody [data-item]').length,
+        line:[...document.querySelectorAll('#paMsgs .op.act .t')].at(-1).textContent.trim()}`);
+      assert.deepStrictEqual({ ...q, body: q.body > 0 }, { tab: "phu-de", body: true, line: "Đã bỏ nhạc" });
     });
 
     await check(`"Dừng khi tôi chạm chuột" (tắt mặc định): bật, bấm chuột giữa lúc diễn → các op còn lại áp ngay, con trỏ ẩn`, async () => {

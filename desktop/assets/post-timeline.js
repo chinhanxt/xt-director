@@ -573,6 +573,7 @@
   // đúng track + mốc giờ, thả; apply() sau đó mới vẽ trạng thái mới. Không thấy ô (mục "nhanh") → diễn như cũ.
   async function performLib(task, item) {
     const L = window.PostLibrary;
+    if (!(L.state.lib?.tabs || []).some((t) => t[0] === item.tab)) return perform(task); // mục "nhanh": không có ô, diễn trên timeline
     L.showTab(item.tab);
     await new Promise((r) => requestAnimationFrame(r));
     const node = L.tile(item.id);
