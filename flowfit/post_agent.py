@@ -170,7 +170,8 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 if not isinstance(reply, dict) or not isinstance(reply.get('ops', []), list):
                     raise AI.DirectorError('cần một object {"say", "ops": [...]}')
                 from post_edit import OP, OpError
-                done = h.plan(edit_id, [OP.validate_python(o) for o in reply.get('ops', [])])
+                ops = [OP.validate_python(o) for o in reply.get('ops', [])]
+                h.plan(edit_id, ops)  # kiểm cả lô một lần: một thao tác sai thì không áp cái nào
             except (AI.DirectorError, ValidationError, OpError) as exc:
                 msg = str(exc)
                 if isinstance(exc, ValidationError):
@@ -185,16 +186,24 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
             said += lines
             if lines:
                 add_chat(edit_id, 'agent', ' '.join(lines))
-            if not done:
-                if round_ == 1 and not applied:  # câu hỏi / trả lời, không có gì để dựng
-                    log.emit('done', {'agent': True, 'file': None, 'summary': ' '.join(said), 'passed': None,
-                                      'rounds': round_})
-                    return
-            for i, item in enumerate(done):
-                h.commit(edit_id, [item], 'agent')
-                applied = True
-                if i + 1 < len(done):
+            if not ops and not applied:  # câu hỏi / trả lời, không có gì để dựng
+                log.emit('done', {'agent': True, 'file': None, 'summary': ' '.join(said), 'passed': None,
+                                  'rounds': round_})
+                return
+            for i, op in enumerate(ops):
+                if i:
                     await asyncio.sleep(PAUSE)
+                try:  # tính lại trên edit.json hiện tại ngay trước khi ghi: thao tác tay chen giữa không bị ghi đè
+                    h.commit(edit_id, h.plan(edit_id, [op]), 'agent')
+                except OpError as exc:
+                    feedback = f'Lỗi 422 ở thao tác {i + 1} (bản dựng vừa được sửa tay), các thao tác sau chưa áp: {exc}'
+                    log.emit('step', {'text': f'Thao tác {i + 1} không còn hợp lệ, gửi lại agent: {exc}'})
+                    break
+                applied = True
+            else:
+                feedback = ''
+            if feedback:
+                continue
             job, task = h.start_render(edit_id, 'draft')
             await finished(task)
             if job['status'] != 'done':

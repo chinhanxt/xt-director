@@ -278,3 +278,35 @@ def test_manual_op_during_agent_apply_is_not_lost(api, fakes, monkeypatch):
     assert sorted(t['text'] for t in edit['texts']) == ['Ai dáng nhỏ coi nè', 'Bấm giỏ hàng', 'Sửa tay']
     revs = [json.loads(line)['rev'] for line in (server.DATA / 'post' / eid / 'ops.jsonl').read_text().splitlines()]
     assert revs == sorted(set(revs)) and edit['rev'] == revs[-1]
+
+
+def test_bad_round_then_empty_ops_answers_without_render(api, fakes):
+    """Vòng 1 trả thao tác sai, vòng 2 agent chỉ trả lời (ops rỗng): xong như câu trả lời, không render, không báo lỗi."""
+    client, server, eid = api
+    fakes['replies'] = [reply('Thêm hook.', [{'op': 'text.update', 'index': 7, 'text': 'x'}]),
+                        reply('Bản dựng ổn rồi, không cần sửa.', [])]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'xem giúp'})
+    evs = wait_agent(server, eid)
+
+    assert evs[-1]['event'] == 'done' and evs[-1]['data']['file'] is None
+    assert fakes['renders'] == [] and fakes['qc'] == []
+    assert client.get(f'/api/post/edits/{eid}').json()['rev'] == 1
+
+
+def test_cancel_between_two_ops_keeps_the_applied_one(api, fakes, monkeypatch):
+    import post_agent
+    client, server, eid = api
+    monkeypatch.setattr(post_agent, 'PAUSE', 0.4)
+    fakes['replies'] = [reply('Thêm hook và CTA.', [HOOK, CTA])]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng'})
+    for _ in range(200):
+        if any(e['event'] == 'op' and e['data']['rev'] > 1 for e in events(server, eid)):
+            break
+        time.sleep(0.02)
+    r = client.post(f'/api/post/edits/{eid}/cancel').json()
+    assert r['cancelled'] == 1 and r['rev'] == 2
+    wait_agent(server, eid)
+    time.sleep(0.6)  # quá khoảng nghỉ: thao tác hai không được áp sau khi hủy
+    edit = client.get(f'/api/post/edits/{eid}').json()
+    assert edit['rev'] == 2 and [t['text'] for t in edit['texts']] == ['Ai dáng nhỏ coi nè']
+    assert fakes['renders'] == []
