@@ -1,0 +1,8 @@
+                   ^^^^^^^^
+E           ProcessLookupError: [Errno 3] No such process
+
+/usr/lib/python3.12/pathlib.py:1030: ProcessLookupError
+=========================== short test summary info ============================
+FAILED tests/test_video_references.py::test_native_timeout_kills_process_group - ProcessLookupError: [Errno 3] No such process
+1 failed, 285 passed in 305.19s (0:05:05)
+check:py exit=1
