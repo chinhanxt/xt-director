@@ -117,6 +117,21 @@ def test_six_ops_build_edit_and_two_undos_return_state_after_op_four(api, clips)
     assert client.get(f'/api/post/edits/{eid}').json() == undone
 
 
+def test_undo_in_separate_requests_and_after_restart_returns_state_after_op_four(server, clips):
+    a, b = clips
+    ops = six_ops(a, b)
+    with TestClient(make_app(server)) as client:
+        eid = new_edit(client)
+        states = [client.post(f'/api/post/edits/{eid}/ops', json={'ops': [op]}).json() for op in ops]
+        assert states[-1]['rev'] == 6
+        first = client.post(f'/api/post/edits/{eid}/ops', json={'ops': [{'op': 'undo'}]}).json()
+        assert {k: v for k, v in first.items() if k != 'rev'} == {k: v for k, v in states[4].items() if k != 'rev'}
+    with TestClient(make_app(server)) as client:  # dịch vụ khởi động lại: hoàn tác vẫn phát lại đúng từ ops.jsonl
+        second = client.post(f'/api/post/edits/{eid}/ops', json={'ops': [{'op': 'undo'}]}).json()
+    assert {k: v for k, v in second.items() if k != 'rev'} == {k: v for k, v in states[3].items() if k != 'rev'}
+    assert second['rev'] == 8
+
+
 def test_bad_ops_are_refused_with_422_and_rev_unchanged(api, clips):
     client, _ = api
     a, _b = clips
