@@ -21,6 +21,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 import director as AI
+import skill_router as SR
 from post_edit import OP, OpError
 
 SKILLS = Path(__file__).resolve().parent / 'skills' / 'post'
@@ -66,6 +67,11 @@ async def run_agent(prompt: str, files: dict[str, Path], model: str) -> str:
     return await AI.run_agy(prompt, files, model)
 
 
+async def run_light(prompt: str, model: str) -> str:
+    """Một lượt điều phối nhẹ của bộ chọn skill, không kèm file; test thay bằng agy giả."""
+    return await AI.run_agy(prompt, {}, model, timeout=SR.LIGHT_TIMEOUT)
+
+
 def checklist() -> str:
     text = (SKILLS / '_base.md').read_text()
     at = text.find('## 11.')
@@ -100,14 +106,17 @@ def front(path: Path) -> dict:
 POST_MODEL = os.environ.get('POST_AGENT_MODEL', 'gemini-3.8-flash-low')  # 28/10 đo thật: low 12 s, high 125 s, cùng kịch bản hợp lệ
 
 
-def context(folder: Path, meta: dict) -> str:
-    """Ngữ cảnh đưa thẳng vào prompt: agy tự mở file skill thì quá 300 s và trả rỗng (chạy thật 28/10)."""
+def context(folder: Path, meta: dict, recipes: Optional[str] = None, tpls: Optional[list[Path]] = None) -> str:
+    """Ngữ cảnh đưa thẳng vào prompt: agy tự mở file skill thì quá 300 s và trả rỗng (chạy thật 28/10).
+    `recipes` (tuyến plan của bộ chọn skill #94): công thức đã chọn + `tpls`, ops.md bỏ phần tra recipe."""
     an = json.loads((folder / 'analysis.json').read_text()) if (folder / 'analysis.json').is_file() else {'clips': []}
     words = [{'clip': c.get('index'), 'words': ' '.join(f"{w['w']}@{w['t0']:.2f}" for w in c.get('words', [])),
               'cuts': c.get('cuts', [])} for c in an.get('clips', [])]
-    tpls = templates(meta)[:2]
+    tpls = templates(meta)[:2] if tpls is None else tpls
+    ops = (SKILLS / 'ops.md').read_text() if recipes is None else SR.plan_ops()
     return '\n\n'.join([
-        '## Trình tự thao tác (ops.md)\n' + (SKILLS / 'ops.md').read_text(),
+        '## Trình tự thao tác (ops.md)\n' + ops,
+        *([] if recipes is None else ['# CÔNG THỨC ĐÃ CHỌN CHO YÊU CẦU NÀY\n' + (recipes or '(không có)')]),
         *[f'## Mẫu dựng {p.stem}\n' + p.read_text() for p in tpls],
         '## edit.json\n' + (folder / 'edit.json').read_text(),
         '## Lời Whisper (chữ@giây) + khoảng cắt đề xuất\n' + json.dumps(words, ensure_ascii=False),
@@ -123,6 +132,24 @@ def templates(meta: dict) -> list[Path]:
     skill = str(meta.get('skill') or meta.get('skill_id') or '')
     fit = [p for p in all_ if skill and re.search(rf'\b{re.escape(skill)}\b', front(p).get('fits_skills', ''))]
     return fit or all_
+
+
+def picked_templates(meta: dict, text: str) -> list[Path]:
+    """Tuyến plan: mẫu khớp luồng (không gửi cả bộ khi không khớp) + mẫu chinhan gọi tên trong tin chat."""
+    all_ = sorted((SKILLS / 'templates').glob('*.md'))
+    fit = templates(meta)
+    fit = [] if len(fit) == len(all_) else fit
+    low = text.lower()
+    named = [p for p in all_ if p.stem in low or front(p).get('name', '').lower() in low]
+    return list(dict.fromkeys(fit + named))
+
+
+def summary(edit) -> dict:
+    """Tóm tắt bản dựng cho model điều phối."""
+    return {'clips': len(edit.clips), 'music': edit.audio.music, 'caption_style': edit.caption_style,
+            'captions': len(edit.captions), 'template': SR.template_of(edit.meta),
+            'texts': [{'index': i, 'text': t.text, 'pos': t.pos, 't0': t.t0, 't1': t.t1}
+                      for i, t in enumerate(edit.texts)]}
 
 
 def sentences(text: str) -> list[str]:
@@ -168,6 +195,84 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
     async def finished(task: asyncio.Task):
         return await asyncio.shield(task)  # hủy agent không hủy render/phân tích đang chạy dở trong thread
 
+    semantic = SR.Semantic(root / 'router-embed')
+
+    async def select(edit_id: str, text: str, log) -> dict:
+        """Bộ chọn skill: luật cứng → tìm theo nghĩa → model nhẹ. Trả {route, ids, light, ms}; route 'old' = cách cũ."""
+        edit, items, ms = h.load(edit_id), SR.recipes(), {}
+        analysis = json.loads((h.folder(edit_id) / 'analysis.json').read_text())
+        t = time.perf_counter()
+        forced = SR.hard_rules(analysis, edit.meta, edit.caption_style)
+        ms['rules'], t = round((time.perf_counter() - t) * 1000, 1), time.perf_counter()
+        near, skipped = [], False
+        try:
+            near = await asyncio.to_thread(semantic.search, text, items)
+        except Exception:  # noqa: BLE001 — model nhúng chưa tải / hỏng: bỏ qua tầng 2, không chặn
+            skipped = True
+        ms['semantic'], t = round((time.perf_counter() - t) * 1000, 1), time.perf_counter()
+        picks = [items[i] for i in dict.fromkeys(forced + near) if i in items]
+        light = await SR.dispatch(SR.light_prompt(text, picks, summary(edit), OPS_SPEC), run_light, set(items),
+                                  SR.light_models(await SR.agy_models()))
+        ms['light'] = round((time.perf_counter() - t) * 1000, 1)
+        ids = list(dict.fromkeys(forced + (light['recipes'] if light else []) + near))[:SR.MAX_RECIPES]
+        route = light['route'] if light else 'old'
+        names = {'rules': 'luật', 'semantic': 'nghĩa', 'light': 'điều phối'}
+        took = ' · '.join(f'{names[k]} {v:.0f} ms' for k, v in ms.items())
+        verdict = {'direct': 'làm luôn', 'plan': 'chuyển model lớn', 'old': 'điều phối lỗi, về cách cũ'}[route]
+        log.emit('step', {'text': f'Bộ chọn skill: {took} → {verdict}', 'router': {
+            'route': route, 'recipes': ids, 'ms': ms, 'semantic_skipped': skipped, 'model': light and light['model']}})
+        return {'route': route, 'ids': ids, 'light': light, 'ms': ms, 'semantic_skipped': skipped}
+
+    def stat(edit_id: str, text: str, sel: dict, handled: str, **extra):
+        row = {'at': time.time(), 'edit': edit_id, 'text': text[:200], 'route': sel['route'], 'handled': handled,
+               'recipes': sel['ids'], 'ms': sel['ms'], 'semantic_skipped': sel['semantic_skipped'],
+               'model': sel['light'] and sel['light']['model'], **extra}
+        with (root / 'router-stats.jsonl').open('a') as f:
+            f.write(json.dumps(row, ensure_ascii=False) + '\n')
+
+    async def direct(edit_id: str, light: dict, log) -> bool:
+        """Yêu cầu nhỏ: kiểm cả lô thao tác model nhẹ trả, áp, xuất bản cuối; không gọi model lớn. Sai → False."""
+        try:
+            ops = [OP.validate_python(o) for o in light['ops']]
+            if ops:
+                h.plan(edit_id, ops)
+        except (ValidationError, OpError) as exc:
+            log.emit('step', {'text': f'Thao tác nhanh không hợp lệ, chuyển model lớn: {str(exc)[:200]}'})
+            return False
+        lines = sentences(light['say']) or (['Đã sửa.'] if ops else [])
+        for line in lines:
+            log.emit('say', {'text': line})
+        if lines:
+            add_chat(edit_id, 'agent', ' '.join(lines))
+        if not ops:
+            log.emit('done', {'agent': True, 'file': None, 'summary': ' '.join(lines), 'passed': None, 'rounds': 0,
+                              'route': 'direct'})
+            return True
+        for i, op in enumerate(ops):
+            if i:
+                await asyncio.sleep(PAUSE)
+            try:
+                h.commit(edit_id, h.plan(edit_id, [op]), 'agent')
+            except OpError as exc:  # bản dựng vừa được sửa tay: phần còn lại để model lớn làm trên edit.json mới
+                log.emit('step', {'text': f'Thao tác nhanh {i + 1} không còn hợp lệ, chuyển model lớn: {exc}'})
+                return False
+        await export(edit_id, lines, None, 0, log, route='direct')
+        return True
+
+    async def export(edit_id: str, said: list[str], passed, rounds: int, log, **extra):
+        job, task = h.start_render(edit_id, 'final')
+        await finished(task)
+        if job['status'] != 'done':
+            raise AI.DirectorError(f"Render bản cuối lỗi: {job.get('error') or job['status']}")
+        final = h.folder(edit_id) / f"render-{job['id']}" / Path(job['file']).name
+        library.mkdir(parents=True, exist_ok=True)
+        saved = library / f"hau-ky-{edit_id}-{time.strftime('%Y%m%d-%H%M%S')}.mp4"
+        shutil.copy(final, saved)
+        add_chat(edit_id, 'agent', f'Xong bản cuối, đã vào Thư viện ({saved.name}).')
+        log.emit('done', {'agent': True, 'file': job['file'], 'library': str(saved), 'url': f'/v1/media/{saved.name}',
+                          'summary': ' '.join(said[-3:]) or 'Đã dựng xong.', 'passed': passed, 'rounds': rounds,
+                          **extra})
+
     async def turn(edit_id: str, model: str, log):
         """Một lượt agent: phân tích (nếu chưa) → ≤ 3 vòng (kịch bản → áp → nháp → QC) → bản cuối."""
         folder = h.folder(edit_id)
@@ -177,14 +282,24 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
             await finished(h.start_analyze(edit_id))
             if not (folder / 'analysis.json').is_file():
                 raise AI.DirectorError('Phân tích bản dựng thất bại, xem lỗi phía trên')
+        text = next((m['text'] for m in reversed(read_chat(edit_id)) if m['role'] == 'user'), '')
+        sel = await select(edit_id, text, log)
+        if sel['route'] == 'direct' and await direct(edit_id, sel['light'], log):
+            stat(edit_id, text, sel, 'direct')
+            return
+        recipes, tpls = None, None
+        if sel['route'] == 'plan':
+            recipes = SR.recipes_block(sel['ids'], SR.recipes())
+            tpls = picked_templates(h.load(edit_id).meta, text)
+        big = time.perf_counter()
         feedback, draft, said, verdict, applied = '', None, [], None, False
         for round_ in range(1, MAX_ROUNDS + 1):
             log.emit('step', {'text': f'Lên kịch bản dựng (vòng {round_}/{MAX_ROUNDS})…'})
             work = {'nhap.mp4': draft} if draft is not None else {}
-            ctx = context(folder, h.load(edit_id).meta)
-            text = await run_agent(build_prompt(read_chat(edit_id), feedback, round_, ctx), work, model)
+            ctx = context(folder, h.load(edit_id).meta, recipes, tpls)
+            answer = await run_agent(build_prompt(read_chat(edit_id), feedback, round_, ctx), work, model)
             try:
-                reply = AI.extract_json(text)
+                reply = AI.extract_json(answer)
                 if not isinstance(reply, dict) or not isinstance(reply.get('ops', []), list):
                     raise AI.DirectorError('cần một object {"say", "ops": [...]}')
                 ops = [OP.validate_python(o) for o in reply.get('ops', [])]
@@ -204,6 +319,7 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
             if lines:
                 add_chat(edit_id, 'agent', ' '.join(lines))
             if not ops and not applied:  # câu hỏi / trả lời, không có gì để dựng
+                stat(edit_id, text, sel, 'big', big_ms=round((time.perf_counter() - big) * 1000, 1))
                 log.emit('done', {'agent': True, 'file': None, 'summary': ' '.join(said), 'passed': None,
                                   'rounds': round_})
                 return
@@ -240,18 +356,8 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
             log.emit('say', {'text': left})
             said.append(left)
             add_chat(edit_id, 'agent', left)
-        job, task = h.start_render(edit_id, 'final')
-        await finished(task)
-        if job['status'] != 'done':
-            raise AI.DirectorError(f"Render bản cuối lỗi: {job.get('error') or job['status']}")
-        final = folder / f"render-{job['id']}" / Path(job['file']).name
-        library.mkdir(parents=True, exist_ok=True)
-        saved = library / f"hau-ky-{edit_id}-{time.strftime('%Y%m%d-%H%M%S')}.mp4"
-        shutil.copy(final, saved)
-        summary = ' '.join(said[-3:]) or 'Đã dựng xong.'
-        add_chat(edit_id, 'agent', f'Xong bản cuối, đã vào Thư viện ({saved.name}).')
-        log.emit('done', {'agent': True, 'file': job['file'], 'library': str(saved),
-                          'url': f'/v1/media/{saved.name}', 'summary': summary, 'passed': passed, 'rounds': round_})
+        stat(edit_id, text, sel, 'big', big_ms=round((time.perf_counter() - big) * 1000, 1))
+        await export(edit_id, said, passed, round_, log)
 
     async def job(edit_id: str, model: str):
         log = h.log_of(edit_id)

@@ -1,0 +1,13 @@
+{
+  "_doc": "Luật cứng của bộ chọn skill (skill_router.py tầng 1). when: cut (kind trong analysis.json cuts) + at head|tail|mid|any + min giây; hoặc template (meta.template / meta.skill); hoặc caption_style (caption_style.style). recipes: id công thức trong recipes/ hoặc audio/.",
+  "rules": [
+    {"id": "still-head", "when": {"cut": "still", "at": "head", "min": 0.4}, "recipes": ["R-cut-dead-air"]},
+    {"id": "still-tail", "when": {"cut": "still", "at": "tail", "min": 0.4}, "recipes": ["R-cut-dead-air"]},
+    {"id": "silence-mid", "when": {"cut": "silence", "at": "mid", "min": 0.3}, "recipes": ["R-cut-silence-breath"]},
+    {"id": "still-mid", "when": {"cut": "still", "at": "mid", "min": 0.4}, "recipes": ["R-fix-still-frame"]},
+    {"id": "mau-thu-do", "when": {"template": "thu-do"}, "recipes": ["R-hook-text", "R-broll-detail", "R-cta-gio-hang"]},
+    {"id": "mau-lookbook", "when": {"template": "lookbook"}, "recipes": ["R-hook-text", "R-pace-music-cut", "R-cta-gio-hang"]},
+    {"id": "mau-truoc-sau", "when": {"template": "truoc-sau"}, "recipes": ["R-hook-result-first", "R-trans-split-before-after"]},
+    {"id": "phu-de-karaoke", "when": {"caption_style": "K01"}, "recipes": ["R-text-keyword-caption"]}
+  ]
+}
