@@ -3,6 +3,7 @@
 Phần xử lý tách khỏi UI: tab Hậu kỳ (và sau này timeline kiểu CapCut) chỉ gửi danh sách clip + tuỳ chọn âm thanh.
   POST /api/post/render       → {id}; job chạy tuần tự, một job một lúc
   GET  /api/post/render/{id}  → trạng thái, tiến độ 0..1, file MP4 (/files/...) khi xong
+  /api/post/edits, /api/post/jobs → bản dựng gốc edit.json + job render nền (post_edit.py, #76)
   GET  /api/post/options      → nhạc CC0 + giọng mẫu cho tab Hậu kỳ; /music/{id}, /voice/{tên} để nghe thử
 Clip gốc chỉ được đọc: mọi bước làm trên bản cắt trong thư mục tạm của job.
 """
@@ -20,6 +21,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
+import post_edit
 from flow_import import has_audio
 
 FPS, XFADE = 24, 0.25  # khớp server.assemble: 24 fps, mối hòa 0,25 s
@@ -146,6 +148,15 @@ def create_router(data: Path, assemble: Callable, probe: Callable, rel: Callable
             except Exception as exc:
                 traceback.print_exc()
                 job.update(status='failed', error=str(exc)[-400:], updated=time.time())
+
+    def render_edit(job: dict, edit: post_edit.Edit, sources: list[Path], folder: Path) -> Path:
+        req = RenderIn(clips=[ClipIn(path=str(src), trim_start=c.in_, trim_end=max(c.dur - c.out, 0.0),
+                                     join='cut' if i == 0 else post_edit.JOIN_TO_RENDER[edit.joins[i - 1].type])
+                              for i, (c, src) in enumerate(zip(edit.clips, sources))],
+                       audio=AudioIn(**edit.audio.model_dump()))
+        return render(job, req, sources, folder, assemble, probe)
+
+    post_edit.register(router, data, lock, source, probe, rel, render_edit)
 
     @router.post('/render')
     async def start(req: RenderIn):

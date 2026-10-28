@@ -1,0 +1,543 @@
+"""Lõi bản dựng Hậu kỳ (#76): bản dựng gốc edit.json + bộ thao tác + hoàn tác + luồng sự kiện + job render nền.
+
+Mỗi bản dựng một thư mục data/post/<id>/:
+  base.json     trạng thái lúc tạo (rev 0)
+  edit.json     trạng thái hiện tại
+  ops.jsonl     mỗi dòng {rev, op, at, by}; hoàn tác = phát lại base.json với các thao tác còn hiệu lực
+  events.jsonl  sự kiện SSE đã phát (id tăng dần) để client nối lại bằng Last-Event-ID
+  render-<job>/ job.json + hau_ky.mp4 của từng lần render
+API (gắn vào router /api/post của post_render):
+  POST /edits · GET /edits/{id} · POST /edits/{id}/ops · POST /edits/{id}/events (say | step của agent)
+  GET  /edits/{id}/stream (SSE: op, say, step, render, done, error) · POST /edits/{id}/render · GET /jobs
+Phụ đề, chữ, hiệu ứng được lưu nhưng chưa vẽ khi render (GĐ H2).
+"""
+import asyncio
+import json
+import re
+import time
+import traceback
+import uuid
+from pathlib import Path
+from typing import Annotated, Any, Callable, Literal, Optional, Union
+
+from fastapi import APIRouter, Header, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+
+MIN_KEEP = 0.2  # giống post_render: clip sau khi cắt còn ít nhất chừng này giây
+JOIN_TO_RENDER = {'cut': 'cut', 'fade': 'fade', 'lien': 'trim'}  # tên trong edit.json → tên của render()
+ID = re.compile(r'^[0-9a-f]{10}$')
+
+
+# --- Schema edit.json ---
+
+class Model(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class Clip(Model):
+    src: str
+    in_: float = Field(0.0, alias='in', ge=0)
+    out: float = Field(gt=0)
+    dur: float = 0.0  # độ dài file gốc (đo lúc thêm), để kiểm thao tác cắt
+
+
+class Join(Model):
+    type: Literal['cut', 'fade', 'lien'] = 'cut'
+
+
+class Word(Model):
+    w: str
+    t0: float = Field(ge=0)
+    t1: float = Field(ge=0)
+
+
+class Caption(Model):
+    t0: float = Field(ge=0)
+    t1: float = Field(ge=0)
+    text: str
+    words: list[Word] = []
+
+
+class Text(Model):
+    t0: float = Field(ge=0)
+    t1: float = Field(ge=0)
+    text: str = Field(min_length=1)
+    style: dict = {}
+    pos: str = ''
+
+
+class Fx(Model):
+    t0: float = Field(ge=0)
+    t1: float = Field(ge=0)
+    block: str = Field(min_length=1)
+    params: dict = {}
+
+
+class Audio(Model):
+    music: str = ''
+    volume_db: float = Field(0.0, ge=-20, le=20)
+    duck: bool = True
+    whoosh: bool = False
+    chime: bool = False
+    voice_lock: bool = False
+    voice: str = ''
+
+
+class Edit(Model):
+    id: str
+    rev: int = 0
+    clips: list[Clip] = []
+    joins: list[Join] = []  # joins[i] nối clip i với clip i+1
+    captions: list[Caption] = []
+    caption_style: dict = {}
+    texts: list[Text] = []
+    fx: list[Fx] = []
+    audio: Audio = Audio()
+    meta: dict = {}
+
+
+# --- Thao tác ---
+
+class Op(Model):
+    model_config = ConfigDict(populate_by_name=True, extra='forbid')
+
+
+class ClipAdd(Op):
+    op: Literal['clip.add']
+    src: str
+    in_: float = Field(0.0, alias='in', ge=0)
+    out: Optional[float] = None  # bỏ trống = hết clip
+    at: Optional[int] = None  # bỏ trống = cuối danh sách
+    dur: float = 0.0  # server tự điền khi nhận thao tác
+
+
+class ClipTrim(Op):
+    op: Literal['clip.trim']
+    index: int
+    in_: Optional[float] = Field(None, alias='in')
+    out: Optional[float] = None
+
+
+class ClipMove(Op):
+    op: Literal['clip.move']
+    index: int
+    to: int
+
+
+class ClipSplit(Op):
+    op: Literal['clip.split']
+    index: int
+    t: float  # mốc trên file gốc, nằm giữa in và out
+
+
+class ClipRemove(Op):
+    op: Literal['clip.remove']
+    index: int
+
+
+class JoinSet(Op):
+    op: Literal['join.set']
+    index: int
+    type: Literal['cut', 'fade', 'lien']
+
+
+class CaptionSet(Op):
+    op: Literal['caption.set']
+    captions: list[Caption]
+
+
+class CaptionStyle(Op):
+    op: Literal['caption.style']
+    style: dict
+
+
+class TextAdd(Op):
+    op: Literal['text.add']
+    t0: float = Field(ge=0)
+    t1: float = Field(ge=0)
+    text: str = Field(min_length=1)
+    style: dict = {}
+    pos: str = ''
+
+
+class TextUpdate(Op):
+    op: Literal['text.update']
+    index: int
+    t0: Optional[float] = Field(None, ge=0)
+    t1: Optional[float] = Field(None, ge=0)
+    text: Optional[str] = Field(None, min_length=1)
+    style: Optional[dict] = None
+    pos: Optional[str] = None
+
+
+class TextRemove(Op):
+    op: Literal['text.remove']
+    index: int
+
+
+class FxAdd(Op):
+    op: Literal['fx.add']
+    t0: float = Field(ge=0)
+    t1: float = Field(ge=0)
+    block: str = Field(min_length=1)
+    params: dict = {}
+
+
+class FxUpdate(Op):
+    op: Literal['fx.update']
+    index: int
+    t0: Optional[float] = Field(None, ge=0)
+    t1: Optional[float] = Field(None, ge=0)
+    block: Optional[str] = Field(None, min_length=1)
+    params: Optional[dict] = None
+
+
+class FxRemove(Op):
+    op: Literal['fx.remove']
+    index: int
+
+
+class AudioSet(Op):
+    op: Literal['audio.set']
+    music: Optional[str] = None
+    volume_db: Optional[float] = Field(None, ge=-20, le=20)
+    duck: Optional[bool] = None
+    whoosh: Optional[bool] = None
+    chime: Optional[bool] = None
+    voice_lock: Optional[bool] = None
+    voice: Optional[str] = None
+
+
+class Undo(Op):
+    op: Literal['undo']
+
+
+AnyOp = Annotated[Union[ClipAdd, ClipTrim, ClipMove, ClipSplit, ClipRemove, JoinSet, CaptionSet, CaptionStyle,
+                        TextAdd, TextUpdate, TextRemove, FxAdd, FxUpdate, FxRemove, AudioSet, Undo],
+                  Field(discriminator='op')]
+OP = TypeAdapter(AnyOp)
+
+
+class OpsIn(BaseModel):
+    ops: list[AnyOp] = Field(min_length=1)
+    by: str = 'agent'
+
+
+class ClipIn(BaseModel):
+    src: str
+    in_: float = Field(0.0, alias='in', ge=0)
+    out: Optional[float] = None
+
+
+class EditIn(BaseModel):
+    clips: list[ClipIn] = []
+    meta: dict = {}
+
+
+class EventIn(BaseModel):
+    type: Literal['say', 'step']
+    text: str
+
+
+class OpError(ValueError):
+    pass
+
+
+def check_span(t0: float, t1: float, what: str):
+    if t1 <= t0:
+        raise OpError(f'{what}: t1 phải lớn hơn t0')
+
+
+def check_clip(c: Clip, where: str):
+    if c.in_ < 0 or c.out > c.dur + 1e-3 or c.out - c.in_ < MIN_KEEP:
+        raise OpError(f'{where}: đoạn [{c.in_}, {c.out}] không hợp lệ cho clip dài {c.dur:.2f}s '
+                      f'(cần 0 ≤ in, out ≤ độ dài, còn ít nhất {MIN_KEEP}s)')
+
+
+def pick(items: list, index: int, what: str):
+    if not 0 <= index < len(items):
+        raise OpError(f'{what}: không có vị trí {index}')
+    return items[index]
+
+
+def apply(edit: Edit, op: Op) -> Edit:
+    """Áp một thao tác (không phải undo) lên bản sao của edit; sai thì ném OpError."""
+    e = edit.model_copy(deep=True)
+    if isinstance(op, ClipAdd):
+        c = Clip(src=op.src, in_=op.in_, out=op.dur if op.out is None else op.out, dur=op.dur)
+        check_clip(c, 'clip.add')
+        at = len(e.clips) if op.at is None else op.at
+        if not 0 <= at <= len(e.clips):
+            raise OpError(f'clip.add: không có vị trí {at}')
+        if e.clips:
+            e.joins.insert(min(at, len(e.joins)), Join())
+        e.clips.insert(at, c)
+    elif isinstance(op, ClipTrim):
+        c = pick(e.clips, op.index, 'clip.trim')
+        c.in_ = c.in_ if op.in_ is None else op.in_
+        c.out = c.out if op.out is None else op.out
+        check_clip(c, 'clip.trim')
+    elif isinstance(op, ClipMove):
+        pick(e.clips, op.index, 'clip.move')
+        if not 0 <= op.to < len(e.clips):
+            raise OpError(f'clip.move: không có vị trí {op.to}')
+        e.clips.insert(op.to, e.clips.pop(op.index))  # kiểu nối gắn với ranh giới, không đi theo clip
+    elif isinstance(op, ClipSplit):
+        c = pick(e.clips, op.index, 'clip.split')
+        right = c.model_copy(update={'in_': op.t})
+        c.out = op.t
+        check_clip(c, 'clip.split')
+        check_clip(right, 'clip.split')
+        e.clips.insert(op.index + 1, right)
+        e.joins.insert(op.index, Join(type='lien'))
+    elif isinstance(op, ClipRemove):
+        pick(e.clips, op.index, 'clip.remove')
+        e.clips.pop(op.index)
+        if e.joins:
+            e.joins.pop(max(op.index - 1, 0))
+    elif isinstance(op, JoinSet):
+        pick(e.joins, op.index, 'join.set').type = op.type
+    elif isinstance(op, CaptionSet):
+        for cap in op.captions:
+            check_span(cap.t0, cap.t1, 'caption.set')
+        e.captions = op.captions
+    elif isinstance(op, CaptionStyle):
+        e.caption_style = op.style
+    elif isinstance(op, TextAdd):
+        check_span(op.t0, op.t1, 'text.add')
+        e.texts.append(Text(**op.model_dump(exclude={'op'})))
+    elif isinstance(op, TextUpdate):
+        t = pick(e.texts, op.index, 'text.update')
+        e.texts[op.index] = t.model_copy(update=op.model_dump(exclude={'op', 'index'}, exclude_none=True))
+        check_span(e.texts[op.index].t0, e.texts[op.index].t1, 'text.update')
+    elif isinstance(op, TextRemove):
+        pick(e.texts, op.index, 'text.remove')
+        e.texts.pop(op.index)
+    elif isinstance(op, FxAdd):
+        check_span(op.t0, op.t1, 'fx.add')
+        e.fx.append(Fx(**op.model_dump(exclude={'op'})))
+    elif isinstance(op, FxUpdate):
+        f = pick(e.fx, op.index, 'fx.update')
+        e.fx[op.index] = f.model_copy(update=op.model_dump(exclude={'op', 'index'}, exclude_none=True))
+        check_span(e.fx[op.index].t0, e.fx[op.index].t1, 'fx.update')
+    elif isinstance(op, FxRemove):
+        pick(e.fx, op.index, 'fx.remove')
+        e.fx.pop(op.index)
+    elif isinstance(op, AudioSet):
+        e.audio = e.audio.model_copy(update=op.model_dump(exclude={'op'}, exclude_none=True))
+    return e
+
+
+def dump(edit: Edit) -> dict:
+    return edit.model_dump(by_alias=True)
+
+
+def write_json(path: Path, data: Any):
+    tmp = path.with_suffix(path.suffix + '.tmp')
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    tmp.replace(path)
+
+
+# --- Luồng sự kiện ---
+
+class Events:
+    """Sự kiện của một bản dựng: ghi events.jsonl (id = số thứ tự từ 1), báo cho mọi client đang nghe."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.items = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+        self.bell = asyncio.Event()
+
+    def emit(self, kind: str, data: dict):
+        ev = {'id': len(self.items) + 1, 'event': kind, 'data': data}
+        self.items.append(ev)
+        with self.path.open('a') as f:
+            f.write(json.dumps(ev, ensure_ascii=False) + '\n')
+        bell, self.bell = self.bell, asyncio.Event()
+        bell.set()
+
+    async def stream(self, after: int, ping: float = 15.0):
+        while True:
+            while after < len(self.items):
+                ev = self.items[after]
+                after = ev['id']
+                yield f"id: {ev['id']}\nevent: {ev['event']}\ndata: {json.dumps(ev['data'], ensure_ascii=False)}\n\n"
+            bell = self.bell
+            try:
+                await asyncio.wait_for(bell.wait(), ping)
+            except TimeoutError:
+                yield ': ping\n\n'
+
+
+class DiskJob(dict):
+    """Job render: mỗi lần update ghi job.json và phát sự kiện render (gọi được từ thread render)."""
+
+    def __init__(self, path: Path, notify: Callable, **kw):
+        super().__init__(**kw)
+        self.path, self.notify = path, notify
+        self.save()
+
+    def save(self):
+        write_json(self.path, dict(self))
+
+    def update(self, *args, **kw):
+        super().update(*args, **kw)
+        self.save()
+        self.notify(self)
+
+
+def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable, probe: Callable, rel: Callable,
+             render_edit: Callable):
+    """Gắn API bản dựng vào router /api/post. render_edit(job, clips_json, audio_json, sources, folder) chạy đồng bộ."""
+    root = data / 'post'
+    root.mkdir(parents=True, exist_ok=True)
+    events: dict[str, Events] = {}
+    tasks: set = set()
+
+    for path in root.glob('*/render-*/job.json'):  # dịch vụ vừa khởi động: job đang dở không còn ai chạy
+        job = json.loads(path.read_text())
+        if job.get('status') in ('queued', 'running'):
+            job.update(status='interrupted', updated=time.time())
+            write_json(path, job)
+
+    def folder(edit_id: str) -> Path:
+        f = root / edit_id
+        if not ID.match(edit_id) or not (f / 'edit.json').is_file():
+            raise HTTPException(404, 'Không có bản dựng này')
+        return f
+
+    def load(edit_id: str) -> Edit:
+        return Edit.model_validate_json((folder(edit_id) / 'edit.json').read_text())
+
+    def log_of(edit_id: str) -> Events:
+        if edit_id not in events:
+            events[edit_id] = Events(folder(edit_id) / 'events.jsonl')
+        return events[edit_id]
+
+    def measured(op: Op) -> Op:
+        if isinstance(op, ClipAdd):
+            try:
+                path = source(op.src)
+            except HTTPException as exc:
+                raise OpError(f'clip.add: {exc.detail}')
+            op = op.model_copy(update={'dur': round(probe(path), 3)})
+        elif isinstance(op, AudioSet) and op.music:
+            import audio_bed
+            if op.music not in audio_bed.catalog():  # như /api/post/render: từ chối ngay, không để render hỏng muộn
+                raise OpError(f'audio.set: không có bài nhạc {op.music}')
+        return op
+
+    @router.post('/edits')
+    async def create(req: EditIn):
+        edit = Edit(id=uuid.uuid4().hex[:10], meta=req.meta)
+        try:
+            for c in req.clips:
+                edit = apply(edit, measured(ClipAdd(op='clip.add', src=c.src, in_=c.in_, out=c.out)))
+        except OpError as exc:
+            raise HTTPException(422, str(exc))
+        f = root / edit.id
+        f.mkdir(parents=True)
+        write_json(f / 'base.json', dump(edit))
+        write_json(f / 'edit.json', dump(edit))
+        (f / 'ops.jsonl').touch()
+        return dump(edit)
+
+    @router.get('/edits/{edit_id}')
+    async def show(edit_id: str):
+        return dump(load(edit_id))
+
+    @router.post('/edits/{edit_id}/ops')
+    async def ops(edit_id: str, req: OpsIn):
+        f = folder(edit_id)
+        edit = load(edit_id)
+        base = Edit.model_validate_json((f / 'base.json').read_text())
+        effective = []  # các thao tác còn hiệu lực (sau khi trừ undo), để hoàn tác bằng cách phát lại
+        for line in (f / 'ops.jsonl').read_text().splitlines():
+            op = OP.validate_python(json.loads(line)['op'])
+            effective.pop() if isinstance(op, Undo) else effective.append(op)
+        done = []
+        try:
+            for op in req.ops:
+                if isinstance(op, Undo):
+                    if not effective:
+                        raise OpError('undo: không còn thao tác nào để lùi')
+                    effective.pop()
+                    rev = edit.rev
+                    edit = base
+                    for old in effective:
+                        edit = apply(edit, old)
+                    edit = edit.model_copy(update={'rev': rev})
+                else:
+                    op = measured(op)
+                    edit = apply(edit, op)
+                    effective.append(op)
+                edit.rev += 1
+                done.append((op, dump(edit)))
+        except OpError as exc:
+            raise HTTPException(422, str(exc))
+        at = time.strftime('%Y-%m-%dT%H:%M:%S%z')
+        with (f / 'ops.jsonl').open('a') as out:
+            for op, state in done:
+                out.write(json.dumps({'rev': state['rev'], 'op': op.model_dump(by_alias=True), 'at': at, 'by': req.by},
+                                     ensure_ascii=False) + '\n')
+        write_json(f / 'edit.json', dump(edit))
+        log = log_of(edit_id)
+        for op, state in done:
+            log.emit('op', {'rev': state['rev'], 'op': op.model_dump(by_alias=True), 'edit': state})
+        return dump(edit)
+
+    @router.post('/edits/{edit_id}/events')
+    async def say(edit_id: str, req: EventIn):
+        log_of(edit_id).emit(req.type, {'text': req.text})
+        return {'ok': True}
+
+    @router.get('/edits/{edit_id}/stream')
+    async def stream(edit_id: str, last_event_id: Optional[str] = Header(None)):
+        log = log_of(edit_id)
+        after = int(last_event_id) if last_event_id and last_event_id.isdigit() else 0
+        return StreamingResponse(log.stream(after), media_type='text/event-stream',
+                                 headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
+    async def run(job: DiskJob, edit: Edit, sources: list[Path], log: Events):
+        async with lock:  # khoá render chung với /api/post/render: một job nặng một lúc
+            job.update(status='running', started=time.time(), updated=time.time())
+            try:
+                final = await asyncio.to_thread(render_edit, job, edit, sources, job.path.parent)
+                job.update(status='done', stage='Xong', progress=1.0, file=rel(final), finished=time.time(),
+                           updated=time.time())
+                log.emit('done', {'job': job['id'], 'file': job['file']})
+            except Exception as exc:
+                traceback.print_exc()
+                job.update(status='failed', error=str(exc)[-400:], finished=time.time(), updated=time.time())
+                log.emit('error', {'job': job['id'], 'error': job['error']})
+
+    @router.post('/edits/{edit_id}/render')
+    async def render(edit_id: str):
+        edit = load(edit_id)
+        if not edit.clips:
+            raise HTTPException(422, 'Bản dựng chưa có clip nào')
+        sources = [source(c.src) for c in edit.clips]
+        log = log_of(edit_id)
+        loop = asyncio.get_running_loop()
+
+        def notify(j: dict):
+            if j.get('status') == 'running':
+                loop.call_soon_threadsafe(log.emit, 'render', {'job': j['id'], 'progress': j.get('progress', 0.0),
+                                                               'stage': j.get('stage', '')})
+
+        job_id = uuid.uuid4().hex[:10]
+        out = root / edit_id / f'render-{job_id}'
+        out.mkdir()
+        job = DiskJob(out / 'job.json', notify, id=job_id, edit=edit_id, rev=edit.rev, status='queued', stage='Chờ',
+                      progress=0.0, file=None, error='', notes=[], audio=None, created=time.time(),
+                      updated=time.time(), started=None, finished=None)
+        task = asyncio.create_task(run(job, edit, sources, log))
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+        return {'id': job_id, 'status': job['status']}
+
+    @router.get('/jobs')
+    async def jobs():
+        found = [json.loads(p.read_text()) for p in root.glob('*/render-*/job.json')]
+        return {'jobs': sorted(found, key=lambda j: j.get('created', 0), reverse=True)}

@@ -267,3 +267,46 @@ test("pidfile trỏ uvicorn server:app của thư mục KHÁC: không bị kill"
     await svc.stop();
   }
 });
+
+// --- #76: SSE qua cổng Node không bị gom đệm ---
+test("/flowfit/* chuyển tiếp text/event-stream ngay, không chờ hết luồng", { timeout: 30000, skip: skipPy }, async () => {
+  const dir = tmp("flowfit-sse-");
+  fs.mkdirSync(path.join(dir, ".venv", "bin"), { recursive: true });
+  fs.symlinkSync(python, path.join(dir, ".venv", "bin", "python"));
+  fs.writeFileSync(
+    path.join(dir, "server.py"),
+    [
+      "import asyncio",
+      "from fastapi import FastAPI",
+      "from fastapi.responses import StreamingResponse",
+      "app = FastAPI()",
+      "@app.get('/api/status')",
+      "async def status():",
+      "    return {}",
+      "async def events():",
+      "    yield 'id: 1\\nevent: op\\ndata: {\"rev\": 1}\\n\\n'",
+      "    await asyncio.sleep(3)",
+      "    yield 'id: 2\\nevent: done\\ndata: {}\\n\\n'",
+      "@app.get('/api/sse')",
+      "async def sse():",
+      "    return StreamingResponse(events(), media_type='text/event-stream')",
+      "",
+    ].join("\n")
+  );
+  const srv = newServer(dir);
+  const base = await srv.start();
+  try {
+    assert.strictEqual(await srv.flowfitReady, true);
+    const t0 = Date.now();
+    const r = await fetch(`${base}/flowfit/api/sse`);
+    assert.match(r.headers.get("content-type"), /^text\/event-stream/);
+    const reader = r.body.getReader();
+    const { value } = await reader.read();
+    const ms = Date.now() - t0;
+    assert.match(Buffer.from(value).toString(), /event: op/);
+    assert.ok(ms < 1000, `sự kiện đầu tới sau ${ms} ms`);
+    await reader.cancel();
+  } finally {
+    await srv.stop();
+  }
+});
