@@ -183,7 +183,7 @@ html, body { width: %(w)spx; height: %(h)spx; overflow: hidden; background: #000
 #stage { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform: scale(%(s)s);
   transform-origin: 0 0; z-index: 2; pointer-events: none; }
 .cap { position: absolute; left: 60px; width: 860px; bottom: 520px; text-align: center; overflow: visible; }
-.cap-in { display: inline-block; opacity: 0; line-height: 1.22; color: #fff; }
+.cap-in { display: inline-block; opacity: 0; line-height: 1.22; color: #fff; text-wrap: balance; }
 .cap .w { display: inline-block; }
 .k01 .cap-in { background: rgba(17,17,17,.72); border-radius: 28px; padding: 18px 30px; font-weight: 700;
   font-size: 62px; }
