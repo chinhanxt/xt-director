@@ -39,6 +39,7 @@ from video_references import VideoReferences
 from publishing import Publishing
 from local_actions import local_actions
 from parent_watch import watch_parent
+import agy_session
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("KOL_DATA_DIR", str(ROOT / "data"))).resolve()
@@ -402,6 +403,7 @@ async def lifespan(app):
     publishing.start_scheduler()
     tasks = [asyncio.create_task(worker()), asyncio.create_task(flow_import.watch()), asyncio.create_task(watch_parent())]
     yield
+    await agy_session.close_all()  # trước tiên: tắt app thì kill phiên agy giữ sẵn (#106)
     for t in tasks:
         t.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
