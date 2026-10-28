@@ -115,6 +115,7 @@ Bộ này đi cùng bộ skill Đạo diễn (`flowfit/skills/`): clip đã đư
 - **SFX:** whoosh kết thúc đúng điểm nối (thấp hơn giọng 12 dB), chỉ ở chỗ đổi chương/chuyển cảnh có hiệu ứng, không ở mọi lần cắt. Chime/cha-ching sau câu thoại cuối 0,1 s (thấp hơn giọng 10 dB); `cash-register-cha-ching` chỉ cho sale, mẫu khác dùng `success-chime` hoặc `bell-ding`. `pop-1`/`pop-2` cho sticker bật lên, `paper-handle-1` cho nhãn giấy. Tối đa một SFX mỗi 2 giây.
 - Review/KOL: giọng là chính, nhạc rất nhẹ hoặc không nhạc. Clip không thoại: nhạc là chính, bộ trộn đặt theo mức tuyệt đối rồi kéo master.
 - Giọng clip giữ nguyên; không đổi giọng, không lồng tiếng trừ khi chinhan yêu cầu (`voice_lock`).
+- Chi tiết trộn (con số mục tiêu, giới hạn thật của bộ trộn, công thức theo tình huống): `audio/_base.md` và bảng chọn `audio/_index.md`.
 
 ## 9. Trung thực (giống sổ tay Đạo diễn mục 9)
 
