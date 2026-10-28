@@ -148,7 +148,8 @@ def analyze_edit(sources: list[Path], srcs: list[str], target: Path, say: Callab
 # --- Nhóm chữ phụ đề ---
 
 def units(words: list[dict]) -> list[list[dict]]:
-    """Gộp âm tiết thành đơn vị không được tách: từ ghép, lượng từ + danh từ; tiểu từ cuối câu dính chữ trước."""
+    """Gộp âm tiết thành đơn vị không được tách: từ ghép, lượng từ + danh từ; tiểu từ, và hư từ đứng cuối câu / cuối
+    lời ("đẹp quá!", "đẹp không?"), dính chữ trước cùng câu."""
     out, i = [], 0
     while i < len(words):
         u = [words[i]]
@@ -162,8 +163,7 @@ def units(words: list[dict]) -> list[list[dict]]:
         i += len(u)
     merged = []
     for k, u in enumerate(out):
-        # "không" cuối câu / cuối lời là tiểu từ hỏi ("đẹp không?"), không phải hư từ phủ định
-        final = len(u) == 1 and key(u[0]['w']) == 'không' and (ends_sentence(u[0]) or k == len(out) - 1)
+        final = len(u) == 1 and key(u[0]['w']) in FUNCTION and (ends_sentence(u[0]) or k == len(out) - 1)
         if merged and len(u) == 1 and (key(u[0]['w']) in PARTICLES or final) and not ends_sentence(merged[-1][-1]):
             merged[-1] = merged[-1] + u
         else:
@@ -176,45 +176,66 @@ def ends_sentence(w: dict) -> bool:
 
 
 def is_function(u: list[dict]) -> bool:
-    """Đơn vị kết thúc bằng hư từ; "không" hỏi đã dính chữ trước ("đẹp không?") không tính."""
-    last = key(u[-1]['w'])
-    return last in FUNCTION and not (len(u) > 1 and last == 'không')
+    return key(u[-1]['w']) in FUNCTION
 
 
 def size(units_: list[list[dict]]) -> int:
     return sum(len(u) for u in units_)
 
 
-def group(words: list[dict], style: str = '') -> list[list[list[dict]]]:
-    """Chia chữ thành nhóm phụ đề (mỗi nhóm là danh sách đơn vị) theo giới hạn âm tiết của kiểu."""
-    lo, hi = LIMITS.get(style, DEFAULT_LIMIT)
-    groups, cur = [], []
+def sentences(us: list[list[dict]]) -> list[list[list[dict]]]:
+    """Chia đơn vị theo câu: câu kết ở chữ có dấu . ? ! … hoặc ở cuối lời."""
+    out, cur = [], []
+    for u in us:
+        cur.append(u)
+        if ends_sentence(u[-1]):
+            out.append(cur)
+            cur = []
+    return out + ([cur] if cur else [])
 
-    def close():
+
+def group(words: list[dict], style: str = '') -> list[list[list[dict]]]:
+    """Chia chữ thành nhóm phụ đề (mỗi nhóm là danh sách đơn vị) theo giới hạn âm tiết của kiểu.
+
+    Dấu kết câu luôn đóng nhóm; luật "không kết thúc bằng hư từ" chỉ áp chỗ ngắt giữa câu."""
+    lo, hi = LIMITS.get(style, DEFAULT_LIMIT)
+    return [g for sent in sentences(units(words)) for g in split_sentence(sent, lo, hi)]
+
+
+def split_sentence(us: list[list[dict]], lo: int, hi: int) -> list[list[list[dict]]]:
+    out, cur = [], []
+
+    def close():  # ngắt giữa câu: hư từ cuối nhóm đẩy sang nhóm sau, chừa chỗ cho ít nhất một âm tiết nữa
         nonlocal cur
         pending = []
-        while len(cur) > 1 and is_function(cur[-1]):  # nhóm không kết thúc bằng hư từ: đẩy sang nhóm sau
+        while len(cur) > 1 and is_function(cur[-1]) and size(pending) + len(cur[-1]) < hi:
             pending.insert(0, cur.pop())
-        if cur:
-            groups.append(cur)
+        out.append(cur)
         cur = pending
 
-    us = units(words)
     for k, u in enumerate(us):
         if cur and size(cur) + len(u) > hi:
             close()
         cur.append(u)
         if k + 1 < len(us):
             gap = us[k + 1][0]['t0'] - u[-1]['t1']
-            if size(cur) >= hi or ends_sentence(u[-1]) or (gap >= BREAK_GAP and size(cur) >= lo):
+            if size(cur) >= hi or (gap >= BREAK_GAP and size(cur) >= lo):
                 close()
-    while cur:
-        before = len(groups)
-        close()
-        if len(groups) == before:  # chỉ còn hư từ: giữ thành nhóm cuối
-            groups.append(cur)
-            break
-    return groups
+    if cur:
+        out.append(cur)
+    # nhóm 1 âm tiết: gộp vào nhóm trước cùng câu, hoặc lấy bớt đơn vị cuối của nhóm đó nếu gộp thì quá giới hạn
+    k = 1
+    while k < len(out):
+        prev, g = out[k - 1], out[k]
+        if size(g) == 1:
+            if size(prev) + 1 <= hi:
+                out[k - 1] = prev + g
+                del out[k]
+                continue
+            if len(prev) > 1 and not is_function(prev[-2]) and len(prev[-1]) + 1 <= hi:
+                out[k] = [prev.pop()] + g
+        k += 1
+    return out
 
 
 def lines(g: list[list[dict]]) -> list[list[list[dict]]]:

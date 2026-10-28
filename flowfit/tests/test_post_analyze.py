@@ -197,3 +197,33 @@ def test_from_words_keeps_sentence_final_function_word_with_its_sentence():
     for style in ('K01', 'K02'):
         texts = [c['text'] for c in post_analyze.captions(say('Chất vải mát lắm, mặc đẹp quá'), style)]
         assert not any(all(x.strip('?!,.') in post_analyze.FUNCTION for x in t.split()) for t in texts), (style, texts)
+
+
+SENTENCE_CASES = [
+    # (kiểu, lời, nhóm mong đợi)
+    ('K01', 'Váy này đẹp quá! Mua ngay đi bạn ơi', ['Váy này đẹp quá!', 'Mua ngay đi bạn ơi']),
+    ('K01', 'Váy này đẹp không? Mua ngay đi bạn ơi', ['Váy này đẹp không?', 'Mua ngay đi bạn ơi']),
+    ('K02', 'Đẹp! Mua đi', ['Đẹp!', 'Mua đi']),
+    ('K02', 'Mặc vào mát lắm nha. Chốt đơn đi', ['Mặc vào mát lắm nha', 'Chốt đơn đi']),
+    ('K02', 'Chất vải mát lắm, mặc đẹp quá', ['Chất vải mát lắm, mặc', 'đẹp quá']),
+    ('K01', 'Chất vải mát lắm, mặc đẹp quá', ['Chất vải mát lắm, mặc', 'đẹp quá']),
+    ('K02', 'Hôm nay mình mặc thử nữa', ['Hôm nay mình mặc', 'thử nữa']),
+    ('K02', 'Ai cũng khen luôn! Thật đó', ['Ai cũng khen luôn!', 'Thật đó']),
+    ('K01', 'Mình thích màu này lắm đó… Còn bạn thì sao?', ['Mình thích màu này lắm đó…', 'Còn bạn thì sao?']),
+    ('K02', 'Mua cho mẹ cái váy lụa này', ['Mua cho mẹ', 'cái váy lụa này']),
+]
+
+
+@pytest.mark.parametrize('style,sentence,expected', SENTENCE_CASES)
+def test_from_words_groups_by_sentence(style, sentence, expected):
+    """Hint #79 rebuild-2: dấu kết câu luôn đóng nhóm; hư từ chỉ cấm ở chỗ ngắt giữa câu; nhóm 1 âm tiết dồn về
+    nhóm trước cùng câu; câu chỉ 1 âm tiết đứng riêng."""
+    caps = post_analyze.captions(say(sentence), style)
+    hi = post_analyze.LIMITS[style][1]
+    assert [c['text'].replace('\n', ' ') for c in caps] == expected
+    for c in caps:
+        ws = [x['w'] for x in c['words']]
+        assert len(ws) <= hi, (style, ws)
+        assert not any(post_analyze.ends_sentence({'w': x}) for x in ws[:-1]), ws
+        sentence_end = post_analyze.ends_sentence({'w': ws[-1]}) or c is caps[-1]
+        assert sentence_end or post_analyze.key(ws[-1]) not in post_analyze.FUNCTION, ws
