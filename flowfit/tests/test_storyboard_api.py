@@ -131,6 +131,19 @@ def test_validate_storyboard_rejects_long_dialogue_missing_fields_and_digits():
     assert any("cảnh 2" in e and "chữ số" in e for e in errs)
 
 
+def test_validate_storyboard_rejects_words_that_make_muse_refuse():
+    sys.path.insert(0, str(ROOT))
+    import director
+    sb = json.loads(storyboard([clip(1), clip(2)]).strip("`json\n"))
+    sb["product_bible"] = "black two-piece swimsuit, sexy cut"
+    sb["scenes"][1]["video_prompt"] += " She poses seductively, showing cleavage."
+    errs = director.validate_storyboard(sb, 2, 8, True)
+    assert any(e.startswith("kol_bible/product_bible") and "sexy" in e for e in errs)
+    assert any(e.startswith("cảnh 2:") and "cleavage" in e and "seductive" in e and "9b" in e for e in errs)
+    assert not any(e.startswith("cảnh 1:") for e in errs)
+    assert director.refusal_words("swimwear catalog shoot, two-piece swimsuit, Sussex beach") == []
+
+
 @pytest.mark.asyncio
 async def test_storyboard_rejects_unknown_skill_and_foreign_images(api):
     module, client, respond, calls = api

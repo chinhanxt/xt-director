@@ -256,6 +256,17 @@ Trả về DUY NHẤT một khối ```json theo đúng cấu trúc sau (không g
 """
 
 
+# Từ làm Muse từ chối tạo clip (sổ tay mục 9b): đạo diễn phải viết lại theo kiểu catalog trung tính.
+REFUSAL_WORDS = re.compile(
+    r"\b(sexy|seductive(ly)?|sensual(ly)?|provocative(ly)?|revealing|skimpy|cleavage|curves|curvy|busty|steamy|"
+    r"hot body|lingerie model|wet look|see-through|nude|naked|bare skin|thong|erotic|alluring|flirt(y|atious|ing)?)\b",
+    re.IGNORECASE)
+
+
+def refusal_words(*texts: str) -> list[str]:
+    return sorted({m.group(0).lower() for t in texts for m in REFUSAL_WORDS.finditer(t or "")})
+
+
 def validate_storyboard(sb: dict, n_scenes: int, duration: int, allow_match_cut: bool) -> list[str]:
     if not isinstance(sb, dict):
         return ["phải trả một object JSON có kol_bible, product_bible, scenes"]
@@ -266,6 +277,9 @@ def validate_storyboard(sb: dict, n_scenes: int, duration: int, allow_match_cut:
     scenes = sb.get("scenes") or []
     if not isinstance(scenes, list):
         return errs + ["'scenes' phải là danh sách cảnh"]
+    bad = refusal_words(str(sb.get("kol_bible") or ""), str(sb.get("product_bible") or ""))
+    if bad:
+        errs.append(f"kol_bible/product_bible có từ khiến Muse từ chối: {', '.join(bad)} — viết lại kiểu catalog trung tính (mục 9b)")
     if len(scenes) != n_scenes:
         errs.append(f"cần đúng {n_scenes} cảnh, bạn trả {len(scenes)}")
     budget = syllable_budget(duration)
@@ -292,6 +306,8 @@ def validate_storyboard(sb: dict, n_scenes: int, duration: int, allow_match_cut:
             errs.append(f"cảnh {n}: 'video_prompt' phải là chuỗi")
         elif len(s["video_prompt"]) < 60:
             errs.append(f"cảnh {n}: video_prompt quá ngắn")
+        elif bad := refusal_words(s["video_prompt"]):
+            errs.append(f"cảnh {n}: video_prompt có từ khiến Muse từ chối: {', '.join(bad)} — viết lại kiểu catalog trung tính (mục 9b)")
         dialogue = s.get("dialogue")
         if not isinstance(dialogue, str):
             errs.append(f"cảnh {n}: thiếu 'dialogue' (chuỗi rỗng nếu không thoại)")
@@ -582,6 +598,8 @@ def validate_replan(d: dict, transition: str, duration: int) -> list[str]:
         errs.append("redo=image cần keyframe_prompt đầy đủ")
     if len(d.get("video_prompt") or "") < 60:
         errs.append("video_prompt quá ngắn")
+    elif bad := refusal_words(str(d.get("video_prompt"))):
+        errs.append(f"video_prompt có từ khiến Muse từ chối: {', '.join(bad)} — viết lại kiểu catalog trung tính (mục 9b)")
     if not d.get("diagnosis"):
         errs.append("thiếu diagnosis")
     syl = count_syllables(d.get("dialogue"))
