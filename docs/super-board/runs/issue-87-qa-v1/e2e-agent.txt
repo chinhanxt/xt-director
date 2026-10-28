@@ -1,0 +1,11 @@
+ok - màn bắt đầu: Luồng 1 tự chọn 3 clip, 13 mẫu + Agent chọn đầu, 16 kiểu phụ đề (K16 tắt)
+ok - chọn 2 clip + mẫu Thử đồ + K01, gửi chat: POST /edits rồi /chat đúng payload, sang chế độ Nền
+ok - Nền: % và bước cập nhật theo sự kiện giả; hàng đợi từ /api/post/jobs
+ok - ngắt stream giả rồi nối lại bằng Last-Event-ID: không mất bước, không trùng
+ok - sang tab Sản xuất: sidebar Hậu kỳ có vòng tiến độ + %, rê chuột hiện thẻ job
+ok - sự kiện done giả: toast có nút Mở, vòng tiến độ tắt; Mở về Hậu kỳ chế độ Hiện
+ok - khung chat: tin chinhan, câu agent, bước có dấu xong; hoàn tác một bước gửi đúng 3 undo
+ok - gợi ý nhanh gửi chat; Dừng agent gọi /cancel
+ok - Dựng tay mở giao diện cũ (post.js) như trước; Agent dựng quay lại
+ok - không lỗi JS trên trang
+# pass 10 · fail 0
