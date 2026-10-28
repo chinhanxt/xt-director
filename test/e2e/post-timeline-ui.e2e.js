@@ -436,92 +436,26 @@ async function main() {
       assert.deepStrictEqual(fake.calls.filter((c) => c.kind === "ops").pop().body, { ops: [{ op: "fx.remove", index: 0 }], by: "user" });
     });
 
-    await check("hai lần kéo mép phụ đề trong lúc agent đang diễn: gửi đúng thứ tự, lần sau giữ thay đổi của lần trước", async () => {
-      await ev(`document.querySelector('#paTlSpeed [data-speed="1"]').click()`);
+    // Rebuild-3: còn op agent chờ diễn thì khoá sửa tay (không ghép thao tác tay vào giữa hàng diễn).
+    // Agent cắt clip 1 bớt 1 s (op còn chờ diễn) làm clip 2 dời sớm 1 s trên bản server.
+    let out1 = 0;
+    const opsCount = () => fake.calls.filter((c) => c.kind === "ops").length;
+    const dragClip2In = async (sec) => {
       const pps = await ev(`return ${TL}.pps`);
-      const drag = async (i, from, to) => {
-        const edge = await rect(`#paTlTracks .tc.cap[data-i="${i}"] .eg.r`);
-        const x0 = edge.l + edge.w / 2;
-        const y = edge.t + edge.h / 2;
-        const x1 = x0 + (to - from) * pps;
-        await mouse("mouseMoved", x0, y, { buttons: 0 });
-        await mouse("mousePressed", x0, y);
-        for (let k = 1; k <= 4; k++) await mouse("mouseMoved", x0 + ((x1 - x0) * k) / 4, y);
-        await mouse("mouseReleased", x1, y);
-      };
-      const e10 = clone(fake.state.edit);
-      e10.fx = [...(e10.fx || []), { t0: 7.0, t1: 7.8, block: "vet-sang", params: {} }];
-      const before = fake.calls.filter((c) => c.kind === "ops").length;
-      const rev = fake.state.rev + 1; // các rev trước đã là thao tác tay của chính mình
-      fake.op(rev, { op: "fx.add", t0: 7.0, t1: 7.8, block: "vet-sang", params: {} }, e10);
-      await waitFor(`${TL}.busy`, 3000);
-      await drag(1, 2.62, 2.9); // câu 2: 2,62 → 2,9 s
-      await drag(2, 4.9, 5.3); // câu 3: 4,9 → 5,3 s
-      await waitFor(`${TL}.rev>=${rev} && !${TL}.busy`, 10000);
-      await sleep(250);
-      const sent = fake.calls.filter((c) => c.kind === "ops").slice(before).map((c) => c.body.ops[0]);
-      assert.strictEqual(sent.length, 2, JSON.stringify(sent));
-      const t1s = sent.map((o) => o.captions.map((c) => c.t1));
-      assert.ok(Math.abs(t1s[0][1] - 2.9) <= FRAME && Math.abs(t1s[0][2] - 4.9) <= FRAME, `lần 1 gửi trước: ${JSON.stringify(t1s)}`);
-      assert.ok(Math.abs(t1s[1][1] - 2.9) <= FRAME && Math.abs(t1s[1][2] - 5.3) <= FRAME, `lần 2 mất thay đổi của lần 1: ${JSON.stringify(t1s)}`);
-    });
-
-    await check("agent còn 3 op chờ diễn, người dùng sửa phụ đề: gửi ngay, không op nào bị ghi đè, thứ tự cuối khớp rev server", async () => {
-      await waitFor(`!${TL}.busy`, 10000);
-      const r = fake.state.rev;
-      const eA = clone(fake.state.edit);
-      eA.fx.push({ t0: 1.0, t1: 1.8, block: "vet-sang", params: {} });
-      const eB = clone(eA);
-      eB.captions[0].t1 = 1.0;
-      const eC = clone(eB);
-      eC.texts[0].text = "Hook mới";
-      const eD = clone(eC);
-      eD.captions[3].t0 = 6.3;
-      fake.op(r + 1, { op: "fx.add", t0: 1.0, t1: 1.8, block: "vet-sang", params: {} }, eA);
-      fake.op(r + 2, { op: "caption.set", captions: eB.captions }, eB);
-      fake.op(r + 3, { op: "text.update", index: 0, text: "Hook mới" }, eC);
-      fake.op(r + 4, { op: "caption.set", captions: eD.captions }, eD);
-      await waitFor(`${TL}.busy && ${TL}.queue.length===3`, 3000);
-      const from = eD.captions[1].t1;
-      const target = from + 0.3;
-      const pps = await ev(`return ${TL}.pps`);
-      const edge = await rect('#paTlTracks .tc.cap[data-i="1"] .eg.r');
+      const edge = await rect('#paTlTracks .tc[data-k="vid"][data-i="1"] .eg.r');
       const x0 = edge.l + edge.w / 2;
       const y = edge.t + edge.h / 2;
-      const before = fake.calls.filter((c) => c.kind === "ops").length;
       await mouse("mouseMoved", x0, y, { buttons: 0 });
       await mouse("mousePressed", x0, y);
-      for (let k = 1; k <= 4; k++) await mouse("mouseMoved", x0 + (0.3 * pps * k) / 4, y);
-      await mouse("mouseReleased", x0 + 0.3 * pps, y);
-      const t0 = Date.now();
-      while (fake.calls.filter((c) => c.kind === "ops").length === before && Date.now() - t0 < 2000) await sleep(20);
-      const pending = await ev(`return ${TL}.queue.length`);
-      assert.ok(pending >= 1, "thao tác tay phải gửi ngay, không chờ agent diễn hết");
-      await waitFor(`${TL}.rev===${r + 5} && !${TL}.busy`, 15000);
-      await sleep(200);
-      const sent = fake.calls.filter((c) => c.kind === "ops").slice(before).map((c) => c.body.ops[0]);
-      assert.strictEqual(sent.length, 1, JSON.stringify(sent));
-      assert.strictEqual(sent[0].op, "caption.set");
-      assert.strictEqual(sent[0].captions[0].t1, 1.0, "giữ op agent rev+2 (câu 1 kết 1,0 s)");
-      assert.strictEqual(sent[0].captions[3].t0, 6.3, "giữ op agent rev+4 (câu 4 từ 6,3 s)");
-      assert.ok(Math.abs(sent[0].captions[1].t1 - target) <= FRAME, `câu 2 kết ${sent[0].captions[1].t1}, muốn ${target}`);
-      const s = await ev(`const st=${TL}; return {applied:st.stats.applied.slice(-5), caps:st.edit.captions, texts:st.edit.texts.map(t=>t.text), fx:st.edit.fx.length, local:st.local.length,
-        dom:[...document.querySelectorAll('#paTlTracks .tc.txt')].map(c=>c.textContent.trim())}`);
-      assert.deepStrictEqual(s.applied, [r + 1, r + 2, r + 3, r + 4, r + 5]);
-      assert.strictEqual(fake.state.rev, r + 5);
-      assert.deepStrictEqual(s.caps, fake.state.edit.captions, "bản đang hiện khớp bản server");
-      assert.deepStrictEqual(s.texts, ["Hook mới"]);
-      assert.deepStrictEqual(s.dom, ["Hook mới"]);
-      assert.strictEqual(s.fx, fake.state.edit.fx.length);
-      assert.strictEqual(s.local, 0);
-    });
-
-    // QA v3: agent đã cắt clip 1 (op còn chờ diễn) làm clip 2 dời sớm 1 s trên bản server; người dùng kéo mép phải
-    // clip 2 đang thấy vào 0,5 s → phải gửi clip.trim clip 2 bớt đúng 0,5 s, không tính theo vị trí clip trên bản server.
-    await check("agent còn op cắt clip chờ diễn, người dùng kéo mép clip sau: cắt đúng đoạn đã kéo trên clip đã kéo", async () => {
+      for (let k = 1; k <= 4; k++) await mouse("mouseMoved", x0 - (sec * pps * k) / 4, y);
+      await mouse("mouseReleased", x0 - sec * pps, y);
+    };
+    await check("còn op agent chờ diễn: kéo mép clip / sửa chữ không gửi /ops, timeline khoá, dải nhắc hiện", async () => {
+      await ev(`document.querySelector('#paTlSpeed [data-speed="1"]').click()`);
       await waitFor(`!${TL}.busy`, 10000);
+      assert.ok(await ev(`return document.querySelector('#paTlLock').classList.contains('hidden')`), "hết việc thì không có dải nhắc");
       const r = fake.state.rev;
-      const out1 = fake.state.edit.clips[1].out;
+      out1 = fake.state.edit.clips[1].out;
       const eA = clone(fake.state.edit);
       eA.fx.push({ t0: 0.4, t1: 1.0, block: "vet-sang", params: {} });
       const eB = clone(eA);
@@ -532,18 +466,38 @@ async function main() {
       fake.op(r + 2, { op: "clip.trim", index: 0, out: eB.clips[0].out }, eB);
       fake.op(r + 3, { op: "fx.add", t0: 7.2, t1: 7.8, block: "vet-sang", params: {} }, eC);
       await waitFor(`${TL}.busy && ${TL}.queue.length===2`, 3000);
-      const pps = await ev(`return ${TL}.pps`);
-      const edge = await rect('#paTlTracks .tc[data-k="vid"][data-i="1"] .eg.r');
-      const x0 = edge.l + edge.w / 2;
-      const y = edge.t + edge.h / 2;
-      const before = fake.calls.filter((c) => c.kind === "ops").length;
-      await mouse("mouseMoved", x0, y, { buttons: 0 });
-      await mouse("mousePressed", x0, y);
-      for (let k = 1; k <= 4; k++) await mouse("mouseMoved", x0 - (0.5 * pps * k) / 4, y);
-      await mouse("mouseReleased", x0 - 0.5 * pps, y);
+      const ui = await ev(`return {strip:!document.querySelector('#paTlLock').classList.contains('hidden'), text:document.querySelector('#paTlLock').textContent.replace(/\\s+/g,' ').trim(),
+        cur:getComputedStyle(document.querySelector('#paTlTracks .tc[data-k="vid"][data-i="1"]')).cursor, edge:getComputedStyle(document.querySelector('#paTlTracks .tc[data-k="vid"][data-i="1"] .eg.r')).cursor}`);
+      assert.ok(ui.strip, "dải nhắc phải hiện");
+      assert.match(ui.text, /Agent đang dựng · bấm Bỏ qua để sửa ngay/);
+      assert.deepStrictEqual([ui.cur, ui.edge], ["not-allowed", "not-allowed"]);
+      const before = opsCount();
+      await dragClip2In(0.5);
+      const cap = await rect('#paTlTracks .tc.cap[data-i="0"]');
+      await mouse("mousePressed", cap.l + cap.w / 2, cap.t + cap.h / 2, { clickCount: 2 });
+      await mouse("mouseReleased", cap.l + cap.w / 2, cap.t + cap.h / 2, { clickCount: 2 });
+      await sleep(300);
+      assert.strictEqual(await ev(`return Boolean(document.querySelector('#paTlTracks .tl-edit'))`), false, "không mở ô sửa chữ");
+      assert.ok(await ev(`return ${TL}.queue.length + (${TL}.busy ? 1 : 0) >= 1`), "agent vẫn đang diễn lúc thử sửa");
+      assert.strictEqual(opsCount(), before, "không gửi /ops khi đang khoá");
+    });
+
+    await check("bấm Bỏ qua: mọi op áp ngay, mở khoá; kéo mép clip 2 vào 0,5 s gửi đúng mốc theo edit server mới nhất", async () => {
+      const r = fake.state.rev;
       const t0 = Date.now();
-      while (fake.calls.filter((c) => c.kind === "ops").length === before && Date.now() - t0 < 2000) await sleep(20);
-      await waitFor(`!${TL}.busy`, 15000);
+      await ev(`document.querySelector('#btnTlHurry').click()`);
+      await waitFor(`${TL}.rev===${r} && !${TL}.busy && ${TL}.queue.length===0`, 2000);
+      assert.ok(Date.now() - t0 < 1500, `áp sau ${Date.now() - t0} ms`);
+      const ui = await ev(`return {hidden:document.querySelector('#paTlLock').classList.contains('hidden'), cur:getComputedStyle(document.querySelector('#paTlTracks .tc[data-k="vid"][data-i="1"]')).cursor,
+        out0:${TL}.edit.clips[0].out, fx:${TL}.edit.fx.length, speed:${TL}.speed}`);
+      assert.ok(ui.hidden, "hàng trống thì ẩn dải nhắc");
+      assert.notStrictEqual(ui.cur, "not-allowed");
+      assert.deepStrictEqual([ui.out0, ui.fx], [fake.state.edit.clips[0].out, fake.state.edit.fx.length], "bản đang hiện là bản server mới nhất");
+      assert.strictEqual(ui.speed, 1, "Bỏ qua trên dải nhắc chỉ áp lần này, không đổi tốc độ con trỏ");
+      const before = opsCount();
+      await dragClip2In(0.5);
+      const t1 = Date.now();
+      while (opsCount() === before && Date.now() - t1 < 2000) await sleep(20);
       const sent = fake.calls.filter((c) => c.kind === "ops").slice(before).map((c) => c.body.ops[0]);
       assert.strictEqual(sent.length, 1, JSON.stringify(sent));
       assert.strictEqual(sent[0].op, "clip.trim");

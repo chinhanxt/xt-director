@@ -234,25 +234,15 @@
   });
   const ease = (t) => t * t * t * (10 - 15 * t + 6 * t * t); // jerk nhỏ nhất: nhanh ở giữa, chậm dần tới đích
 
-  // Hàng diễn: sự kiện op xếp theo rev. Chỉ là lớp hiển thị — thao tác tay không xếp ở đây mà gửi ngay.
+  // Hàng diễn: sự kiện op xếp theo rev.
   function enqueue(items, task) {
     const at = items.findIndex((x) => x.rev > task.rev);
     at < 0 ? items.push(task) : items.splice(at, 0, task);
     return items;
   }
 
-  // Đè các thao tác tay chưa thấy trên một bản dựng (bản server mới nhất, hoặc bản đang hiện).
-  // Thao tác không còn áp được (khối đã bị xóa) thì bỏ qua, không làm hỏng bản dựng.
-  function rebase(edit, locals) {
-    return (locals || []).reduce((e, l) => {
-      if (!e || !l.ch) return e;
-      try {
-        return manual(e, l.ch).edit;
-      } catch {
-        return e;
-      }
-    }, edit);
-  }
+  // Còn op agent chờ diễn thì khoá sửa tay; sự kiện của chính thao tác tay (by: user) áp thẳng, không khoá.
+  const waiting = (queue) => (queue || []).some((t) => t.by !== "user");
 
   const fmt = (t) => {
     const s = Math.max(0, t);
@@ -260,7 +250,7 @@
   };
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { FPS, layout, activeAt, captionHtml, intent, manual, cursorPlan, bez, ease, enqueue, rebase, fmt };
+    module.exports = { FPS, layout, activeAt, captionHtml, intent, manual, cursorPlan, bez, ease, enqueue, waiting, fmt };
     return;
   }
 
@@ -268,20 +258,19 @@
   const $ = (sel) => document.querySelector(sel);
   const ic = (name) => `<i data-lucide="${name}"></i>`;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const nap = (ms) => (st.hurry ? Promise.resolve() : sleep(ms));
   const TRACKS = [["txt", "type", "Chữ"], ["cap", "captions", "Phụ đề"], ["vid", "video", "Video"], ["fx", "zap", "Hiệu ứng"], ["au", "audio-lines", "Âm thanh"]];
   const JOIN_ICON = { cut: "square-split-horizontal", fade: "blend", lien: "link" };
   const JOIN_NAME = { cut: "Cắt thẳng", fade: "Hòa 0,25 s", lien: "Nối liền" };
   const POINTER = `<svg viewBox="0 0 24 24"><path d="M4.04 4.95a.75.75 0 0 1 .91-.91l15.2 5.6a.75.75 0 0 1-.02 1.42l-6.06 2.04a1 1 0 0 0-.63.63l-2.04 6.06a.75.75 0 0 1-1.42.02z" fill="var(--agent)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
   const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // Hai trạng thái: `server` = bản mới nhất server đã báo (sự kiện op / trả lời POST), sửa tay luôn dựng từ đây;
-  // `base` + `rev` = bản con trỏ đã diễn tới, `edit` = base đè các thao tác tay chưa diễn tới (cái đang vẽ).
+  // `base` + `rev` = bản server con trỏ đã diễn tới; `edit` = cái đang vẽ (base, hoặc base + sửa tay vừa gửi chờ server báo lại).
+  // Sửa tay chỉ chạy khi hàng diễn trống (xem locked()), nên base lúc đó là bản server mới nhất.
   const st = {
     edit: null,
     base: null,
     rev: 0,
-    server: { edit: null, rev: 0 },
-    local: [], // thao tác tay đã bấm: {ch?, ops?, kind, rev?}; rev có khi server nhận
     chain: Promise.resolve(), // gửi tay nối tiếp, đúng thứ tự người dùng làm
     url: "", // /flowfit/api/post/edits/<id>
     mediaDir: "",
@@ -298,6 +287,8 @@
     plan: [],
     queue: [],
     busy: false,
+    acting: false, // con trỏ đang diễn một op agent
+    hurry: false, // bấm Bỏ qua: diễn nốt tức thì rồi áp thẳng mọi op còn chờ
     mine: new Map(), // rev → "user" | "redo": sự kiện op do chính mình gửi, áp thẳng không diễn
     hist: [], // thao tác còn hiệu lực đã thấy trong phiên, để làm lại sau khi hoàn tác
     redo: [],
@@ -469,7 +460,7 @@
     return new Promise((done) => {
       const t0 = performance.now();
       const tick = (now) => {
-        const p = Math.min(1, (now - t0) / ms);
+        const p = st.hurry ? 1 : Math.min(1, (now - t0) / ms);
         fn(p, now);
         p < 1 ? requestAnimationFrame(tick) : done();
       };
@@ -526,7 +517,7 @@
     await tween(plan.settleMs / k, (p, now) => place({ x: plan.end.x + (to.x - plan.end.x) * ease(p), y: plan.end.y + (to.y - plan.end.y) * ease(p) }, now));
     move.arrived = performance.now();
     move.glideFrames = move.frames.length;
-    await sleep(plan.pauseMs / k);
+    await nap(plan.pauseMs / k);
     return plan;
   }
 
@@ -541,7 +532,7 @@
 
   // Diễn một thao tác agent trên timeline đang hiện (trạng thái trước), rồi mới áp trạng thái mới.
   async function perform(task) {
-    const it = intent(st.edit, shownOf(task.edit, task.rev), task.op);
+    const it = intent(st.edit, task.edit, task.op);
     const to = locate(it);
     await glide(to, task.rev || 1);
     move.action = it.action;
@@ -587,7 +578,7 @@
     } else {
       shape("press");
       if (it.action === "cut") $("#paTlSnap").classList.remove("hidden"), ($("#paTlSnap").style.transform = `translate3d(${x(it.at).toFixed(1)}px,0,0)`);
-      await sleep(140 / k);
+      await nap(140 / k);
       $("#paTlSnap").classList.add("hidden");
     }
     shape("");
@@ -600,15 +591,17 @@
   }
 
   // ---------- áp trạng thái ----------
-  // thao tác tay server chưa trả rev, hoặc rev mới hơn bản đang hiện: vẫn vẽ đè để người dùng thấy ngay
-  const pendingAt = (rev) => st.local.filter((l) => l.ch && !(l.rev && l.rev <= rev));
-  const shownOf = (edit, rev) => rebase(edit, pendingAt(rev));
+  const locked = () => st.acting || waiting(st.queue);
+  function paintLock() {
+    const on = locked();
+    $("#paTl")?.classList.toggle("is-locked", on);
+    $("#paTlLock")?.classList.toggle("hidden", !on);
+  }
 
   function apply(task, it) {
     st.base = task.edit;
     st.rev = task.rev;
-    st.local = st.local.filter((l) => !(l.rev && l.rev <= st.rev));
-    st.edit = shownOf(st.base, st.rev);
+    st.edit = task.edit;
     st.stats.applied.push(task.rev);
     const by = st.mine.get(task.rev);
     st.mine.delete(task.rev);
@@ -637,14 +630,19 @@
 
   async function run(task) {
     if (task.rev <= st.rev) return; // bản dựng đang hiện đã mới hơn (nối lại stream, hoặc sự kiện tới trễ)
-    const live = !st.mine.has(task.rev) && task.by !== "user" && st.speed !== "skip" && !reduced() && visible() && st.edit;
+    const live = !st.mine.has(task.rev) && task.by !== "user" && st.speed !== "skip" && !st.hurry && !reduced() && visible() && st.edit;
     if (!live) {
-      if (st.speed === "skip") cursorEl().classList.add("hidden");
-      return apply(task, intent(st.edit, shownOf(task.edit, task.rev), task.op));
+      if (st.speed === "skip" || st.hurry) cursorEl().classList.add("hidden");
+      return apply(task, intent(st.edit, task.edit, task.op));
     }
     const gen = st.gen;
-    const it = await perform(task);
-    if (gen === st.gen) apply(task, it); // đổi bản dựng giữa lúc diễn: bỏ, không áp trạng thái cũ lên bản mới
+    st.acting = true;
+    try {
+      const it = await perform(task);
+      if (gen === st.gen) apply(task, it); // đổi bản dựng giữa lúc diễn: bỏ, không áp trạng thái cũ lên bản mới
+    } finally {
+      st.acting = false;
+    }
   }
 
   async function pump() {
@@ -658,56 +656,59 @@
         console.warn("timeline:", err);
         apply(task, null);
       }
+      paintLock();
     }
     st.busy = false;
+    st.hurry = false;
+    paintLock();
     if (!st.busy && st.speed !== "skip") cursorEl().classList.add("fade"); // mờ dần khi hết việc, không biến mất đột ngột
   }
 
-  // Vẽ lại bản đang hiện; đang diễn thì để apply() của lần diễn vẽ, không cắt ngang con trỏ.
-  function repaint() {
-    st.edit = shownOf(st.base, st.rev);
-    if (move) return;
-    if (st.sel && !el(st.sel.track, st.sel.index)) st.sel = null;
-    paint();
-    showFrame();
-  }
-
-  // Gửi một thao tác tay, dựng từ bản server mới nhất (đã gồm mọi op agent đã nhận, kể cả op chưa diễn).
-  async function send(task) {
+  // Gửi thao tác tay nối tiếp. Server báo lại qua sự kiện op (by: user), apply() vẽ bản thật.
+  async function send(ops, kind) {
     const gen = st.gen;
     try {
-      if (task.ch) task.ops = [manual(st.server.edit, task.ch).op];
-      task.sending = true;
       const res = await fetch(`${st.url}/ops`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ops: task.ops, by: "user" }),
+        body: JSON.stringify({ ops, by: "user" }),
       });
       const data = await res.json().catch(() => ({}));
-      task.sending = false;
       if (!res.ok) throw new Error((typeof data.detail === "string" && data.detail) || `HTTP ${res.status}`);
       if (gen !== st.gen) return;
       const rev = Number(data.rev) || 0;
-      for (let r = rev - task.ops.length + 1; r <= rev; r++) st.mine.set(r, task.kind || "user");
-      task.rev = rev;
-      if (data.clips && rev > st.server.rev) st.server = { edit: data, rev }; // trả lời POST là bản server sau thao tác này
-      if (rev <= st.rev) (st.local = st.local.filter((l) => l !== task)), repaint();
+      for (let r = rev - ops.length + 1; r <= rev; r++) if (r > st.rev) st.mine.set(r, kind || "user");
     } catch (err) {
       if (gen !== st.gen) return;
       window.EmBongUI?.showToast(`Sửa tay lỗi: ${err.message}`, true);
-      st.local = st.local.filter((l) => l !== task);
-      repaint();
+      st.edit = st.base; // bỏ bản vẽ trước, về bản server
+      paint();
+      showFrame();
     }
   }
 
   // what: một thay đổi tay {track, index, …} cho manual(), hoặc mảng op gửi thẳng (undo / redo).
-  // Gửi ngay (nối tiếp sau lần gửi tay trước), không chờ con trỏ agent diễn xong.
+  // Agent còn op chờ diễn thì không làm gì (timeline đang khoá, dải nhắc chỉ nút Bỏ qua).
   function submit(what, kind) {
-    if (!st.url || !st.edit) return;
-    const task = Array.isArray(what) ? { ops: what, kind } : { ch: what, kind };
-    st.local.push(task);
-    repaint();
-    st.chain = st.chain.then(() => send(task));
+    if (!st.url || !st.edit || locked()) return false;
+    let ops = what;
+    if (!Array.isArray(what)) {
+      const m = manual(st.edit, what);
+      ops = [m.op];
+      st.edit = m.edit; // vẽ ngay, chờ server báo lại
+      if (st.sel && !el(st.sel.track, st.sel.index)) st.sel = null;
+      paint();
+      showFrame();
+    }
+    st.chain = st.chain.then(() => send(ops, kind));
+    return true;
+  }
+
+  function hurry() {
+    if (!locked()) return;
+    st.hurry = true;
+    cursorEl().classList.add("hidden");
+    if (!st.busy) pump();
   }
 
   // ---------- sửa tay ----------
@@ -726,6 +727,7 @@
   }
 
   function startDrag(e, target) {
+    if (locked()) return;
     const k = target.dataset.k;
     const i = Number(target.dataset.i);
     const edge = e.target.closest(".eg");
@@ -775,14 +777,14 @@
       target.classList.remove("dragging");
       tip("");
       if (!moved) return;
-      if (!ch) return paint();
-      submit(ch);
+      if (!ch || !submit(ch)) paint(); // agent bắt đầu diễn giữa lúc kéo: trả khối về chỗ cũ
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
   }
 
   function editText(target) {
+    if (locked()) return;
     const k = target.dataset.k;
     const i = Number(target.dataset.i);
     const item = (st.edit[KEY[k]] || [])[i];
@@ -841,11 +843,13 @@
     });
     $("#btnTlUndo").addEventListener("click", () => submit([{ op: "undo" }]));
     $("#btnTlRedo").addEventListener("click", () => {
+      if (locked()) return;
       const op = st.redo.pop();
       if (op) submit([op], "redo");
       $("#btnTlRedo").disabled = !st.redo.length;
     });
     $("#btnTlSplit").addEventListener("click", split);
+    $("#btnTlHurry").addEventListener("click", hurry);
     $("#btnTlDel").addEventListener("click", removeSel);
     $("#btnTlMagnet").addEventListener("click", (e) => {
       st.magnet = !st.magnet;
@@ -857,7 +861,7 @@
       st.speed = b.dataset.speed === "skip" ? "skip" : Number(b.dataset.speed);
       localStorage.setItem("pa.cursorSpeed", String(st.speed));
       paintSpeed();
-      if (st.speed === "skip") cursorEl().classList.add("hidden");
+      if (st.speed === "skip") cursorEl().classList.add("hidden"), hurry();
     });
     $("#paTlZoom").addEventListener("input", (e) => {
       const box = $("#paTlScroll");
@@ -890,23 +894,21 @@
   function load(edit, opts = {}) {
     play(false);
     const rev = (edit && edit.rev) || 0;
-    Object.assign(st, { gen: st.gen + 1, edit: edit || null, base: edit || null, rev, server: { edit: edit || null, rev }, local: [], t: 0, sel: null, plan: [], queue: [], mine: new Map(), hist: [], redo: [] });
+    Object.assign(st, { gen: st.gen + 1, edit: edit || null, base: edit || null, rev, t: 0, sel: null, plan: [], queue: [], acting: false, hurry: false, mine: new Map(), hist: [], redo: [] });
     if (opts.url !== undefined) st.url = opts.url;
     if (opts.mediaDir !== undefined) st.mediaDir = opts.mediaDir;
     $("#paLive").dataset.src = "";
     paint();
     showFrame();
+    paintLock();
   }
 
   function onOp(data) {
     if (!data || !data.edit) return;
     if (!st.edit) return load(data.edit);
     const rev = Number(data.rev) || 0;
-    if (rev > st.server.rev) st.server = { edit: data.edit, rev };
-    // sự kiện của lần gửi tay đang chờ trả lời (server phát trước khi trả): ghi rev ngay để không đè thao tác hai lần
-    const mine = data.by === "user" && st.local.find((l) => l.sending);
-    if (mine) mine.rev = Math.max(mine.rev || 0, rev);
     enqueue(st.queue, { rev, op: data.op, edit: data.edit, by: data.by });
+    paintLock();
     pump();
   }
 

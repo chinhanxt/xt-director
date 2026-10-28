@@ -158,26 +158,9 @@ test("styles.css: không có keyframe scale chạy lặp vô hạn (không zoom 
   assert.ok(rules.length > 100 && !/scale|@keyframes|animation/.test(rules), "con trỏ không dùng scale / keyframe");
 });
 
-test("rebase: hai thao tác tay nối tiếp giữ đúng thứ tự người dùng làm, lần sau giữ thay đổi của lần trước", () => {
-  const caps = [{ t0: 0, t1: 1, text: "a" }, { t0: 1.5, t1: 2.62, text: "b" }, { t0: 3, t1: 4.9, text: "c" }];
-  const A = { ch: { track: "cap", index: 1, t1: 2.9 } };
-  const B = { ch: { track: "cap", index: 2, t1: 5.3 } };
-  const after = T.rebase({ captions: caps }, [A, B]);
-  assert.deepStrictEqual(after.captions.map((c) => c.t1), [1, 2.917, 5.292]);
-  const opB = T.manual(T.rebase({ captions: caps }, [A]), B.ch).op;
-  assert.deepStrictEqual(opB.captions.map((c) => c.t1), [1, 2.917, 5.292]);
-  assert.strictEqual(T.rebase({ captions: caps }, [{ ch: { track: "cap", index: 9, t1: 1 } }]).captions.length, 3, "khối đã mất thì bỏ qua");
-});
-
-test("rebase: sửa tay dựng từ bản server giữ op agent chưa diễn; bản đang hiện vẫn là bản cũ có đè sửa tay", () => {
-  const shown = { captions: [{ t0: 0.1, t1: 1.2, text: "a" }, { t0: 1.6, t1: 2.3, text: "b" }, { t0: 3, t1: 4.4, text: "c" }] };
-  const server = clone(shown); // agent đã gửi 3 op, con trỏ chưa diễn
-  server.captions[0].t1 = 0.9;
-  server.captions[2].t0 = 3.2;
-  server.fx = [{ t0: 4.6, t1: 5.4, block: "vet-sang" }];
-  const ch = { track: "cap", index: 1, t1: 2.5 };
-  const op = T.manual(server, ch).op;
-  assert.deepStrictEqual(op.captions.map((c) => [c.t0, c.t1]), [[0.1, 0.9], [1.6, 2.5], [3.2, 4.4]]);
-  const view = T.rebase(shown, [{ ch }]);
-  assert.deepStrictEqual(view.captions.map((c) => c.t1), [1.2, 2.5, 4.4]);
+test("waiting: còn op agent chờ diễn thì khoá sửa tay; sự kiện của chính thao tác tay không khoá", () => {
+  assert.strictEqual(T.waiting([]), false);
+  assert.strictEqual(T.waiting([{ rev: 7, by: "user" }]), false);
+  assert.strictEqual(T.waiting([{ rev: 7, by: "user" }, { rev: 8, by: "agent" }]), true);
+  assert.strictEqual(T.waiting([{ rev: 8 }]), true, "sự kiện không ghi by là của agent");
 });
