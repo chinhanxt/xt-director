@@ -255,3 +255,26 @@ def test_closing_stream_midway_job_still_finishes_and_resume_sees_all(live, serv
             if line.startswith('event: done') and got[-1] == evs[-1]['id']:
                 break
     assert got == [e['id'] for e in evs if e['id'] > seen[-1]]
+
+
+def test_manual_op_during_agent_apply_is_not_lost(api, fakes, monkeypatch):
+    """chinhan sửa tay (POST /ops) đúng lúc agent đang áp từng thao tác: không thao tác nào bị mất, rev không trùng."""
+    import post_agent
+    client, server, eid = api
+    monkeypatch.setattr(post_agent, 'PAUSE', 0.4)
+    fakes['replies'] = [reply('Thêm hook và CTA.', [HOOK, CTA])]
+    fakes['verdicts'] = [{'pass': True, 'issues': ''}]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng'})
+    for _ in range(200):  # chờ agent áp xong thao tác đầu, đang nghỉ trước thao tác hai
+        if any(e['event'] == 'op' and e['data']['rev'] > 1 for e in events(server, eid)):
+            break
+        time.sleep(0.02)
+    manual = {'op': 'text.add', 't0': 1.5, 't1': 2.5, 'text': 'Sửa tay', 'pos': 'center'}
+    assert client.post(f'/api/post/edits/{eid}/ops', json={'ops': [manual]}).is_success
+    evs = wait_agent(server, eid)
+    assert evs[-1]['event'] == 'done'
+
+    edit = client.get(f'/api/post/edits/{eid}').json()
+    assert sorted(t['text'] for t in edit['texts']) == ['Ai dáng nhỏ coi nè', 'Bấm giỏ hàng', 'Sửa tay']
+    revs = [json.loads(line)['rev'] for line in (server.DATA / 'post' / eid / 'ops.jsonl').read_text().splitlines()]
+    assert revs == sorted(set(revs)) and edit['rev'] == revs[-1]
