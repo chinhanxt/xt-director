@@ -156,3 +156,33 @@ def test_cut_ranges_in_middle_shifts_later_captions_by_cut_length(api, tmp_path)
     assert (e['texts'][0]['t0'], e['texts'][0]['t1']) == (4.0, 4.8)
     undo = client.post(f'/api/post/edits/{edit_id}/ops', json={'ops': [{'op': 'undo'}]}).json()
     assert len(undo['clips']) == 2 and len(undo['captions']) == 4
+
+
+def test_from_words_keeps_question_khong_with_its_sentence():
+    """QA #79: "không" cuối câu hỏi dính chữ trước, không thành nhóm lẻ, không vắt sang câu sau."""
+    caps = post_analyze.captions(say('Váy này đẹp không? Mua ngay đi bạn ơi'), 'K01')
+    texts = [c['text'] for c in caps]
+    assert any('đẹp không?' in t for t in texts), texts
+    assert not any(t.startswith('không') for t in texts), texts
+    for words in (say('mọi người thấy có đẹp không'), say('mua liền đi kẻo hết, đẹp không')):
+        texts = [c['text'] for c in post_analyze.captions(words, 'K01')]
+        assert not any(all(x.strip('?,.') in post_analyze.FUNCTION for x in t.split()) for t in texts), texts
+
+
+def test_cut_ranges_outside_trimmed_clip_never_lengthens_it(api, tmp_path):
+    """QA #79: khoảng `cuts` (mốc file gốc) nằm sau điểm out của clip đã cắt không được kéo dài clip."""
+    client, _ = api
+    a, b = tmp_path / 'a.mp4', tmp_path / 'b.mp4'
+    clip(a, 5.0)
+    clip(b, 2.0, 'blue')
+    edit_id = new_edit(client)
+    ops = [{'op': 'clip.add', 'src': str(a)}, {'op': 'clip.add', 'src': str(b)},
+           {'op': 'clip.trim', 'index': 0, 'in': 0.0, 'out': 3.0},
+           {'op': 'caption.set', 'captions': [{'t0': 3.2, 't1': 3.8, 'text': 'clip b', 'words': []}]}]
+    assert client.post(f'/api/post/edits/{edit_id}/ops', json={'ops': ops}).is_success
+    r = client.post(f'/api/post/edits/{edit_id}/ops',
+                    json={'ops': [{'op': 'clip.cut_ranges', 'index': 0, 'ranges': [[2.0, 2.5], [3.5, 4.2]]}]})
+    assert r.status_code == 200, r.text
+    e = r.json()
+    assert [(c['in'], c['out']) for c in e['clips']] == [(0, 2.0), (2.5, 3.0), (0, 2.0)]
+    assert (e['captions'][0]['t0'], e['captions'][0]['t1']) == (2.7, 3.3)  # dời đúng 0,5 s đã bỏ
