@@ -448,6 +448,8 @@ class MuseServer {
       (up) => {
         res.writeHead(up.statusCode, up.rawHeaders);
         up.pipe(res);
+        // FlowFit cắt ngang (stream SSE, dịch vụ khởi động lại): cắt luôn phía client để client tự nối lại
+        up.on("close", () => !up.complete && res.destroy());
       }
     );
     upstream.on("error", (err) => {

@@ -332,12 +332,17 @@
     }
   }
 
+  async function upload(f) {
+    const res = await fetch(`/admin/media/upload?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
+    const saved = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(saved.error?.message || `HTTP ${res.status}`);
+    return saved;
+  }
+
   async function importFiles(files) {
     for (const f of files) {
       try {
-        const res = await fetch(`/admin/media/upload?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
-        const saved = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(saved.error?.message || `HTTP ${res.status}`);
+        const saved = await upload(f);
         addMedia(saved.url, saved.name);
       } catch (err) {
         toast(`Không nhập được ${f.name}: ${err.message}`, true);
@@ -373,6 +378,7 @@
 
   function open(source) {
     st.pending = source;
+    window.PostAgent?.manual(); // Sản xuất / Thư viện gửi clip sang: mở giao diện dựng tay như trước
   }
 
   // ---------- sự kiện ----------
@@ -517,7 +523,8 @@
     $("#btnPostExport").addEventListener("click", () => render(true));
   }
 
-  window.PostView = { show, open, state: st, sourcePath };
+  // post-agent.js (màn agent dựng) dùng chung cách lấy nguồn: luồng, clip của luồng, nhập file.
+  window.PostView = { show, open, state: st, sourcePath, rowsWithClips, rowClips, rowLabel, upload };
   document.addEventListener("DOMContentLoaded", () => {
     if (!$("#view-post") || !$("#postClipRows")) return;
     bind();

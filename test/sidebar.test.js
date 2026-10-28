@@ -8,6 +8,7 @@ const uiJs = fs.readFileSync(path.join(__dirname, "../desktop/assets/ui.js"), "u
 const renderer = fs.readFileSync(path.join(__dirname, "../desktop/renderer.js"), "utf8");
 const postJs = fs.readFileSync(path.join(__dirname, "../desktop/assets/post.js"), "utf8");
 const directorJs = fs.readFileSync(path.join(__dirname, "../desktop/assets/director.js"), "utf8");
+const postAgentJs = fs.readFileSync(path.join(__dirname, "../desktop/assets/post-agent.js"), "utf8");
 
 const navViews = [...html.matchAll(/class="nav-item[^"]*" data-view="([^"]+)"/g)].map((m) => m[1]);
 
@@ -56,6 +57,7 @@ test("mọi icon dùng trong HTML và thẻ Thư viện đều có trong bảng 
     "scissors", "send",
     ...[...postJs.matchAll(/ic\("([^"]+)"\)|\["(?:trim|cut|fade)", "([^"]+)"/g)].map((m) => m[1] || m[2]),
     ...[...directorJs.matchAll(/ic\("([^"]+)"\)/g)].map((m) => m[1]),
+    ...[...postAgentJs.matchAll(/ic\("([^"]+)"\)/g)].map((m) => m[1]),
   ]);
   for (const name of used) assert.ok(uiJs.includes(`"${name}":`), name);
 });
