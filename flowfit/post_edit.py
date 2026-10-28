@@ -302,6 +302,30 @@ def words_on_timeline(edit: Edit, analysis: dict) -> list[Word]:
     return out
 
 
+SENTENCE_END = ('.', '?', '!', '…')
+
+
+def speech_guard(op: 'ClipTrim', clip: 'Clip', words_by_src: dict[str, list[dict]]):
+    """Không cắt giữa lời nói (#100, chạy thật 28/10 cắt "…môi trường làm | việc chuyên nghiệp"): mép cắt rơi vào giữa
+    một chữ Whisper hoặc giữa câu đang nói → OpError kèm mốc gợi ý ngay sau chữ cuối của câu (+0,15 s)."""
+    words = words_by_src.get(clip.src) or []
+    for edge, label in ((op.out, 'out'), (op.in_, 'in')):
+        if edge is None or not words:
+            continue
+        for i, w in enumerate(words):
+            inside = w['t0'] < edge < w['t1']
+            between = (i + 1 < len(words) and w['t1'] <= edge <= words[i + 1]['t0']
+                       and words[i + 1]['t0'] - w['t1'] < 0.4 and not w['w'].rstrip().endswith(SENTENCE_END))
+            if inside or between:
+                j = i
+                while j + 1 < len(words) and not words[j]['w'].rstrip().endswith(SENTENCE_END) \
+                        and words[j + 1]['t0'] - words[j]['t1'] < 0.4:
+                    j += 1
+                hint = round(words[j]['t1'] + 0.15, 2)
+                raise OpError(f'clip.trim: {label}={edge} cắt giữa lời nói ("{w["w"]}"); '
+                              f'đặt {label} ≥ {hint} (sau "{words[j]["w"]}") hoặc trong khoảng lặng')
+
+
 def cut_ranges(e: Edit, op: ClipCutRanges):
     """Bỏ các khoảng của clip index: tách thành các đoạn còn lại (nối cut), dời phụ đề/chữ/hiệu ứng phía sau."""
     c = pick(e.clips, op.index, 'clip.cut_ranges')
@@ -542,6 +566,12 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
     async def show(edit_id: str):
         return dump(load(edit_id))
 
+    def words_of(edit_id: str) -> dict[str, list[dict]]:
+        p = folder(edit_id) / 'analysis.json'
+        if not p.is_file():
+            return {}
+        return {c.get('src', ''): c.get('words', []) for c in json.loads(p.read_text()).get('clips', [])}
+
     def plan(edit_id: str, ops: list[Op]) -> list[tuple[Op, dict]]:
         """Tính trước các thao tác trên bản dựng hiện tại, chưa ghi gì; thao tác sai thì ném OpError (không áp nửa vời)."""
         f = folder(edit_id)
@@ -564,6 +594,8 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                 edit = edit.model_copy(update={'rev': rev})
             else:
                 op = measured(op, edit)
+                if isinstance(op, ClipTrim):
+                    speech_guard(op, pick(edit.clips, op.index, 'clip.trim'), words_of(edit_id))
                 edit = apply(edit, op)
                 effective.append(op)
             edit.rev += 1

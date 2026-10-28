@@ -25,6 +25,10 @@ STILL = 'motion:0.02'  # khung gần như không đổi so với khung trước
 # Luật nhóm chữ và ngắt dòng (skills/post/captions.md)
 COMPOUNDS = {'giỏ hàng', 'mọi người', 'chất liệu', 'váy lụa', 'đi làm', 'đi chơi', 'màu đen', 'size m', 'không phải',
              'rất là'}
+# Từ ghép hai âm tiết từ từ điển pyvi (MIT, © 2016 Viet-Trung Tran) — assets/vi_compounds.txt (#100)
+_DICT = Path(__file__).with_name('assets') / 'vi_compounds.txt'
+if _DICT.is_file():
+    COMPOUNDS |= {l.strip().lower() for l in _DICT.read_text(encoding='utf-8').splitlines() if l.strip() and not l.startswith('#')}
 FUNCTION = {'của', 'và', 'với', 'thì', 'là', 'mà', 'cho', 'để', 'những', 'các', 'một', 'cái', 'chiếc', 'rất', 'quá',
             'đã', 'đang', 'sẽ', 'không'}
 CLASSIFIERS = {'cái', 'chiếc', 'đôi'}

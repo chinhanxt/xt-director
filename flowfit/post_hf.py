@@ -324,8 +324,9 @@ def wait_machine(say: Callable[[list[int]], None], poll: float = 2.0, timeout: f
 
 
 def latest_frame(out_dir: Path) -> Path | None:
-    frames = sorted(out_dir.glob('work-*/captured-frames/frame_*.jpg'))
-    return frames[-1] if frames else None
+    # 1 worker: work-*/captured-frames/frame_*.jpg; nhiều worker (#98) ghi thư mục con theo worker → tìm đệ quy, lấy mới nhất
+    frames = list(out_dir.glob('work-*/**/frame_*.jpg')) + list(out_dir.glob('work-*/**/frame_*.png'))
+    return max(frames, key=lambda p: p.stat().st_mtime) if frames else None
 
 
 def render_flags(gpu: bool | None = None) -> list[str]:
