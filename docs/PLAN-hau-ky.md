@@ -1,6 +1,6 @@
 # Kế hoạch tab Hậu kỳ: agent dựng video, 2 chế độ Hiện / Nền
 
-Trạng thái: **bản nháp để bàn với chinhan (27/10)** · chưa làm gì · chưa chạy thử nghiệm.
+Trạng thái: **đã chốt hướng (28/10)** · chưa làm gì · H0 chờ chinhan bảo chạy.
 
 ## 1. Mục tiêu
 
@@ -91,8 +91,15 @@ HyperFrames không tự tracking / tách nền. Làm ở bước tiền xử lý
 | Giấy phép | OpenReel MIT, auto-editor Unlicense, HyperFrames Apache-2.0. Không dùng OpenChatCut (AGPL), SeeCut (cấm thương mại). Không dùng Remotion trực tiếp |
 | Phụ đề tiếng Việt lệch chữ | Đo ở H0; cho chinhan sửa phụ đề trên timeline |
 
-## 7. Câu hỏi còn mở
+## 7. Quyết định của chinhan (28/10)
 
-1. Ở chế độ Hiện, chinhan ra lệnh cho agent bằng khung chat trong tab, hay chỉ bấm "Agent dựng" với một mẫu?
-2. Cần bao nhiêu kiểu phụ đề / mẫu dựng cho bản đầu?
-3. Có giữ phần dựng tay hiện tại (danh sách clip + cắt + nối + âm thanh) song song, hay thay hẳn bằng OpenReel?
+1. **Ra lệnh bằng khung chat** trong tab Hậu kỳ (giống Trợ lý): chinhan gõ yêu cầu / góp ý, agent hỏi lại khi thiếu và báo từng bước đang làm.
+2. **Bản đầu có đầy đủ nhất có thể** kiểu phụ đề và mẫu dựng (GĐ H3 làm trọn bộ, không làm bản rút gọn).
+3. **Phần dựng tay hiện tại: chưa chốt.** Chờ ảnh chụp OpenReel chạy thật ở H0 để chinhan xem có giống CapCut không, rồi mới quyết giữ song song hay thay hẳn.
+4. **Chế độ Nền chạy độc lập với tab:**
+   - Job dựng nằm ở dịch vụ FlowFit, không gắn vào tab đang mở. Chinhan chuyển sang Sản xuất, Thư viện… hay đóng tab Hậu kỳ thì job vẫn chạy; mở lại thấy đúng tiến độ.
+   - Hàng đợi job dựng, mỗi lúc một job nặng (cùng khoá render toàn máy).
+   - **Hiệu ứng streaming lúc chờ, sát thời gian thực nhất có thể:**
+     - Luồng sự kiện (SSE) từ FlowFit: từng bước agent đang làm ("Đang chép lời…", "Thêm hook…", "Render 42%…"), lời agent nói trong khung chat hiện dần từng chữ.
+     - Xem trước sống: bản nháp cập nhật sau mỗi thao tác (phát bằng trình phát + phụ đề/chữ vẽ đè, không chờ render), thanh tiến độ render có khung hình mới nhất.
+     - Ở mọi tab: chỉ báo nhỏ trên sidebar (mục Hậu kỳ có vòng tiến độ + %), toast khi xong / lỗi, bấm vào mở lại đúng job.
