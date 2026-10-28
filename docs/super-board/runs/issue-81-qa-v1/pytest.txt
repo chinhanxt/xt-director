@@ -1,0 +1,4 @@
+tests/test_post_agent.py:278: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_post_agent.py::test_manual_op_during_agent_apply_is_not_lost - AssertionError: assert ['Ai dáng nhỏ...Bấm giỏ hàng'] == ['Ai dáng nhỏ...g'...
+1 failed, 283 passed in 465.61s (0:07:45)

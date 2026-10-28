@@ -568,7 +568,10 @@
       loadAiAccounts();
     }
     if (viewName === "api") loadAiModels();
-    if (viewName === "post") window.PostView?.show();
+    if (viewName === "post") {
+      window.PostAgent?.show();
+      window.PostView?.show();
+    }
   }
 
   // Dòng "AI agy" ở khối Hệ thống: chỉ hiện khi server có /admin/ai/proxy.

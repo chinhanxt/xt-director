@@ -1,0 +1,40 @@
+---
+id: R-text-price-card
+name: Thẻ giá / ưu đãi (chỉ khi chinhan đưa)
+category: text
+when: Chinhan đưa giá hoặc ưu đãi nguyên văn trong chat/brief và lời chốt nhắc giá
+cost: nhẹ
+---
+
+# R-text-price-card — Thẻ giá
+
+## Khi dùng
+- Có giá nguyên văn từ chinhan (`129.000đ`), có thể kèm giá gốc và một dòng ưu đãi chinhan đưa.
+- Mẫu `sale-chot-don`, `nhieu-san-pham`.
+
+## Không dùng khi
+- Không có giá từ chinhan: **không có thẻ này**, không chữ "giá tốt", "giá sốc", "rẻ nhất".
+- Giá gạch khi chinhan chỉ đưa một số.
+
+## Các bước
+```json
+{"op": "text.add", "t0": <T_noi_gia - 0.1>, "t1": <T_noi_gia + 2.4>, "text": "<129.000đ>", "style": {"role": "price", "block": "custom:price-card", "size": 88, "weight": 900, "accent": "<màu nhấn>", "enter": "spring-pop", "sub": "<dòng ưu đãi chinhan đưa hoặc rỗng>", "strike": "<giá gốc chinhan đưa hoặc rỗng>"}, "pos": "540,440"}
+{"op": "fx.add", "t0": <T_noi_gia + 0.3>, "t1": <T_noi_gia + 1.1>, "block": "text-shimmer", "params": {"once": true}}
+```
+- Số chép nguyên văn, không làm tròn, không đổi đơn vị.
+- Số chạy: `number-wheel` hoặc `number-pop-in` 0,4–0,6 s — không đếm từ 0 lên.
+
+## Số liệu
+- Giữ ≥ 2 s; đặt y 300–560 hoặc cạnh sản phẩm, không ở dải dưới (trùng ghim giỏ hàng).
+- Thẻ bo 20 px, giá 72–96 px Be Vietnam Pro Black; dòng phụ 40 px.
+
+## HyperFrames
+Thẻ tự dựng bằng HTML/GSAP (`motion.md` mục 3); vào bằng `spring-pop` hoặc `gloss-sweep`; số bằng `number-wheel`/`number-pop-in`; một vệt `text-shimmer`.
+
+## Kiểm tra sau khi làm
+- Số trên thẻ khớp từng ký tự với tin nhắn chinhan.
+- Không có chữ ưu đãi nào chinhan không đưa.
+
+## Lỗi hay gặp
+- Dùng `count-up` đếm từ 0 → nhìn như máy đánh bạc, và có nhịp phóng ở cuối.
+- Thẻ đè sản phẩm.

@@ -10,6 +10,7 @@ API (gắn vào router /api/post của post_render):
   POST /edits · GET /edits/{id} · POST /edits/{id}/ops · POST /edits/{id}/events (say | step của agent)
   GET  /edits/{id}/stream (SSE: op, say, step, render, done, error) · POST /edits/{id}/render · GET /jobs
   POST /edits/{id}/analyze (job nền: Whisper + auto-editor, #79) · GET /edits/{id}/analysis (analysis.json)
+  POST/GET /edits/{id}/chat · POST /edits/{id}/cancel (agent dựng qua chat, #81: post_agent.py)
 Render: bản dựng có phụ đề / chữ / hiệu ứng đi qua HyperFrames (post_render.render_hf, #80); body {"draft": true}
   cho bản nháp 540×960. Sự kiện render có progress, stage và frame (khung vừa render, /files/...).
 """
@@ -541,8 +542,8 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
     async def show(edit_id: str):
         return dump(load(edit_id))
 
-    @router.post('/edits/{edit_id}/ops')
-    async def ops(edit_id: str, req: OpsIn):
+    def plan(edit_id: str, ops: list[Op]) -> list[tuple[Op, dict]]:
+        """Tính trước các thao tác trên bản dựng hiện tại, chưa ghi gì; thao tác sai thì ném OpError (không áp nửa vời)."""
         f = folder(edit_id)
         edit = load(edit_id)
         base = Edit.model_validate_json((f / 'base.json').read_text())
@@ -551,35 +552,45 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
             op = OP.validate_python(json.loads(line)['op'])
             effective.pop() if isinstance(op, Undo) else effective.append(op)
         done = []
-        try:
-            for op in req.ops:
-                if isinstance(op, Undo):
-                    if not effective:
-                        raise OpError('undo: không còn thao tác nào để lùi')
-                    effective.pop()
-                    rev = edit.rev
-                    edit = base
-                    for old in effective:
-                        edit = apply(edit, old)
-                    edit = edit.model_copy(update={'rev': rev})
-                else:
-                    op = measured(op, edit)
-                    edit = apply(edit, op)
-                    effective.append(op)
-                edit.rev += 1
-                done.append((op, dump(edit)))
-        except OpError as exc:
-            raise HTTPException(422, str(exc))
+        for op in ops:
+            if isinstance(op, Undo):
+                if not effective:
+                    raise OpError('undo: không còn thao tác nào để lùi')
+                effective.pop()
+                rev = edit.rev
+                edit = base
+                for old in effective:
+                    edit = apply(edit, old)
+                edit = edit.model_copy(update={'rev': rev})
+            else:
+                op = measured(op, edit)
+                edit = apply(edit, op)
+                effective.append(op)
+            edit.rev += 1
+            done.append((op, dump(edit)))
+        return done
+
+    def commit(edit_id: str, done: list[tuple[Op, dict]], by: str) -> dict:
+        """Ghi các thao tác đã tính bằng plan() vào ops.jsonl + edit.json, phát sự kiện op cho từng cái."""
+        f = folder(edit_id)
         at = time.strftime('%Y-%m-%dT%H:%M:%S%z')
         with (f / 'ops.jsonl').open('a') as out:
             for op, state in done:
-                out.write(json.dumps({'rev': state['rev'], 'op': op.model_dump(by_alias=True), 'at': at, 'by': req.by},
+                out.write(json.dumps({'rev': state['rev'], 'op': op.model_dump(by_alias=True), 'at': at, 'by': by},
                                      ensure_ascii=False) + '\n')
-        write_json(f / 'edit.json', dump(edit))
+        write_json(f / 'edit.json', done[-1][1])
         log = log_of(edit_id)
         for op, state in done:
             log.emit('op', {'rev': state['rev'], 'op': op.model_dump(by_alias=True), 'edit': state})
-        return dump(edit)
+        return done[-1][1]
+
+    @router.post('/edits/{edit_id}/ops')
+    async def ops(edit_id: str, req: OpsIn):
+        try:
+            done = plan(edit_id, req.ops)
+        except OpError as exc:
+            raise HTTPException(422, str(exc))
+        return commit(edit_id, done, req.by)
 
     @router.post('/edits/{edit_id}/events')
     async def say(edit_id: str, req: EventIn):
@@ -606,9 +617,8 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                 job.update(status='failed', error=str(exc)[-400:], finished=time.time(), updated=time.time())
                 log.emit('error', {'job': job['id'], 'error': job['error']})
 
-    @router.post('/edits/{edit_id}/render')
-    async def render(edit_id: str, opts: Optional[RenderOpts] = None):
-        draft = bool(opts and opts.draft)
+    def start_render(edit_id: str, quality: str = 'draft') -> tuple[DiskJob, asyncio.Task]:
+        draft = quality == 'draft'
         edit = load(edit_id)
         if not edit.clips:
             raise HTTPException(422, 'Bản dựng chưa có clip nào')
@@ -629,13 +639,18 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         job_id = uuid.uuid4().hex[:10]
         out = root / edit_id / f'render-{job_id}'
         out.mkdir()
-        job = DiskJob(out / 'job.json', notify, id=job_id, edit=edit_id, rev=edit.rev, status='queued', stage='Chờ',
-                      progress=0.0, file=None, frame=None, draft=draft, error='', notes=[], audio=None, created=time.time(),
-                      updated=time.time(), started=None, finished=None)
+        job = DiskJob(out / 'job.json', notify, id=job_id, edit=edit_id, rev=edit.rev, quality=quality,
+                      status='queued', stage='Chờ', progress=0.0, file=None, frame=None, draft=draft, error='',
+                      notes=[], audio=None, created=time.time(), updated=time.time(), started=None, finished=None)
         task = asyncio.create_task(run(job, edit, sources, log))
         tasks.add(task)
         task.add_done_callback(tasks.discard)
-        return {'id': job_id, 'status': job['status']}
+        return job, task
+
+    @router.post('/edits/{edit_id}/render')
+    async def render(edit_id: str, opts: Optional[RenderOpts] = None):
+        job, _ = start_render(edit_id, 'draft' if opts and opts.draft else 'final')
+        return {'id': job['id'], 'status': job['status']}
 
     async def analyze_job(edit_id: str, sources: list[Path], srcs: list[str], log: Events):
         import post_analyze
@@ -653,8 +668,7 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                 traceback.print_exc()
                 log.emit('error', {'analysis': True, 'error': str(exc)[-400:]})
 
-    @router.post('/edits/{edit_id}/analyze')
-    async def analyze(edit_id: str):
+    def start_analyze(edit_id: str) -> asyncio.Task:
         edit = load(edit_id)
         if not edit.clips:
             raise HTTPException(422, 'Bản dựng chưa có clip nào')
@@ -662,7 +676,12 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         task = asyncio.create_task(analyze_job(edit_id, [source(s) for s in srcs], srcs, log_of(edit_id)))
         tasks.add(task)
         task.add_done_callback(tasks.discard)
-        return {'status': 'queued', 'clips': len(srcs)}
+        return task
+
+    @router.post('/edits/{edit_id}/analyze')
+    async def analyze(edit_id: str):
+        start_analyze(edit_id)
+        return {'status': 'queued', 'clips': len(load(edit_id).clips)}
 
     @router.get('/edits/{edit_id}/analysis')
     async def analysis(edit_id: str):
@@ -675,3 +694,8 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
     async def jobs():
         found = [json.loads(p.read_text()) for p in root.glob('*/render-*/job.json')]
         return {'jobs': sorted(found, key=lambda j: j.get('created', 0), reverse=True)}
+
+    import post_agent
+    post_agent.register(router, root, post_agent.Hooks(folder=folder, load=load, log_of=log_of, plan=plan,
+                                                       commit=commit, start_render=start_render,
+                                                       start_analyze=start_analyze, data=data))

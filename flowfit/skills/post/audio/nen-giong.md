@@ -1,0 +1,26 @@
+---
+id: nen-giong
+name: Nén và cân mức giọng giữa các clip
+when: Giọng to nhỏ không đều giữa câu hoặc giữa clip (clip Muse khác nhau, clip có voice_lock lẫn clip gốc).
+---
+
+# Nén và cân giọng
+
+## Khi dùng
+Người xem phải căng tai ở câu nhỏ rồi giật mình ở câu to. Hay gặp khi các clip được tạo ở các lượt Muse khác nhau.
+
+## Các bước
+1. Hôm nay: master chỉ chỉnh gain toàn bài + limiter −1 dBTP; không cân từng clip. Cách làm được:
+   - Giọng khác người/khác chất giữa clip → `voice_lock: true` (một giọng cho cả video; mức mỗi đoạn được đặt bằng RMS gốc của clip đó, nên vẫn giữ chênh mức gốc).
+   - Câu quá nhỏ, quá xa → bỏ câu đó hoặc làm lại clip.
+2. Cân mức từng clip về ±1 dB: cần bổ sung bộ trộn: B10. Nén giọng: cần bổ sung bộ trộn: B7.
+3. Khi có B7: nén 2:1–4:1, attack 10–30 ms (giữ đầu phụ âm), release 80–150 ms, giảm 3–6 dB ở câu to nhất; makeup để giọng về mức cũ. Nén sau khử ồn, trước de-ess.
+4. Tham khảo: giọng KOC tự nhiên chấp nhận dao động 3–4 dB trong câu; đừng nén phẳng như quảng cáo radio.
+
+## Kiểm tra
+- `job.audio` (khi có B13): mức giọng từng clip lệch ≤ 2 dB.
+- Nghe câu to nhất: không bị limiter master "bóp" (true peak sát −1 liên tục là dấu hiệu).
+
+## Lỗi hay gặp
+- Nén mạnh 8:1 → hơi thở và ồn nền nổi lên giữa câu.
+- Bật `voice_lock` chỉ để cân mức → đổi giọng thật; chỉ dùng khi chinhan yêu cầu hoặc giọng các clip khác người.

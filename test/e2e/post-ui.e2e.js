@@ -231,6 +231,8 @@ async function main() {
     } else {
       await check("mở Hậu kỳ: tự chọn Luồng 1 · Son Velvet 05, 3 clip, đọc được thời lượng", async () => {
         await ev(`document.querySelector('.nav-item[data-view="post"]').click()`);
+        await ev(`document.querySelector('#btnPaManual').click()`); // #86: màn mặc định là agent dựng, nút Dựng tay mở giao diện này
+        await waitFor(`!document.querySelector('#postManual').classList.contains('hidden')`);
         await waitFor(`document.querySelectorAll('#postClipRows .pk-item').length===3`);
         await waitFor(`window.PostView.state.clips.every(c=>c.duration)`);
         await waitFor(`document.querySelectorAll('#postMusic option').length===2`);
