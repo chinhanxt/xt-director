@@ -193,6 +193,7 @@
     jobs: [],
     exportJob: "",
     previewUrl: "",
+    view: "live", // live = nháp sống từ bản dựng (post-timeline.js) · render = file MP4 đã render
     retryMs: 1000,
     revealMs: 35,
     reconnects: 0,
@@ -311,7 +312,7 @@
       job.thumb = st.clips.find((c) => c.on).url; // khung tạm ở chế độ Nền khi chưa có bản nháp
       st.edits[edit.id] = { title: name, template: pick.template, caption: pick.caption };
       job.items.push({ kind: "user", text });
-      openJob(job);
+      openJob(job, edit);
       await api(editUrl(edit.id, "/chat"), { method: "POST", body: chatBody(text, pick, await model()) });
       $("#paText").value = "";
       setMode(st.run);
@@ -323,10 +324,16 @@
   }
 
   // ---------- stream sống ở mức app ----------
-  function openJob(job) {
+  function openJob(job, edit) {
     if (st.ctrl) st.ctrl.abort();
     st.job = job;
     st.previewUrl = "";
+    st.view = "live";
+    const tl = window.PostTimeline;
+    if (tl) {
+      tl.load(edit && edit.clips ? edit : null, { url: editUrl(job.id), mediaDir: st.mediaDir });
+      if (!edit || !edit.clips) api(editUrl(job.id)).then((e) => st.job === job && !tl.hasEdit() && tl.load(e)).catch(() => {});
+    }
     connect(job);
   }
 
@@ -362,6 +369,8 @@
   function onEvent(job, ev) {
     const before = job.status;
     if (!reduce(job, ev)) return;
+    if (ev.event === "op") window.PostTimeline?.onOp(ev.data);
+    if ((ev.event === "say" || ev.event === "step") && ev.data?.plan) window.PostTimeline?.setPlan(ev.data.plan);
     if (ev.event === "say") reveal();
     if (ev.event === "render" || ev.event === "done") loadJobs();
     const r = job.lastRender;
@@ -556,6 +565,10 @@
     const v = $("#paPlayer");
     if ((v.getAttribute("src") || "") !== url) url ? v.setAttribute("src", url) : v.removeAttribute("src");
     $("#paPlayerEmpty").classList.toggle("hidden", Boolean(url));
+    const live = st.view === "live" && window.PostTimeline?.hasEdit();
+    $("#paPlayerCard").dataset.view = live ? "live" : "render";
+    $("#paViewSeg").querySelectorAll("[data-pa-view]").forEach((b) => b.classList.toggle("is-active", b.dataset.paView === (live ? "live" : "render")));
+    window.PostTimeline?.paint();
     const m = st.model || "";
     $("#paModel").innerHTML = `<span class="agent-dot"></span>${esc(modelLabel(m))}`;
     $("#paModel").title = `Antigravity${m ? ` · ${m}` : ""}`;
@@ -733,6 +746,10 @@
       const b = e.target.closest("[data-pa-mode]");
       if (b && st.job) setMode(b.dataset.paMode);
     });
+    $("#paViewSeg").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-pa-view]");
+      if (b) (st.view = b.dataset.paView), paint();
+    });
     $("#btnPaPreview").addEventListener("click", () => render(false));
     $("#btnPaExport").addEventListener("click", () => render(true));
     $("#btnPaCancel").addEventListener("click", cancel);
@@ -763,6 +780,7 @@
       if (stop) api(editUrl(stop.dataset.paQStop, "/cancel"), { method: "POST" }).catch((err) => ui()?.showToast(err.message, true));
       if (open && open.dataset.paQOpen) {
         st.previewUrl = `/flowfit${open.dataset.paQOpen}`;
+        st.view = "render";
         setMode("hien");
       }
     });
