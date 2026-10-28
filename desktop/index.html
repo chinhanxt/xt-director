@@ -748,81 +748,232 @@
 
         <!-- VIEW: HẬU KỲ -->
         <section class="view-panel" id="view-post">
-          <header class="topbar">
-            <div class="topbar-left">
-              <h1 class="view-title">Hậu kỳ</h1>
-              <span class="new-pill" style="align-self: center">Mới</span>
-              <div class="stat-inline"><span><strong id="postStatClips">0</strong> clip</span><span><strong id="postStatTime">0:00</strong></span></div>
-            </div>
-            <div class="topbar-actions">
-              <button class="btn" id="btnPostPreview" title="Dựng nhanh bản xem thử, chưa lưu"><i data-lucide="circle-play"></i><span class="lbl">Xem thử</span></button>
-              <button class="btn btn-primary" id="btnPostExport" title="Xuất MP4 vào Thư viện · clip gốc giữ nguyên"><i data-lucide="download"></i><span class="lbl">Xuất MP4</span></button>
-            </div>
-          </header>
-
-          <div class="src-bar">
-            <div class="seg" role="group" id="postSrcSeg">
-              <button class="seg-btn is-active" data-post-src="row" title="Clip của một luồng trong Sản xuất"><i data-lucide="layout-list"></i>Luồng</button>
-              <button class="seg-btn" data-post-src="media" title="Video trong Thư viện"><i data-lucide="images"></i>Thư viện</button>
-            </div>
-            <select class="select" id="postSrcSelect" title="Chọn luồng"></select>
-            <button class="btn" id="btnPostImport" title="Nhập clip MP4 từ máy"><i data-lucide="upload"></i><span>Nhập</span></button>
-            <input type="file" id="postImportInput" accept="video/mp4,video/webm" multiple hidden />
-          </div>
-
-          <div class="post-grid">
-            <div class="post-left">
-              <div class="card">
-                <div class="card-head">
-                  <span class="card-title"><i data-lucide="film"></i>Clip</span>
-                  <span class="hint" title="Kéo tay nắm để đổi thứ tự · bấm kéo để cắt đầu / đuôi · bấm biểu tượng giữa 2 clip để đổi kiểu nối"><i data-lucide="info"></i></span>
+          <div class="pa" id="postAgent" data-mode="start">
+            <header class="topbar hk-top">
+              <div class="topbar-left">
+                <h1 class="view-title">Hậu kỳ</h1>
+                <div class="seg pa-run" role="group" id="paModeSeg" title="Hiện: xem agent dựng · Nền: chạy ngầm, trả MP4 vào Thư viện">
+                  <button class="seg-btn" data-pa-mode="hien"><i data-lucide="monitor-play"></i>Hiện</button>
+                  <button class="seg-btn" data-pa-mode="nen"><i data-lucide="layers"></i>Nền</button>
                 </div>
-                <div class="clip-rows" id="postClipRows"></div>
+                <div class="stat-inline pa-run" id="paTopInfo"></div>
+                <div class="stat-inline pa-start-only"><span>Video mới</span></div>
               </div>
+              <div class="topbar-actions">
+                <span class="sel-label pa-run" title="Mẫu dựng"><i data-lucide="layout-template"></i>Mẫu <b id="paTplLabel">—</b></span>
+                <span class="sel-label pa-run" title="Kiểu phụ đề"><i data-lucide="captions"></i>Phụ đề <b id="paCapLabel">—</b></span>
+                <span class="tsep pa-run"></span>
+                <button class="btn pa-run" id="btnPaPreview" title="Dựng nhanh bản xem thử, chưa lưu"><i data-lucide="circle-play"></i><span>Xem thử</span></button>
+                <button class="btn btn-primary pa-run" id="btnPaExport" title="Render bản dựng hiện tại vào Thư viện"><i data-lucide="download"></i><span>Xuất MP4</span></button>
+                <button class="btn btn-danger-soft pa-run" id="btnPaCancel" title="Dừng agent, giữ các thao tác đã áp"><i data-lucide="circle-stop"></i><span>Dừng agent</span></button>
+                <button class="btn pa-nen-only" id="btnPaNew" title="Chọn clip, mẫu, kiểu phụ đề cho video mới"><i data-lucide="plus"></i><span>Dựng video mới</span></button>
+                <button class="btn btn-ghost pa-start-only" id="btnPaManual" title="Ghép clip, nhạc, khóa giọng bằng tay như trước"><i data-lucide="scissors"></i><span>Dựng tay</span></button>
+              </div>
+            </header>
 
-              <details class="card dx" id="postAudio">
-                <summary>
-                  <span class="dx-title"><i data-lucide="music"></i>Âm thanh</span>
-                  <span class="chips" id="postAudioChips"></span>
-                  <span class="grow"></span>
-                  <i data-lucide="chevron-down" class="chev"></i>
-                </summary>
-                <div class="dx-body">
-                  <div class="audio-grid">
-                    <label class="check"><input type="checkbox" id="postMusicOn" checked /><span>Nhạc nền</span></label>
-                    <div class="audio-ctl">
-                      <select class="select" id="postMusic" title="Nhạc CC0 có sẵn"></select>
-                      <button class="icon-btn sm" id="btnPostMusicPlay" title="Nghe thử"><i data-lucide="play"></i></button>
-                      <span class="vol" title="Âm lượng nhạc nền (50% = mức chuẩn)"><i data-lucide="volume-2"></i><input type="range" id="postVolume" min="0" max="100" value="50" /><span id="postVolumeText">50%</span></span>
-                      <label class="check" title="Nhạc tự nhỏ lại khi nhân vật nói"><input type="checkbox" id="postDuck" checked /><span>Tự hạ</span></label>
+            <!-- màn bắt đầu: nguồn, mẫu, phụ đề, chat -->
+            <div class="src-wrap pa-start" id="paStart">
+              <details class="card pick" open>
+                <summary><span class="n">1</span><span class="ttl">Clip</span><span class="chip" id="paClipChip"></span><span class="grow"></span><i data-lucide="chevron-down" class="chev"></i></summary>
+                <div class="body">
+                  <div class="src-row">
+                    <div class="seg" role="group" id="paSrcSeg">
+                      <button class="seg-btn is-active" data-pa-src="row" title="Clip của một luồng trong Sản xuất"><i data-lucide="layout-list"></i>Luồng</button>
+                      <button class="seg-btn" data-pa-src="media" title="Video trong Thư viện"><i data-lucide="images"></i>Thư viện</button>
+                      <button class="seg-btn" data-pa-src="import" title="Nhập clip MP4 từ máy"><i data-lucide="upload"></i>Nhập</button>
                     </div>
-                    <span class="field-label">SFX</span>
-                    <div class="audio-ctl">
-                      <label class="check" title="Tiếng whoosh ngắn ở mỗi mối nối"><input type="checkbox" id="postWhoosh" checked /><span>Whoosh</span></label>
-                      <label class="check" title="Tiếng chime ở cảnh kêu gọi cuối"><input type="checkbox" id="postChime" checked /><span>Chime</span></label>
-                    </div>
-                    <label class="switch" title="Đọc lại thoại mọi clip bằng cùng một giọng mẫu (OmniVoice)"><input type="checkbox" id="postVoiceLock" /><span>Khóa giọng</span></label>
-                    <div class="audio-ctl">
-                      <select class="select" id="postVoice" title="Giọng mẫu trong ~/Voice_Clone"></select>
-                      <button class="icon-btn sm" id="btnPostVoicePlay" title="Nghe thử giọng"><i data-lucide="play"></i></button>
-                    </div>
+                    <select class="select" id="paSrcSelect" title="Chọn nguồn clip"></select>
+                    <input type="file" id="paImportInput" accept="video/mp4,video/webm" multiple hidden />
+                    <span class="grow"></span>
+                    <div class="clips-pick" id="paClips"></div>
                   </div>
                 </div>
               </details>
+
+              <details class="card pick" open>
+                <summary><span class="n">2</span><span class="ttl">Mẫu dựng</span><span class="chip" id="paTplChip"></span><span class="grow"></span><i data-lucide="chevron-down" class="chev"></i></summary>
+                <div class="body"><div class="tpl-grid" id="paTplGrid"></div></div>
+              </details>
+
+              <details class="card pick" open>
+                <summary><span class="n">3</span><span class="ttl">Phụ đề</span><span class="chip" id="paCapChip"></span><span class="grow"></span><i data-lucide="chevron-down" class="chev"></i></summary>
+                <div class="body"><div class="cap-grid" id="paCapGrid"></div></div>
+              </details>
+
+              <div class="card start">
+                <textarea class="textarea" id="paText" placeholder="Bảo agent dựng… ví dụ: hook mạnh, phụ đề karaoke, CTA giỏ hàng"></textarea>
+                <div class="row">
+                  <div class="quick" id="paQuick">
+                    <span class="chip">Hook mạnh</span><span class="chip">Có nhạc</span><span class="chip">CTA giỏ hàng</span><span class="chip">Dưới 25 giây</span>
+                  </div>
+                  <span class="grow"></span>
+                  <div class="seg" role="group" id="paRunSeg" title="Hiện: xem agent dựng · Nền: chạy ngầm">
+                    <button class="seg-btn is-active" data-pa-run="hien"><i data-lucide="monitor-play"></i>Hiện</button>
+                    <button class="seg-btn" data-pa-run="nen"><i data-lucide="layers"></i>Nền</button>
+                  </div>
+                  <button class="btn btn-primary" id="btnPaStart"><i data-lucide="wand-sparkles"></i><span>Bắt đầu dựng</span></button>
+                </div>
+              </div>
             </div>
 
-            <div class="card">
-              <div class="card-head"><span class="card-title"><i data-lucide="monitor"></i>Xem trước</span><span class="muted-badge">9:16</span></div>
-              <div class="phone">
-                <video id="postPlayer" playsinline preload="metadata"></video>
-                <button class="play" id="btnPostPlay" title="Phát"><i data-lucide="play"></i></button>
+            <!-- chế độ Hiện: xem trước bản nháp + khung chat agent (timeline làm ở thẻ sau) -->
+            <div class="pa-hien" id="paHien">
+              <div class="card pa-player">
+                <div class="card-head"><span class="card-title"><i data-lucide="monitor"></i>Xem trước</span><span class="muted-badge">9:16</span></div>
+                <div class="stage">
+                  <div class="vframe">
+                    <video id="paPlayer" playsinline controls preload="metadata"></video>
+                    <div class="pa-player-empty" id="paPlayerEmpty"><i data-lucide="film"></i><span>Bản nháp hiện ở đây khi agent render xong</span></div>
+                  </div>
+                </div>
               </div>
-              <div class="scrub"><span id="postPlayerNow">0:00</span><span class="bar"><i id="postPlayerBar"></i></span><span id="postPlayerEnd">0:00</span></div>
-              <div class="post-job hidden" id="postJob"><span id="postJobText"></span><span class="bar"><i id="postJobBar"></i></span></div>
+              <div class="card ed-chat">
+                <div class="card-head">
+                  <span class="card-title"><i data-lucide="bot"></i>Agent dựng <span class="agent-chip" id="paModel"></span></span>
+                </div>
+                <div class="steps-sum" id="paStepsSum"></div>
+                <div class="msgs" id="paMsgs"></div>
+                <div class="composer">
+                  <div class="quick" id="paQuickHien">
+                    <span class="chip" title="Gửi nhanh">Chữ to hơn</span>
+                    <span class="chip" title="Gửi nhanh">Bỏ nhạc</span>
+                    <span class="chip" title="Gửi nhanh">Hook khác</span>
+                  </div>
+                  <div class="row">
+                    <input class="input" id="paInput" placeholder="Góp ý hoặc ra lệnh cho agent…" />
+                    <button class="icon-btn solid" id="btnPaSend" title="Gửi"><i data-lucide="send"></i></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- chế độ Nền: job đang chạy, diễn biến, hàng đợi -->
+            <div class="nen pa-nen" id="paNen">
+              <div class="nen-l">
+                <div class="card empty hidden" id="paNenEmpty"><i data-lucide="layers"></i><strong>Chưa có job</strong><span>Bấm Dựng video mới để bắt đầu.</span></div>
+                <div class="card job" id="paNenJob">
+                  <div class="vframe" id="paJobFrame" title="Khung hình mới nhất của bản nháp"></div>
+                  <div class="job-main">
+                    <div class="job-title" id="paJobTitle"></div>
+                    <div class="stage-txt" id="paJobStage"></div>
+                    <div class="bar-l"><i id="paJobBar"></i></div>
+                    <div class="meta" id="paJobMeta"></div>
+                    <div class="step-list" id="paJobSteps"></div>
+                    <div class="job-btns">
+                      <button class="btn btn-primary" id="btnPaOpenHien" title="Mở job này ở chế độ Hiện"><i data-lucide="monitor-play"></i><span>Mở ở chế độ Hiện</span></button>
+                      <button class="btn btn-danger-soft" id="btnPaStop" title="Dừng agent, giữ bản dựng để sửa tiếp"><i data-lucide="circle-stop"></i><span>Dừng</span></button>
+                      <button class="btn btn-ghost" id="btnPaLibrary" title="Mở Thư viện"><i data-lucide="images"></i><span>Mở trong Thư viện</span></button>
+                    </div>
+                  </div>
+                </div>
+                <details class="card dx log" open>
+                  <summary>
+                    <span class="dx-title"><i data-lucide="activity"></i>Diễn biến</span>
+                    <span class="grow"></span>
+                    <i data-lucide="chevron-down" class="chev"></i>
+                  </summary>
+                  <div class="dx-body"><div class="log-list" id="paLog"></div></div>
+                </details>
+              </div>
+              <div class="nen-r">
+                <div class="card pa-queue">
+                  <div class="card-head">
+                    <span class="card-title"><i data-lucide="list-checks"></i>Hàng đợi</span>
+                    <span class="hint" title="Mỗi lúc chỉ render một job nặng trên toàn máy"><i data-lucide="info"></i></span>
+                  </div>
+                  <div id="paQueue" class="q-list"></div>
+                </div>
+                <div class="card pa-nen-composer">
+                  <div class="composer">
+                    <div class="row">
+                      <input class="input" id="paNenInput" placeholder="Bảo agent sửa job đang chạy…" />
+                      <button class="icon-btn solid" id="btnPaNenSend" title="Gửi"><i data-lucide="send"></i></button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
-          <div class="timeline-later" title="Chỗ dành cho timeline nhiều track kiểu CapCut, làm sau"><i data-lucide="layers"></i>Timeline — làm sau</div>
+          <!-- dựng tay (giao diện cũ, post.js) -->
+          <div class="post-manual hidden" id="postManual">
+            <header class="topbar">
+              <div class="topbar-left">
+                <h1 class="view-title">Hậu kỳ</h1>
+                <span class="new-pill" style="align-self: center">Mới</span>
+                <div class="stat-inline"><span><strong id="postStatClips">0</strong> clip</span><span><strong id="postStatTime">0:00</strong></span></div>
+              </div>
+              <div class="topbar-actions">
+                <button class="btn btn-ghost" id="btnPostAgent" title="Về màn agent dựng"><i data-lucide="bot"></i><span class="lbl">Agent dựng</span></button>
+                <button class="btn" id="btnPostPreview" title="Dựng nhanh bản xem thử, chưa lưu"><i data-lucide="circle-play"></i><span class="lbl">Xem thử</span></button>
+                <button class="btn btn-primary" id="btnPostExport" title="Xuất MP4 vào Thư viện · clip gốc giữ nguyên"><i data-lucide="download"></i><span class="lbl">Xuất MP4</span></button>
+              </div>
+            </header>
+
+            <div class="src-bar">
+              <div class="seg" role="group" id="postSrcSeg">
+                <button class="seg-btn is-active" data-post-src="row" title="Clip của một luồng trong Sản xuất"><i data-lucide="layout-list"></i>Luồng</button>
+                <button class="seg-btn" data-post-src="media" title="Video trong Thư viện"><i data-lucide="images"></i>Thư viện</button>
+              </div>
+              <select class="select" id="postSrcSelect" title="Chọn luồng"></select>
+              <button class="btn" id="btnPostImport" title="Nhập clip MP4 từ máy"><i data-lucide="upload"></i><span>Nhập</span></button>
+              <input type="file" id="postImportInput" accept="video/mp4,video/webm" multiple hidden />
+            </div>
+
+            <div class="post-grid">
+              <div class="post-left">
+                <div class="card">
+                  <div class="card-head">
+                    <span class="card-title"><i data-lucide="film"></i>Clip</span>
+                    <span class="hint" title="Kéo tay nắm để đổi thứ tự · bấm kéo để cắt đầu / đuôi · bấm biểu tượng giữa 2 clip để đổi kiểu nối"><i data-lucide="info"></i></span>
+                  </div>
+                  <div class="clip-rows" id="postClipRows"></div>
+                </div>
+
+                <details class="card dx" id="postAudio">
+                  <summary>
+                    <span class="dx-title"><i data-lucide="music"></i>Âm thanh</span>
+                    <span class="chips" id="postAudioChips"></span>
+                    <span class="grow"></span>
+                    <i data-lucide="chevron-down" class="chev"></i>
+                  </summary>
+                  <div class="dx-body">
+                    <div class="audio-grid">
+                      <label class="check"><input type="checkbox" id="postMusicOn" checked /><span>Nhạc nền</span></label>
+                      <div class="audio-ctl">
+                        <select class="select" id="postMusic" title="Nhạc CC0 có sẵn"></select>
+                        <button class="icon-btn sm" id="btnPostMusicPlay" title="Nghe thử"><i data-lucide="play"></i></button>
+                        <span class="vol" title="Âm lượng nhạc nền (50% = mức chuẩn)"><i data-lucide="volume-2"></i><input type="range" id="postVolume" min="0" max="100" value="50" /><span id="postVolumeText">50%</span></span>
+                        <label class="check" title="Nhạc tự nhỏ lại khi nhân vật nói"><input type="checkbox" id="postDuck" checked /><span>Tự hạ</span></label>
+                      </div>
+                      <span class="field-label">SFX</span>
+                      <div class="audio-ctl">
+                        <label class="check" title="Tiếng whoosh ngắn ở mỗi mối nối"><input type="checkbox" id="postWhoosh" checked /><span>Whoosh</span></label>
+                        <label class="check" title="Tiếng chime ở cảnh kêu gọi cuối"><input type="checkbox" id="postChime" checked /><span>Chime</span></label>
+                      </div>
+                      <label class="switch" title="Đọc lại thoại mọi clip bằng cùng một giọng mẫu (OmniVoice)"><input type="checkbox" id="postVoiceLock" /><span>Khóa giọng</span></label>
+                      <div class="audio-ctl">
+                        <select class="select" id="postVoice" title="Giọng mẫu trong ~/Voice_Clone"></select>
+                        <button class="icon-btn sm" id="btnPostVoicePlay" title="Nghe thử giọng"><i data-lucide="play"></i></button>
+                      </div>
+                    </div>
+                  </div>
+                </details>
+              </div>
+
+              <div class="card">
+                <div class="card-head"><span class="card-title"><i data-lucide="monitor"></i>Xem trước</span><span class="muted-badge">9:16</span></div>
+                <div class="phone">
+                  <video id="postPlayer" playsinline preload="metadata"></video>
+                  <button class="play" id="btnPostPlay" title="Phát"><i data-lucide="play"></i></button>
+                </div>
+                <div class="scrub"><span id="postPlayerNow">0:00</span><span class="bar"><i id="postPlayerBar"></i></span><span id="postPlayerEnd">0:00</span></div>
+                <div class="post-job hidden" id="postJob"><span id="postJobText"></span><span class="bar"><i id="postJobBar"></i></span></div>
+              </div>
+            </div>
+
+            <div class="timeline-later" title="Chỗ dành cho timeline nhiều track kiểu CapCut, làm sau"><i data-lucide="layers"></i>Timeline — làm sau</div>
+          </div>
         </section>
 
         <!-- VIEW: KOL -->
@@ -1046,11 +1197,16 @@
     <input type="file" id="hiddenProductImageInput" accept="image/*" style="display: none" />
 
     <div class="toast-container" id="toastContainer"></div>
+    <div class="job-peek hidden" id="paPeek" title="Bấm để mở job ở chế độ Nền">
+      <div class="nm"><b id="paPeekTitle"></b><span id="paPeekStage"></span><div class="bar-l"><i id="paPeekBar"></i></div></div>
+      <i data-lucide="chevron-right"></i>
+    </div>
 
     <script src="/assets/ui.js"></script>
     <script src="/assets/ai-quota.js"></script>
     <script src="/renderer.js"></script>
     <script src="/assets/post.js"></script>
+    <script src="/assets/post-agent.js"></script>
     <script src="/assets/director.js"></script>
     <script src="/assets/clips.js"></script>
     <script src="/assets/script-ai.js"></script>
