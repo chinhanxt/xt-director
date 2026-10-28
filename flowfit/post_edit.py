@@ -603,8 +603,9 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
             done.append((op, dump(edit)))
         return done
 
-    def commit(edit_id: str, done: list[tuple[Op, dict]], by: str) -> dict:
-        """Ghi các thao tác đã tính bằng plan() vào ops.jsonl + edit.json, phát sự kiện op cho từng cái."""
+    def commit(edit_id: str, done: list[tuple[Op, dict]], by: str, **extra) -> dict:
+        """Ghi các thao tác đã tính bằng plan() vào ops.jsonl + edit.json, phát sự kiện op cho từng cái.
+        extra (agent, #109): {item, use} của mục thư viện sinh ra thao tác, đi kèm sự kiện op."""
         f = folder(edit_id)
         at = time.strftime('%Y-%m-%dT%H:%M:%S%z')
         with (f / 'ops.jsonl').open('a') as out:
@@ -614,7 +615,7 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         write_json(f / 'edit.json', done[-1][1])
         log = log_of(edit_id)
         for op, state in done:
-            log.emit('op', {'rev': state['rev'], 'op': op.model_dump(by_alias=True), 'edit': state, 'by': by})
+            log.emit('op', {'rev': state['rev'], 'op': op.model_dump(by_alias=True), 'edit': state, 'by': by, **extra})
         return done[-1][1]
 
     @router.post('/edits/{edit_id}/ops')

@@ -16,6 +16,8 @@ import sys
 import threading
 from pathlib import Path
 
+import post_library
+
 SKILLS = Path(__file__).resolve().parent / 'skills' / 'post'
 RULES = SKILLS / 'router-rules.json'
 EMBED_REPO = os.environ.get('FLOWFIT_EMBED_REPO', 'Xenova/multilingual-e5-small')
@@ -206,9 +208,9 @@ def wants_light(text: str) -> bool:
 def light_prompt(text: str, picks: list[dict], summary: dict, ops_spec: str) -> str:
     lines = '\n'.join(f"- {r['id']}: {r['name']} — {r['when']}" for r in picks) or '- (không có)'
     return f"""Bạn là bộ điều phối của agent dựng video. Quyết định yêu cầu mới nhất của chinhan cần làm thế nào.
-- "direct": yêu cầu nhỏ, làm được ngay bằng 1–3 thao tác trên bản dựng hiện tại (bỏ nhạc, chữ to hơn, đổi hook,
-  đổi kiểu phụ đề, xoá một chữ…). Trả luôn `ops`.
-- "plan": việc lớn (dựng lại, đổi mẫu, nhiều bước, cần xem hình) → model lớn làm. `ops` rỗng.
+- "direct": yêu cầu nhỏ, làm được ngay bằng 1–3 mục thư viện / thao tác trên bản dựng hiện tại (thêm hook, bỏ nhạc,
+  chữ to hơn, đổi kiểu phụ đề, xoá một chữ…). Trả luôn `use` / `ops`.
+- "plan": việc lớn (dựng lại, đổi mẫu, nhiều bước, cần xem hình) → model lớn làm. `use`, `ops` rỗng.
 Chọn trong danh sách công thức dưới những id liên quan (tối đa 5).
 
 ## Yêu cầu
@@ -220,11 +222,13 @@ Chọn trong danh sách công thức dưới những id liên quan (tối đa 5)
 ## Công thức gợi ý
 {lines}
 
-{ops_spec}
-Bỏ nhạc: {{"op": "audio.set", "music": ""}} (chuỗi rỗng; `null` nghĩa là giữ nguyên bài đang dùng).
+{post_library.brief()}
 
-Trả về DUY NHẤT một khối ```json:
-{{"route": "direct" | "plan", "recipes": ["id", ...], "ops": [...], "say": "một câu ngắn tiếng Việt"}}"""
+{ops_spec}
+Bỏ nhạc: {{"use": [{{"item": "nhanh-bo-nhac"}}]}} hoặc {{"op": "audio.set", "music": ""}} (`null` là giữ bài đang dùng).
+
+Trả về DUY NHẤT một khối ```json (route direct: `use` áp trước, rồi tới `ops`):
+{{"route": "direct" | "plan", "recipes": ["id", ...], "use": [...], "ops": [...], "say": "một câu ngắn tiếng Việt"}}"""
 
 
 async def dispatch(prompt: str, call, known: set[str], models: list[str]) -> dict | None:
@@ -238,9 +242,10 @@ async def dispatch(prompt: str, call, known: set[str], models: list[str]) -> dic
         if not isinstance(data, dict) or data.get('route') not in ('direct', 'plan'):
             continue
         ops = data.get('ops') if isinstance(data.get('ops'), list) else []
+        use = data.get('use') if isinstance(data.get('use'), list) else []
         picked = [r for r in data.get('recipes') or [] if isinstance(r, str) and r in known]
-        return {'route': data['route'], 'recipes': picked, 'ops': ops, 'say': str(data.get('say') or '').strip(),
-                'model': model}
+        return {'route': data['route'], 'recipes': picked, 'use': use, 'ops': ops,
+                'say': str(data.get('say') or '').strip(), 'model': model}
     return None
 
 

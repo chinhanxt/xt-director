@@ -167,7 +167,13 @@ function fakeFlowfit(mediaDir, finalFile) {
       send(404, { detail: "Not Found" });
     });
   });
-  return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, calls, push, state, streams, port: srv.address().port })));
+  // agent giả (#109): áp op lên bản server rồi phát sự kiện op như post_agent (by agent, kèm item / use của mục thư viện)
+  const agent = (o, item, use) => {
+    state.rev += 1;
+    state.edit = { ...apply(clone(state.edit), o), rev: state.rev };
+    push("op", { rev: state.rev, op: o, edit: clone(state.edit), by: "agent", ...(item ? { item, use } : {}) });
+  };
+  return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, calls, push, agent, state, streams, port: srv.address().port })));
 }
 
 async function freePort() {
@@ -505,6 +511,137 @@ async function main() {
       assert.deepStrictEqual(errors, []);
       assert.strictEqual(chatCalls(), 0);
     });
+
+    // ---------- #109: agent thao tác qua thư viện (mockup 09c) ----------
+    const LT = "window.PostTimeline.state";
+    const inside = (p, r, pad = 2) => p.x >= r.l - pad && p.x <= r.r + pad && p.y >= r.t - pad && p.y <= r.b + pad;
+    const layerRect = () => rect("#paCurLayer");
+    const fresh = async () => {
+      // bản dựng mới tinh (3 clip, chưa chữ / phụ đề) trên cùng EDIT: agent giả áp tiếp lên đó
+      const e = fake.state.edit;
+      Object.assign(e, { texts: [], captions: [], fx: [], caption_style: {}, joins: e.clips.slice(1).map(() => ({ type: "cut" })), clips: e.clips.slice(0, 3) });
+      e.audio.music = "";
+      fake.state.analyzed = true;
+      await ev(`window.PostTimeline.load(${JSON.stringify({ ...fake.state.edit, rev: fake.state.rev })}); window.PostAgent.state.job.items=[]; window.PostAgent.state.job.status='idle'`);
+    };
+    const frames = [];
+    const rec = { on: false };
+    on((m) => {
+      if (m.method !== "Page.screencastFrame") return;
+      send("Page.screencastFrameAck", { sessionId: m.params.sessionId }).catch(() => {});
+      if (rec.on) frames.push({ t: m.params.metadata.timestamp, data: m.params.data });
+    });
+    // một lần kéo thả của agent: đợi ô bay lên (ghost), kiểm khối chưa có, đợi thả; trả lần diễn cuối cùng
+    const dragOnce = async (count, before) => {
+      await waitFor(`document.querySelector('.lib-ghost.agent')`, 8000);
+      assert.strictEqual(await ev(`return ${count}`), before, "khối chỉ hiện sau khi thả");
+      await waitFor(`!document.querySelector('.lib-ghost.agent') && !${LT}.acting && !${LT}.queue.length`, 8000);
+      return ev(`const m=${LT}.stats.moves.at(-1); return {action:m.action,item:m.item,from:m.dragFrom,to:m.dragTo,first:m.frames[m.trailFrom],last:m.frames.at(-1)}`);
+    };
+
+    await check("agent dùng thư viện (#109): op có item → mở tab, con trỏ từ ô Hook / K01 kéo xuống đúng track, khối hiện sau khi thả; chat một dòng mỗi việc", async () => {
+      await ev(`document.documentElement.dataset.theme='dark'; localStorage.setItem('pa.cursorTrail','1'); document.querySelector('#paTlSpeed [data-speed="1"]').click()`);
+      await fresh();
+      await ev(`window.PostTimeline.seek(1.2)`); // khung xem trước thấy hook khi agent thêm
+      await tab("nguon");
+      await sleep(300);
+      if (OUT) await send("Page.startScreencast", { format: "jpeg", quality: 80, maxWidth: W, maxHeight: H, everyNthFrame: 1 }), (rec.on = true);
+      await sleep(600);
+      await ev(`document.querySelector('#paInput').value='Thêm hook'; document.querySelector('#btnPaSend').click()`);
+      await sleep(900);
+      fake.push("say", { text: "Thêm hook 2 giây đầu." });
+      fake.agent({ op: "text.add", t0: 0, t1: 2.1, text: "Ai dáng nhỏ coi nè", pos: "top", style: { role: "hook" } }, "chu-hook", 0);
+      await waitFor(`document.querySelector('[data-lib-tab="chu"]').classList.contains('on')`, 5000);
+      const hookTile = await rect('#paLibBody [data-item="chu-hook"] .face');
+      const L0 = await layerRect();
+      const m1 = await dragOnce(`document.querySelectorAll('#paTlTracks .tc.txt').length`, 0);
+      fake.push("done", { agent: true, file: null, summary: "Đã thêm hook.", passed: null, rounds: 0 });
+      const txt = await rect('#paTlTracks .track[data-track="txt"]');
+      const abs = (p) => ({ x: p.x + L0.l, y: p.y + L0.t });
+      assert.strictEqual(m1.action, "lib");
+      assert.ok(inside(abs(m1.from), hookTile) && inside(abs(m1.first), hookTile, 6), `đầu đường đi phải ở ô Hook: ${JSON.stringify(m1.from)}`);
+      assert.ok(inside(abs(m1.to), txt) && inside(abs(m1.last), txt, 6), `cuối đường đi phải ở track Chữ: ${JSON.stringify(m1.to)}`);
+      assert.strictEqual(await ev(`return document.querySelectorAll('#paTlTracks .tc.txt').length`), 1);
+      await sleep(900);
+
+      await ev(`document.querySelector('#paInput').value='Tạo phụ đề karaoke'; document.querySelector('#btnPaSend').click()`);
+      await sleep(900);
+      fake.push("step", { text: "Lên kịch bản dựng…" });
+      fake.push("say", { text: "Đã chép lời 3 clip. Đặt K01 lên track Phụ đề." });
+      fake.agent({ op: "caption.from_words", style: "K01" }, "K01", 0);
+      setTimeout(() => fake.agent({ op: "caption.style", style: { style: "K01" } }, "K01", 0), 150);
+      await waitFor(`document.querySelector('[data-lib-tab="phu-de"]').classList.contains('on')`, 5000);
+      const k01 = await rect('#paLibBody [data-item="phu-de-k01"] .face');
+      await waitFor(`/Đang kéo K01 vào Phụ đề/.test(document.querySelector('#paMsgs').textContent)`, 5000);
+      const m2 = await dragOnce(`document.querySelectorAll('#paTlTracks .tc.cap').length`, 0);
+      await waitFor(`${LT}.edit.caption_style.style==='K01' && ${LT}.rev===${fake.state.rev}`);
+      fake.push("done", { agent: true, file: null, summary: "Xong.", passed: null, rounds: 1 });
+      const cap = await rect('#paTlTracks .track[data-track="cap"]');
+      assert.ok(inside(abs(m2.from), k01) && inside(abs(m2.first), k01, 6), `đầu đường đi phải ở ô K01: ${JSON.stringify(m2.from)}`);
+      assert.ok(inside(abs(m2.to), cap) && inside(abs(m2.last), cap, 6), `cuối đường đi phải ở track Phụ đề: ${JSON.stringify(m2.to)}`);
+      assert.strictEqual(await ev(`return document.querySelectorAll('#paTlTracks .tc.cap').length`), 6);
+      assert.strictEqual(await ev(`return ${LT}.stats.moves.filter(m=>m.item==='phu-de-k01').length`), 1, "K01 mở thành 2 op nhưng chỉ kéo một lần");
+      await sleep(1500);
+      if (OUT) (rec.on = false), await send("Page.stopScreencast");
+      const lines = await ev(`return [...document.querySelectorAll('#paMsgs .op')].map(o=>o.className+'|'+o.querySelector('.t').textContent.trim())`);
+      assert.deepStrictEqual(lines, ["op act done|Đã thêm hook · 2,1 s", "op act done|Đã tạo phụ đề K01 · 6 câu"]);
+      assert.strictEqual(await ev(`return document.querySelectorAll('#paMsgs [data-pa-undo]').length`), 1);
+      assert.strictEqual(await ev(`const c=document.querySelector('#paCur'); return c.classList.contains('hidden')`), true, "xong thì con trỏ ẩn");
+    });
+
+    await check(`"Dừng khi tôi chạm chuột" (tắt mặc định): bật, bấm chuột giữa lúc diễn → các op còn lại áp ngay, con trỏ ẩn`, async () => {
+      assert.strictEqual(await ev(`return document.querySelector('#paCurStopOn').checked`), false);
+      await ev(`document.querySelector('#btnTlGear').click()`);
+      await ev(`const c=document.querySelector('#paCurStopOn'); c.checked=true; c.dispatchEvent(new Event('change',{bubbles:true}))`);
+      await ev(`document.querySelector('#btnTlGear').click()`);
+      assert.strictEqual(await ev(`return localStorage.getItem('pa.cursorStop')`), "1");
+      await fresh();
+      fake.agent({ op: "text.add", t0: 0, t1: 2.1, text: "Ai dáng nhỏ coi nè", pos: "top", style: { role: "hook" } }, "chu-hook", 0);
+      fake.agent({ op: "text.add", t0: 6, t1: 9, text: "Xem giỏ hàng nha", pos: "bottom", style: { role: "cta" } }, "chu-cta", 1);
+      fake.agent({ op: "fx.add", t0: 1, t1: 1.8, block: "organic-light-leak-overlay" }, "fx-organic-light-leak-overlay", 2);
+      fake.agent({ op: "audio.set", music: "music-lofi-tea", duck: true }, "nhac-lofi-tea", 3);
+      await waitFor(`document.querySelector('.lib-ghost.agent')`, 8000);
+      // đo trong trang: process test còn dựng HTML xem trước bằng execFileSync (chặn vòng sự kiện của chính test)
+      await ev(`window.__t0=performance.now(); window.__dt=-1; const iv=setInterval(()=>{ if(!${LT}.acting && !${LT}.queue.length && ${LT}.rev===${fake.state.rev}) window.__dt=performance.now()-window.__t0, clearInterval(iv) }, 5)`);
+      await mouse("mousePressed", 1100, 420);
+      await mouse("mouseReleased", 1100, 420);
+      await waitFor(`!${LT}.acting && !${LT}.queue.length && ${LT}.rev===${fake.state.rev}`, 3000);
+      const s = await ev(`return {cur:document.querySelector('#paCur').classList.contains('hidden'), ghost:Boolean(document.querySelector('.lib-ghost.agent')),
+        txt:document.querySelectorAll('#paTlTracks .tc.txt').length, fx:document.querySelectorAll('#paTlTracks .tc.fx').length, music:${LT}.edit.audio.music, moves:${LT}.stats.moves.filter(m=>m.item==='chu-cta').length}`);
+      assert.deepStrictEqual(s, { cur: true, ghost: false, txt: 2, fx: 1, music: "music-lofi-tea", moves: 0 });
+      const dt = await ev(`return window.__dt`);
+      assert.ok(dt >= 0 && dt < 400, `áp ngay sau khi bấm: ${dt} ms`);
+      await ev(`localStorage.removeItem('pa.cursorStop')`);
+    });
+
+    await check("Âm thanh: công tắc Tự hạ nhạc khi có thoại gửi audio.set duck", async () => {
+      await tab("am-thanh");
+      await waitFor(`document.querySelector('#paLibDuck')`);
+      const n = opsCalls().length;
+      await ev(`const c=document.querySelector('#paLibDuck'); c.checked=false; c.dispatchEvent(new Event('change',{bubbles:true}))`);
+      await waitFor(`${LT}.edit.audio.duck===false`);
+      assert.deepStrictEqual(opsCalls().slice(n), [{ ops: [{ op: "audio.set", duck: false }], by: "user" }]);
+    });
+
+    await check("#109: không lỗi JS", async () => assert.deepStrictEqual(errors, []));
+
+    if (OUT && frames.length) {
+      // quay màn hình: khung screencast → mp4 theo đúng mốc giờ (concat demuxer + duration)
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e2e109-rec-"));
+      let list = "";
+      frames.forEach((f, i) => {
+        const name = path.join(dir, `f${String(i).padStart(4, "0")}.jpg`);
+        fs.writeFileSync(name, Buffer.from(f.data, "base64"));
+        const d = i + 1 < frames.length ? frames[i + 1].t - f.t : 0.5;
+        list += `file '${name}'\nduration ${Math.max(0.001, d).toFixed(3)}\n`;
+      });
+      list += `file '${path.join(dir, `f${String(frames.length - 1).padStart(4, "0")}.jpg`)}'\n`;
+      fs.writeFileSync(path.join(dir, "list.txt"), list);
+      const mp4 = path.join(OUT, "109-agent-thu-vien.mp4");
+      execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", path.join(dir, "list.txt"), "-vf", "fps=30,scale=1280:-2", "-c:v", "libx264", "-pix_fmt", "yuv420p", mp4]);
+      console.log(`# quay: ${frames.length} khung · ${(frames.at(-1).t - frames[0].t).toFixed(1)} s → ${mp4}`);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   } finally {
     try { ws.close(); } catch {}
     chrome.kill("SIGTERM");

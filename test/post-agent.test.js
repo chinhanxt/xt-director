@@ -98,3 +98,16 @@ test("undoOps: đủ số undo của bước; modelLabel", () => {
   assert.strictEqual(A.modelLabel("gemini-3.8-flash-high"), "Gemini");
   assert.strictEqual(A.modelLabel(""), "Antigravity");
 });
+
+test("reduce: op có item (#109) gộp thành một dòng act cho cả mục, không cộng vào bước", () => {
+  const job = A.newJob({ id: "e3" }, "running");
+  A.reduce(job, { id: 1, event: "step", data: { text: "Lên kịch bản dựng…" } });
+  A.reduce(job, { id: 2, event: "op", data: { rev: 1, op: { op: "caption.from_words", style: "K01" }, item: "K01", use: 0, edit: { captions: [{}] } } });
+  A.reduce(job, { id: 3, event: "op", data: { rev: 2, op: { op: "caption.style", style: { style: "K01" } }, item: "K01", use: 0, edit: { captions: [{}] } } });
+  A.reduce(job, { id: 4, event: "op", data: { rev: 3, op: { op: "text.add", t0: 0, t1: 2.1 }, item: "chu-hook", use: 1, edit: {} } });
+  const acts = job.items.filter((it) => it.kind === "act");
+  assert.deepStrictEqual(acts.map((a) => [a.item, a.ops, a.revs]), [["K01", 2, [1, 2]], ["chu-hook", 1, [3]]]);
+  assert.strictEqual(job.applied, 3);
+  assert.strictEqual(A.steps(job)[0].ops, 0);
+  assert.deepStrictEqual(A.undoOps(acts[0]), [{ op: "undo" }, { op: "undo" }]);
+});

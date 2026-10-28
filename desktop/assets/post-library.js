@@ -40,8 +40,33 @@
   const TRACK_OF = { chu: "txt", "phu-de": "cap", "hieu-ung": "fx", chuyen: "vid", "am-thanh": "au", nguon: "vid" };
   const accepts = (tab, track) => tab === "mau" || TRACK_OF[tab] === track;
 
+  // Mục theo id; không có thì theo kiểu phụ đề ("K01" → phu-de-k01), như flowfit/post_library.py find().
+  const find = (items, key) =>
+    (items || []).find((it) => it.id === key) || (items || []).find((it) => it.style && String(it.style).toUpperCase() === String(key || "").toUpperCase());
+
+  // Một dòng trong khung chat cho việc agent làm bằng mục thư viện (#109, mockup 09c): "Đã thêm hook · 2,1 s".
+  // ops: các thao tác của mục (đã áp), edit: bản dựng sau cùng; now: đang kéo, chưa thả.
+  const TRACK_NAME = { txt: "Chữ", cap: "Phụ đề", fx: "Hiệu ứng", vid: "Video", au: "Âm thanh" };
+  const lc = (s) => (/^\p{Lu}\p{Ll}/u.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+  const sec = (x) => `${(Math.round(x * 10) / 10).toFixed(1).replace(".", ",")} s`;
+  function actLine(it, ops, edit, now) {
+    const caps = (ops || []).some((o) => o.op === "caption.from_words");
+    const style = (ops || []).map((o) => o.style?.style || (typeof o.style === "string" ? o.style : "")).find(Boolean) || it.style || "";
+    const short = it.tab === "phu-de" ? style || "phụ đề" : it.name;
+    if (now) return { text: `Đang kéo ${short} vào ${TRACK_NAME[TRACK_OF[it.tab] || "cap"]}`, detail: "" };
+    const span = (ops || []).find((o) => o.t0 != null && o.t1 != null);
+    const scale = (ops || []).find((o) => o.op === "caption.style" && o.style?.scale != null && it.tab === "nhanh");
+    if (caps && it.tab !== "mau") return { text: `Đã tạo phụ đề ${style}`, detail: `${(edit?.captions || []).length} câu` };
+    if (scale) return { text: "Đã tăng cỡ phụ đề", detail: `${String(scale.style.scale).replace(".", ",")}×` };
+    const text = {
+      chu: `Đã thêm ${lc(it.name)}`, "phu-de": `Đã đổi phụ đề sang ${style}`, "hieu-ung": `Đã thêm hiệu ứng ${lc(it.name)}`,
+      chuyen: `Đã đặt chuyển cảnh ${lc(it.name)}`, "am-thanh": it.group === "Nhạc" ? `Đã thêm nhạc ${it.name}` : `Đã bật ${lc(it.name)}`, mau: `Đã áp mẫu ${it.name}`,
+    }[it.tab] || `Đã ${lc(it.name)}`;
+    return { text, detail: span ? sec(span.t1 - span.t0) : "" };
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { resolve, accepts, TRACK_OF };
+    module.exports = { resolve, accepts, TRACK_OF, find, actLine };
     return;
   }
 
@@ -57,7 +82,7 @@
   const TABS = [["nguon", "Nguồn", "folder-open"], ["chu", "Chữ", "type"], ["phu-de", "Phụ đề", "captions"], ["hieu-ung", "Hiệu ứng", "sparkles"],
     ["chuyen", "Chuyển cảnh", "arrow-left-right"], ["am-thanh", "Âm thanh", "music"], ["mau", "Mẫu", "layout-template"]];
   const st = { lib: null, tab: "nguon", src: "row", q: "", audio: null, playing: "", loading: null };
-  const byId = (id) => (st.lib?.items || []).find((it) => it.id === id);
+  const byId = (id) => find(st.lib?.items, id);
   const items = (tab) => (st.lib?.items || []).filter((it) => it.tab === tab);
   const edit = () => tl()?.state.edit || null;
   const GRIP = `<span class="grip" title="Kéo vào timeline">${ic("grip-vertical")}</span>`;
@@ -435,7 +460,22 @@
     if (!st.lib && (await load())) paint();
   }
 
-  window.PostLibrary = { show, paint, refresh, run, chip, load, state: st, resolve };
+  // agent (#109): mở đúng tab rồi lấy ô của mục để con trỏ agent bay tới, kéo xuống timeline
+  function showTab(k) {
+    if (st.tab === k && !st.q) return;
+    st.tab = k;
+    st.q = "";
+    $("#paLibSearch").value = "";
+    paint();
+  }
+  function tileOf(id) {
+    const it = byId(id);
+    const n = it && document.querySelector(`#paLibBody [data-item="${CSS.escape(it.id)}"]`);
+    if (n) n.scrollIntoView({ block: "nearest" });
+    return n || null;
+  }
+
+  window.PostLibrary = { show, paint, refresh, run, chip, load, state: st, resolve, byId, showTab, tile: tileOf, actLine, TRACK_OF };
   document.addEventListener("DOMContentLoaded", () => {
     if (!$("#paRail")) return;
     bind();

@@ -357,3 +357,31 @@ def test_edit_opened_without_template_or_caption_style_still_chats(server, fakes
         assert [t['text'] for t in client.get(f'/api/post/edits/{eid}').json()['texts']] == ['Ai dáng nhỏ coi nè']
         router = next(e for e in evs if e['event'] == 'step' and 'router' in e['data'])
         assert router['data']['router']['route'] in ('plan', 'old', 'direct')
+
+
+def test_use_library_item_expands_to_ops_and_op_events_carry_item(api, fakes):
+    """#109: agy giả trả `use: [{item: "K01", at: 0}]` → server áp caption.from_words kiểu K01; sự kiện op có item."""
+    client, server, eid = api
+    fakes['replies'] = ['```json\n' + json.dumps({'say': 'Đặt phụ đề K01.', 'use': [{'item': 'K01', 'at': 0},
+                        {'item': 'chu-hook', 'at': 0, 'params': {'text': 'Váy lụa xanh'}}],
+                        'ops': [{'op': 'audio.set', 'music': ''}]}, ensure_ascii=False) + '\n```']
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng lại cả video với phụ đề karaoke và hook thật đẹp nha bạn ơi'})
+    evs = wait_agent(server, eid)
+    assert evs[-1]['event'] == 'done', evs[-1]
+    ops = [e['data'] for e in evs if e['event'] == 'op' and e['data']['rev'] > 1]
+    assert [(d['op']['op'], d.get('item'), d.get('use')) for d in ops] == [
+        ('caption.from_words', 'K01', 0), ('caption.style', 'K01', 0), ('text.add', 'chu-hook', 1), ('audio.set', None, None)]
+    assert ops[0]['op']['style'] == 'K01'
+    edit = client.get(f'/api/post/edits/{eid}').json()
+    assert [c['text'] for c in edit['captions']] == ['Xin chào'] and edit['caption_style']['style'] == 'K01'
+    assert edit['texts'][0]['text'] == 'Váy lụa xanh' and edit['texts'][0]['t0'] == 0
+    assert 'K01 Karaoke' in fakes['agent'][0]['prompt'] and '"use"' in fakes['agent'][0]['prompt']
+
+
+def test_unknown_library_item_goes_back_to_agent_as_422(api, fakes):
+    client, server, eid = api
+    fakes['replies'] = ['```json\n{"say": "Thêm.", "use": [{"item": "khong-co"}]}\n```', reply('Thêm hook.', [HOOK])]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng lại cả video với một hook thật đẹp ở đầu nha bạn ơi'})
+    evs = wait_agent(server, eid)
+    assert evs[-1]['event'] == 'done' and len(fakes['agent']) == 2
+    assert "không có mục thư viện 'khong-co'" in fakes['agent'][1]['prompt']
