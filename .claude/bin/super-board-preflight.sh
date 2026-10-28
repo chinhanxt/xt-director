@@ -81,8 +81,11 @@ for n in ${ISSUES//,/ }; do
   TARGETS=$(jq -c --argjson one "$one" '. + [$one]' <<<"$TARGETS")
 done
 
-jq -n --argjson targets "$TARGETS" --argjson merged "$MERGED" --argjson open "$OPEN" \
-      --argjson closed "$CLOSED" --argjson cards "$CARDS" --arg files "$FILES" \
+# Big PR / issue lists go through files: --argjson hits "Argument list too long" (ARG_MAX).
+PF_TMP=$(mktemp -d); trap 'rm -rf "$PF_TMP"' EXIT
+printf '%s' "$MERGED" > "$PF_TMP/merged"; printf '%s' "$OPEN" > "$PF_TMP/open"; printf '%s' "$CLOSED" > "$PF_TMP/closed"
+jq -n --argjson targets "$TARGETS" --rawfile merged_raw "$PF_TMP/merged" --rawfile open_raw "$PF_TMP/open" \
+      --rawfile closed_raw "$PF_TMP/closed" --argjson cards "$CARDS" --arg files "$FILES" \
       --argjson th "$THRESHOLD" '
   def stop: ["the","and","for","with","from","into","when","that","this","add","fix","make","use","should","not","are","can","new"];
   def toks: ascii_downcase | [scan("[a-z0-9]+")] | map(select(length > 2)) | . - stop | unique;
@@ -102,6 +105,7 @@ jq -n --argjson targets "$TARGETS" --argjson merged "$MERGED" --argjson open "$O
         | ([ $t | to_entries[] | select(.value | test("^##[ \t]")) | .key ] | first) as $e
         | (if $e == null then $t else $t[:$e] end) | any(.[]; test("^[ \t]*[-*][ \t]+\\S")) end;
 
+  ($merged_raw | fromjson) as $merged | ($open_raw | fromjson) as $open | ($closed_raw | fromjson) as $closed |
   [ $targets[] | . as $i | $i.number as $n
     | ($i | fps) as $myfp
     | (if $files == "" then ($i | paths) else ($files / ",") end) as $mine
