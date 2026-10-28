@@ -62,3 +62,4 @@
 2. Chạy thử Muse thật: Đạo diễn AI (có / không tích Muse ghép), Làm lại 1 clip, Tự làm lại clip chưa đạt (QC xem video).
 3. Chưa làm: tab Hậu kỳ mới theo `docs/PLAN-hau-ky.md` (chờ chinhan bảo chạy thử nghiệm H0); merge `staging` vào nhánh chính khi chinhan đồng ý.
 - 28/10 14:50 H0 OpenReel done (docs/super-board/runs/h0-openreel). Post skills v1 #77 merged. Preflight ARG_MAX fix 5babee7. #76 H1 core merged (8d10009) after 1 bounce.
+- 28/10 23:25 Hậu kỳ H2/H5 xong: #87 (3a41aaa), #94 (cf635bb), #100 (#102 419d5e5, #103 18c8e8b), #98 GPU render, #101 proxy nhớ trạng thái. Chạy thật 'bỏ nhạc': route direct, chọn skill 23 s + render ~110 s.
