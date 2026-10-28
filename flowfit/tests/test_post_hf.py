@@ -259,3 +259,12 @@ def test_draft_render_has_captions_aac_and_right_duration(api, clips, tmp_path):
             frame_at(out, t, Path(keep) / name)
     renders = [e['data'] for e in events_of(server, eid) if e['event'] == 'render']
     assert any(r.get('frame') for r in renders) and any(0 < r['progress'] < 1 for r in renders)
+
+
+def test_render_flags_gpu_default_and_cpu_switch(monkeypatch):
+    import post_hf
+    monkeypatch.delenv('POST_HF_GPU', raising=False)
+    monkeypatch.delenv('POST_HF_WORKERS', raising=False)
+    assert post_hf.render_flags() == ['--workers', '4', '--browser-gpu', '--gpu']  # đo 28/10: 84 s so với 197 s CPU
+    monkeypatch.setenv('POST_HF_GPU', '0')
+    assert post_hf.render_flags() == ['--workers', '1', '--no-browser-gpu']

@@ -182,7 +182,7 @@ html, body { width: %(w)spx; height: %(h)spx; overflow: hidden; background: #000
 #base { position: absolute; left: 0; top: 0; width: %(w)spx; height: %(h)spx; object-fit: cover; z-index: 1; }
 #stage { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform: scale(%(s)s);
   transform-origin: 0 0; z-index: 2; pointer-events: none; }
-.cap { position: absolute; left: 60px; width: 860px; bottom: 620px; text-align: center; overflow: visible; }
+.cap { position: absolute; left: 60px; width: 860px; bottom: 520px; text-align: center; overflow: visible; }
 .cap-in { display: inline-block; opacity: 0; line-height: 1.22; color: #fff; }
 .cap .w { display: inline-block; }
 .k01 .cap-in { background: rgba(17,17,17,.72); border-radius: 28px; padding: 18px 30px; font-weight: 700;
@@ -282,8 +282,13 @@ def cli(*args: str) -> list[str]:
     return [str(BIN), *args]
 
 
+NVIDIA = {'__NV_PRIME_RENDER_OFFLOAD': '1', '__GLX_VENDOR_LIBRARY_NAME': 'nvidia', '__VK_LAYER_NV_optimus': 'NVIDIA_only'}
+
+
 def env() -> dict:
-    return {**os.environ, **ENV}
+    """Laptop 2 GPU: POST_HF_NVIDIA=1 (mặc định khi có nvidia-smi) để Chrome vẽ bằng card NVIDIA (PRIME offload)."""
+    extra = NVIDIA if os.environ.get('POST_HF_NVIDIA', '1' if shutil.which('nvidia-smi') else '0') == '1' else {}
+    return {**os.environ, **ENV, **extra}
 
 
 def lint(project: Path) -> dict:
@@ -323,12 +328,21 @@ def latest_frame(out_dir: Path) -> Path | None:
     return frames[-1] if frames else None
 
 
-def render(project: Path, dst: Path, draft: bool, progress: Callable[[float, str, Path | None], None]) -> Path:
-    """Chạy `hyperframes render` (Chrome headless, 1 worker). Đọc dòng `@hf-progress` của CLI để báo tiến độ 0..1
+def render_flags(gpu: bool | None = None) -> list[str]:
+    """GPU (chinhan 28/10: máy có RTX 3050): Chrome vẽ bằng GPU + mã hoá NVENC, 2 worker. POST_HF_GPU=0 tắt."""
+    gpu = os.environ.get('POST_HF_GPU', '1') != '0' if gpu is None else gpu
+    if not gpu:
+        return ['--workers', '1', '--no-browser-gpu']
+    return ['--workers', os.environ.get('POST_HF_WORKERS', '4'), '--browser-gpu', '--gpu']
+
+
+def render(project: Path, dst: Path, draft: bool, progress: Callable[[float, str, Path | None], None],
+           gpu: bool | None = None) -> Path:
+    """Chạy `hyperframes render` (Chrome headless; GPU nếu được, lỗi thì chạy lại bằng CPU 1 worker). Đọc dòng `@hf-progress` của CLI để báo tiến độ 0..1
     và khung hình vừa chụp (khung ghi ra đĩa: tắt streaming encode để UI có ảnh xem trước)."""
     dst.parent.mkdir(parents=True, exist_ok=True)
     args = cli('render', str(project), '--output', str(dst), '--quality', 'draft' if draft else 'looks',
-               '--fps', str(FPS), '--workers', '1', '--no-browser-gpu')
+               '--fps', str(FPS), *render_flags(gpu))
     proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=project,
                             env={**env(), 'PRODUCER_ENABLE_STREAMING_ENCODE': 'false'})
     tail: list[str] = []
@@ -349,6 +363,9 @@ def render(project: Path, dst: Path, draft: bool, progress: Callable[[float, str
         stage = f"Render khung {info['done']}/{info['total']}" if info.get('code') == 'capture' else info.get('code', '')
         progress(min(float(info.get('pct', 0)), 100.0) / 100, stage, frame)
     if proc.wait() != 0 or not dst.is_file():
+        if '--gpu' in args:  # GPU / NVENC lỗi: chạy lại đường CPU cũ
+            progress(0.0, 'GPU lỗi, render lại bằng CPU', None)
+            return render(project, dst, draft, progress, gpu=False)
         raise RuntimeError('hyperframes render lỗi: ' + ' | '.join(tail[-6:])[-400:])
     return dst
 
