@@ -1,0 +1,158 @@
+"""Phân tích bản dựng (#79): khoảng lặng auto-editor, chữ Whisper, caption.from_words, clip.cut_ranges."""
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import post_analyze  # noqa: E402
+import whisper_asr  # noqa: E402
+from test_post_edit import api, clip, new_edit, server  # noqa: E402,F401
+from test_whisper_asr import SAMPLE, model_cached  # noqa: E402
+
+
+def speech_gap_speech(path: Path):
+    """Tiếng 1,5 s + im 1 s + tiếng 1,5 s, kèm hình chuyển động (không đứng hình)."""
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=180x320:r=24:d=4',
+                    '-f', 'lavfi', '-i', 'sine=frequency=300:sample_rate=48000:duration=1.5',
+                    '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono:d=1.0',
+                    '-f', 'lavfi', '-i', 'sine=frequency=300:sample_rate=48000:duration=1.5',
+                    '-filter_complex', '[1][2][3]concat=n=3:v=0:a=1[a]', '-map', '0:v', '-map', '[a]',
+                    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(path)], check=True)
+
+
+def w(text: str, t0: float, t1: float) -> dict:
+    return {'w': text, 't0': t0, 't1': t1}
+
+
+def say(sentence: str, start: float = 0.0, step: float = 0.3) -> list[dict]:
+    return [w(s, round(start + i * step, 3), round(start + i * step + 0.25, 3)) for i, s in enumerate(sentence.split())]
+
+
+def wait_analysis(client, edit_id: str, timeout: float = 120) -> dict:
+    end = time.time() + timeout
+    while time.time() < end:
+        r = client.get(f'/api/post/edits/{edit_id}/analysis')
+        if r.status_code == 200:
+            return r.json()
+        time.sleep(0.2)
+    raise AssertionError('phân tích không xong')
+
+
+def test_silence_cut_matches_the_silent_second_and_skips_speech(api, tmp_path, monkeypatch):
+    client, _ = api
+    src = tmp_path / 'gap.mp4'
+    speech_gap_speech(src)
+    calls = []
+    monkeypatch.setattr(whisper_asr, 'run', lambda paths: calls.append(paths) or [
+        {'words': [w('xin', 0.2, 0.6), w('chào', 0.7, 1.45), w('♪', 1.8, 2.2), w('cảm', 2.6, 3.0), w('ơn', 3.1, 3.4)],
+         'segments': [{'start': 0.2, 'end': 1.45, 'text': 'xin chào'}]} for _ in paths])
+    edit_id = new_edit(client)
+    assert client.post(f'/api/post/edits/{edit_id}/ops', json={'ops': [{'op': 'clip.add', 'src': str(src)}]}).is_success
+    r = client.post(f'/api/post/edits/{edit_id}/analyze')
+    assert r.status_code == 200, r.text
+    result = wait_analysis(client, edit_id)
+    c, = result['clips']
+    silence = [x for x in c['cuts'] if x['kind'] == 'silence']
+    assert len(silence) == 1 and not [x for x in c['cuts'] if x['kind'] == 'still']
+    cut = silence[0]
+    assert 1.5 <= cut['t0'] <= 1.65 and 2.35 <= cut['t1'] <= 2.5  # đúng khoảng im ±0,15 s, không chạm vùng có tiếng
+    assert [x['w'] for x in c['words']] == ['xin', 'chào', 'cảm', 'ơn']  # token nhạc bị bỏ
+    assert c['index'] == 0 and c['src'] == str(src) and c['hash'] and c['segments']
+
+    client.post(f'/api/post/edits/{edit_id}/analyze')  # clip chưa đổi: không chép lời lại
+    time.sleep(1.0)
+    assert len(calls) == 1 and wait_analysis(client, edit_id) == result
+
+
+def test_cut_keeps_clear_of_whisper_words():
+    cuts = [{'t0': 1.5, 't1': 2.5, 'kind': 'silence'}]
+    assert post_analyze.guard(cuts, [w('à', 1.4, 1.6)]) == [{'t0': 1.65, 't1': 2.5, 'kind': 'silence'}]
+    assert post_analyze.guard(cuts, [w('à', 1.4, 1.8), w('ừ', 2.0, 2.3)]) == []  # còn ngắn hơn 0,4 s
+    words = post_analyze.clean_words([w('chào', 0.2, 0.5), w('cảm ơn các bạn đã xem', 1.8, 2.2)], cuts)
+    assert words == [w('chào', 0.2, 0.5)]  # chữ bịa trong khoảng lặng bị bỏ
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not model_cached(), reason='chưa có faster-whisper hoặc model Whisper trong cache')
+def test_vietnamese_sample_gives_words_with_increasing_stamps_inside_clip():
+    found, = post_analyze.analyze([SAMPLE])
+    words = found['words']
+    assert words and all(x['w'].strip() for x in words)
+    stamps = [t for x in words for t in (x['t0'], x['t1'])]
+    assert stamps == sorted(stamps) and stamps[0] >= 0 and stamps[-1] <= 5.0
+
+
+def test_from_words_keeps_compounds_and_never_ends_on_function_word():
+    words = say('mọi người ơi cái váy lụa này mặc đi làm rất là đẹp và chất liệu mát lắm nè '
+                'thêm vào giỏ hàng của mình liền đi nha')
+    for style, hi in (('K01', 6), ('K02', 5), ('K04', 10), ('', 7)):
+        caps = post_analyze.captions(words, style)
+        assert ' '.join(c['text'].replace('\n', ' ') for c in caps) == ' '.join(x['w'] for x in words)
+        for c in caps:
+            assert len(c['words']) <= hi, (style, c['text'])
+            last = c['words'][-1]['w']
+            assert last not in post_analyze.FUNCTION, (style, c['text'])
+            for line in c['text'].split('\n'):
+                assert line.split()[-1] not in post_analyze.FUNCTION, (style, line)
+                assert line.split()[0] not in post_analyze.PARTICLES, (style, line)
+        joined = [c['text'].replace('\n', '|') for c in caps]
+        for compound in ('mọi người', 'váy lụa', 'đi làm', 'chất liệu', 'giỏ hàng', 'rất là'):
+            assert any(compound in t for t in joined), (style, compound, joined)
+        assert all(c['t0'] < c['t1'] for c in caps)
+        assert all(a['t1'] <= b['t0'] for a, b in zip(caps, caps[1:]))  # một nhóm mỗi lúc
+
+
+def test_from_words_op_builds_captions_from_analysis(api, tmp_path):
+    client, server = api
+    a, b = tmp_path / 'a.mp4', tmp_path / 'b.mp4'
+    clip(a, 2.0)
+    clip(b, 2.0, 'blue')
+    edit_id = new_edit(client)
+    ops = [{'op': 'clip.add', 'src': str(a)}, {'op': 'clip.add', 'src': str(b)},
+           {'op': 'clip.trim', 'index': 1, 'in': 0.5, 'out': 2.0}]
+    assert client.post(f'/api/post/edits/{edit_id}/ops', json={'ops': ops}).is_success
+    r = client.post(f'/api/post/edits/{edit_id}/ops', json={'ops': [{'op': 'caption.from_words'}]})
+    assert r.status_code == 422 and 'analyze' in r.text
+    (server.DATA / 'post' / edit_id / 'analysis.json').write_text(__import__('json').dumps({'clips': [
+        {'src': str(a), 'words': [w('xin', 0.2, 0.5), w('chào.', 0.6, 1.0)]},
+        {'src': str(b), 'words': [w('bỏ', 0.1, 0.3), w('mua', 0.8, 1.0), w('đi', 1.1, 1.4)]}]}))
+    r = client.post(f'/api/post/edits/{edit_id}/ops', json={'ops': [{'op': 'caption.from_words', 'style': 'K01'}]})
+    assert r.status_code == 200, r.text
+    caps = r.json()['captions']
+    assert [c['text'] for c in caps] == ['xin chào', 'mua đi']
+    assert caps[1]['words'][0]['t0'] == pytest.approx(2.3)  # clip 2 bắt đầu ở 2,0 s, cắt đầu 0,5 s
+
+
+def test_cut_ranges_in_middle_shifts_later_captions_by_cut_length(api, tmp_path):
+    client, _ = api
+    a, b = tmp_path / 'a.mp4', tmp_path / 'b.mp4'
+    clip(a, 2.0)
+    clip(b, 4.0, 'blue')
+    edit_id = new_edit(client)
+    ops = [{'op': 'clip.add', 'src': str(a)}, {'op': 'clip.add', 'src': str(b)},
+           {'op': 'caption.set', 'captions': [
+               {'t0': 0.5, 't1': 1.5, 'text': 'trước', 'words': [w('trước', 0.5, 1.5)]},
+               {'t0': 2.2, 't1': 2.9, 'text': 'sắp cắt', 'words': []},
+               {'t0': 3.0, 't1': 3.6, 'text': 'bị cắt', 'words': []},
+               {'t0': 4.5, 't1': 5.5, 'text': 'sau đó', 'words': [w('sau', 4.5, 5.0), w('đó', 5.0, 5.5)]}]},
+           {'op': 'text.add', 't0': 5.0, 't1': 5.8, 'text': 'CTA'}]
+    assert client.post(f'/api/post/edits/{edit_id}/ops', json={'ops': ops}).is_success
+    r = client.post(f'/api/post/edits/{edit_id}/ops',
+                    json={'ops': [{'op': 'clip.cut_ranges', 'index': 1, 'ranges': [[0.8, 1.8]]}]})
+    assert r.status_code == 200, r.text
+    e = r.json()
+    assert [(c['in'], c['out']) for c in e['clips']] == [(0, 2.0), (0, 0.8), (1.8, 4.0)]
+    assert [j['type'] for j in e['joins']] == ['cut', 'cut']
+    caps = {c['text']: c for c in e['captions']}
+    assert 'bị cắt' not in caps
+    assert (caps['trước']['t0'], caps['trước']['t1']) == (0.5, 1.5)
+    assert (caps['sắp cắt']['t0'], caps['sắp cắt']['t1']) == (2.2, 2.8)
+    assert (caps['sau đó']['t0'], caps['sau đó']['t1']) == (3.5, 4.5)  # dời đúng 1,0 s
+    assert [x['t0'] for x in caps['sau đó']['words']] == [3.5, 4.0]
+    assert (e['texts'][0]['t0'], e['texts'][0]['t1']) == (4.0, 4.8)
+    undo = client.post(f'/api/post/edits/{edit_id}/ops', json={'ops': [{'op': 'undo'}]}).json()
+    assert len(undo['clips']) == 2 and len(undo['captions']) == 4

@@ -12,3 +12,4 @@ pytest-asyncio==1.4.0
 numpy==2.4.6
 faster-whisper==1.2.1
 av==16.1.0  # faster-whisper 1.2.1 gọi av.open(metadata_errors=...), av 19 đã bỏ
+auto-editor==29.3.1  # khoảng lặng, đứng hình (post_analyze); lần chạy đầu tải binary từ GitHub release

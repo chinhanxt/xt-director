@@ -9,6 +9,7 @@ Mỗi bản dựng một thư mục data/post/<id>/:
 API (gắn vào router /api/post của post_render):
   POST /edits · GET /edits/{id} · POST /edits/{id}/ops · POST /edits/{id}/events (say | step của agent)
   GET  /edits/{id}/stream (SSE: op, say, step, render, done, error) · POST /edits/{id}/render · GET /jobs
+  POST /edits/{id}/analyze (job nền: Whisper + auto-editor, #79) · GET /edits/{id}/analysis (analysis.json)
 Phụ đề, chữ, hiệu ứng được lưu nhưng chưa vẽ khi render (GĐ H2).
 """
 import asyncio
@@ -209,12 +210,25 @@ class AudioSet(Op):
     voice: Optional[str] = None
 
 
+class CaptionFromWords(Op):
+    op: Literal['caption.from_words']
+    style: str = ''  # bỏ trống = theo caption_style của bản dựng
+    words: list[Word] = []  # mốc trên timeline; server tự điền từ analysis.json khi nhận thao tác
+
+
+class ClipCutRanges(Op):
+    op: Literal['clip.cut_ranges']
+    index: int
+    ranges: list[tuple[float, float]] = Field(min_length=1)  # [t0, t1] trên file gốc của clip
+
+
 class Undo(Op):
     op: Literal['undo']
 
 
 AnyOp = Annotated[Union[ClipAdd, ClipTrim, ClipMove, ClipSplit, ClipRemove, JoinSet, CaptionSet, CaptionStyle,
-                        TextAdd, TextUpdate, TextRemove, FxAdd, FxUpdate, FxRemove, AudioSet, Undo],
+                        TextAdd, TextUpdate, TextRemove, FxAdd, FxUpdate, FxRemove, AudioSet, CaptionFromWords,
+                        ClipCutRanges, Undo],
                   Field(discriminator='op')]
 OP = TypeAdapter(AnyOp)
 
@@ -259,6 +273,68 @@ def pick(items: list, index: int, what: str):
     if not 0 <= index < len(items):
         raise OpError(f'{what}: không có vị trí {index}')
     return items[index]
+
+
+def starts(edit: Edit) -> list[float]:
+    """Thời điểm mỗi clip bắt đầu trên video ghép."""
+    from post_render import timeline
+    joins = ['cut'] + [JOIN_TO_RENDER[j.type] for j in edit.joins]
+    return timeline([c.out - c.in_ for c in edit.clips], joins)
+
+
+def words_on_timeline(edit: Edit, analysis: dict) -> list[Word]:
+    """Chữ Whisper (mốc trên file gốc) của các đoạn in–out đang dùng, đổi sang mốc trên timeline."""
+    by_src = {c['src']: c for c in analysis.get('clips', [])}
+    out = []
+    for c, start in zip(edit.clips, starts(edit)):
+        if c.src not in by_src:
+            raise OpError(f'caption.from_words: clip {c.src} chưa phân tích, gọi POST /analyze trước')
+        for w in by_src[c.src]['words']:
+            if c.in_ <= (w['t0'] + w['t1']) / 2 <= c.out:
+                t0, t1 = max(w['t0'], c.in_), min(w['t1'], c.out)
+                out.append(Word(w=w['w'], t0=round(start + t0 - c.in_, 3), t1=round(start + t1 - c.in_, 3)))
+    return out
+
+
+def cut_ranges(e: Edit, op: ClipCutRanges):
+    """Bỏ các khoảng của clip index: tách thành các đoạn còn lại (nối cut), dời phụ đề/chữ/hiệu ứng phía sau."""
+    c = pick(e.clips, op.index, 'clip.cut_ranges')
+    start = starts(e)[op.index]
+    keep, at = [], c.in_
+    for t0, t1 in sorted(op.ranges):
+        check_span(t0, t1, 'clip.cut_ranges')
+        t0, t1 = max(t0, c.in_), min(t1, c.out)
+        if t0 > at:
+            keep.append((at, t0))
+        at = max(at, t1)
+    if c.out > at:
+        keep.append((at, c.out))
+    keep = [(a, b) for a, b in keep if b - a >= MIN_KEEP]
+    if not keep:
+        raise OpError('clip.cut_ranges: cắt hết clip, dùng clip.remove')
+    gone, at = [], c.in_  # khoảng bị bỏ thật (gồm mẩu còn lại quá ngắn), trên timeline
+    for a, b in keep + [(c.out, c.out)]:
+        if a > at:
+            gone.append((start + at - c.in_, start + a - c.in_))
+        at = b
+    e.clips[op.index:op.index + 1] = [c.model_copy(update={'in_': a, 'out': b}) for a, b in keep]
+    e.joins[op.index:op.index] = [Join(type='cut') for _ in keep[1:]]
+
+    def shift(t: float) -> float:
+        for a, b in reversed(gone):
+            t = t - (b - a) if t >= b else (a if t > a else t)
+        return round(t, 3)
+
+    caps = []
+    for cap in e.captions:
+        words = [w.model_copy(update={'t0': shift(w.t0), 't1': shift(w.t1)}) for w in cap.words]
+        cap = cap.model_copy(update={'t0': shift(cap.t0), 't1': shift(cap.t1), 'words': [w for w in words
+                                                                                         if w.t1 > w.t0]})
+        if cap.t1 > cap.t0:
+            caps.append(cap)
+    e.captions = caps
+    e.texts = [x for x in (t.model_copy(update={'t0': shift(t.t0), 't1': shift(t.t1)}) for t in e.texts) if x.t1 > x.t0]
+    e.fx = [x for x in (f.model_copy(update={'t0': shift(f.t0), 't1': shift(f.t1)}) for f in e.fx) if x.t1 > x.t0]
 
 
 def apply(edit: Edit, op: Op) -> Edit:
@@ -326,6 +402,12 @@ def apply(edit: Edit, op: Op) -> Edit:
         e.fx.pop(op.index)
     elif isinstance(op, AudioSet):
         e.audio = e.audio.model_copy(update=op.model_dump(exclude={'op'}, exclude_none=True))
+    elif isinstance(op, CaptionFromWords):
+        import post_analyze
+        style = op.style or e.caption_style.get('style', '')
+        e.captions = [Caption(**cap) for cap in post_analyze.captions([w.model_dump() for w in op.words], style)]
+    elif isinstance(op, ClipCutRanges):
+        cut_ranges(e, op)
     return e
 
 
@@ -415,8 +497,13 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
             events[edit_id] = Events(folder(edit_id) / 'events.jsonl')
         return events[edit_id]
 
-    def measured(op: Op) -> Op:
-        if isinstance(op, ClipAdd):
+    def measured(op: Op, edit: Edit) -> Op:
+        if isinstance(op, CaptionFromWords) and not op.words:
+            path = root / edit.id / 'analysis.json'
+            if not path.is_file():
+                raise OpError('caption.from_words: chưa phân tích bản dựng, gọi POST /analyze trước')
+            op = op.model_copy(update={'words': words_on_timeline(edit, json.loads(path.read_text()))})
+        elif isinstance(op, ClipAdd):
             try:
                 path = source(op.src)
             except HTTPException as exc:
@@ -433,7 +520,7 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         edit = Edit(id=uuid.uuid4().hex[:10], meta=req.meta)
         try:
             for c in req.clips:
-                edit = apply(edit, measured(ClipAdd(op='clip.add', src=c.src, in_=c.in_, out=c.out)))
+                edit = apply(edit, measured(ClipAdd(op='clip.add', src=c.src, in_=c.in_, out=c.out), edit))
         except OpError as exc:
             raise HTTPException(422, str(exc))
         f = root / edit.id
@@ -469,7 +556,7 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                         edit = apply(edit, old)
                     edit = edit.model_copy(update={'rev': rev})
                 else:
-                    op = measured(op)
+                    op = measured(op, edit)
                     edit = apply(edit, op)
                     effective.append(op)
                 edit.rev += 1
@@ -536,6 +623,40 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         tasks.add(task)
         task.add_done_callback(tasks.discard)
         return {'id': job_id, 'status': job['status']}
+
+    async def analyze_job(edit_id: str, sources: list[Path], srcs: list[str], log: Events):
+        import post_analyze
+        loop = asyncio.get_running_loop()
+
+        def say(text: str):
+            loop.call_soon_threadsafe(log.emit, 'step', {'text': text})
+
+        async with lock:  # chung khoá với render: một job nặng một lúc
+            try:
+                result = await asyncio.to_thread(post_analyze.analyze_edit, sources, srcs,
+                                                 folder(edit_id) / 'analysis.json', say)
+                log.emit('done', {'analysis': True, 'clips': len(result['clips'])})
+            except Exception as exc:
+                traceback.print_exc()
+                log.emit('error', {'analysis': True, 'error': str(exc)[-400:]})
+
+    @router.post('/edits/{edit_id}/analyze')
+    async def analyze(edit_id: str):
+        edit = load(edit_id)
+        if not edit.clips:
+            raise HTTPException(422, 'Bản dựng chưa có clip nào')
+        srcs = [c.src for c in edit.clips]
+        task = asyncio.create_task(analyze_job(edit_id, [source(s) for s in srcs], srcs, log_of(edit_id)))
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+        return {'status': 'queued', 'clips': len(srcs)}
+
+    @router.get('/edits/{edit_id}/analysis')
+    async def analysis(edit_id: str):
+        path = folder(edit_id) / 'analysis.json'
+        if not path.is_file():
+            raise HTTPException(404, 'Bản dựng chưa phân tích')
+        return json.loads(path.read_text())
 
     @router.get('/jobs')
     async def jobs():
