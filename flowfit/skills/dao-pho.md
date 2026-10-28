@@ -20,6 +20,7 @@ allow_match_cut: false
 - **Phố tường vàng kiểu phố cổ**: tường vàng nhạt, cửa gỗ, chậu hoa giấy. `late afternoon soft sun, warm but true-to-life colours`. Chỉ khi brief nhắc phố cổ.
 - **Đường ven hồ buổi chiều**: lan can thấp, mặt nước mờ phía sau, trời trong. `soft overcast-to-golden light`.
 Người đi đường: `few passers-by, far away, out of focus`.
+- **Đồ bơi / bikini**: không quay ngoài phố. Đổi sang lối đi dọc bãi biển ban ngày hoặc hồ bơi resort, theo mục 9b sổ tay.
 
 ## Khung hình theo nhịp
 - `full shot` khi đi, máy ngang hông-ngực, `50mm lens feel`, nền mờ vừa.
