@@ -4,6 +4,12 @@ Bạn dựng bằng các thao tác nhỏ gửi vào `POST /api/post/edit/{id}/op
 
 Tên thao tác theo `PLAN-hau-ky.md` §2: `clip.trim`, `clip.move`, `clip.split`, `join.set`, `caption.set`, `text.add`, `fx.add`, `audio.set`, `undo`. Trường dữ liệu dưới đây là dạng dự kiến; schema chốt ở GĐ H1 và thắng tài liệu này khi khác.
 
+## 0. Tra recipe trước khi nghĩ
+
+- Mỗi tình huống dựng (đứng chờ đầu clip, cắt lặng, nối clip, chèn chi tiết, CTA, chỉnh màu, sửa khung lỗi, SFX) đã có recipe làm sẵn trong `recipes/`. Trước mỗi bước ở mục 1, mở `recipes/_index.md`, tra bảng tình huống → id, làm đúng file `<id>.md`: thay `<...>` bằng số thật từ `analysis` / `snapshot`, gửi thao tác, chạy mục "Kiểm tra sau khi làm".
+- Không có dòng nào khớp: dùng luật chung ở `_base.md`, `captions.md`, `motion.md`.
+- Recipe dùng tên trường thật của `flowfit/post_edit.py` (`index`, `in`/`out`, `t`, `t0`/`t1`, `block`, `params`); ví dụ ở mục 2 bên dưới là dạng dự kiến cũ. Quy ước mốc giờ và các khối `custom:` ở `recipes/_index.md` mục 2–3.
+
 ## 1. Trình tự (luôn theo thứ tự này)
 
 0. **Hỏi lại khi thiếu** (trước khi làm gì): chỉ hỏi điều đổi kết quả — giá/ưu đãi (khi mẫu sale cần), độ dài, có nhạc không, giữ hay bỏ một clip hỏng. Tối đa 2 câu hỏi một lần. Thiếu điều không quan trọng → chọn mặc định của mẫu và nói rõ đã chọn gì.
