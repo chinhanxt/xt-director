@@ -334,3 +334,17 @@ def test_edit_cli_op_undo_show(live, clips):
     bad = subprocess.run([sys.executable, str(ROOT / 'edit_cli.py'), '--url', base, eid, 'op',
                           json.dumps({'op': 'clip.trim', 'index': 0, 'out': 99})], capture_output=True, text=True)
     assert bad.returncode == 1 and '422' in bad.stderr
+
+
+def test_trim_mid_speech_is_rejected_with_hint():
+    # Chạy thật 28/10: video dừng ở "…môi trường làm" khi còn "việc chuyên nghiệp." (#100)
+    import post_edit
+    words = [{'w': w, 't0': round(i * 0.3, 2), 't1': round(i * 0.3 + 0.25, 2)} for i, w in
+             enumerate('hợp cho môi trường làm việc chuyên nghiệp.'.split())]
+    clip = post_edit.Clip(src='/c.mp4', out=10.0)
+    op = post_edit.OP.validate_python({'op': 'clip.trim', 'index': 0, 'out': 1.3})  # giữa "làm" (1.2–1.45)
+    with pytest.raises(post_edit.OpError) as e:
+        post_edit.speech_guard(op, clip, {'/c.mp4': words})
+    assert 'nghiệp.' in str(e.value) and '2.5' in str(e.value)  # gợi ý sau chữ cuối câu: 2.35 + 0.15
+    ok = post_edit.OP.validate_python({'op': 'clip.trim', 'index': 0, 'out': 2.6})
+    post_edit.speech_guard(ok, clip, {'/c.mp4': words})  # sau câu: hợp lệ

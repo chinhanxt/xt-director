@@ -55,6 +55,8 @@ def api(monkeypatch, tmp_path):
     agy.write_text(FAKE_AGY)
     agy.chmod(agy.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setattr(module.AI, "AGY_BIN", str(agy))
+    # agy_env bỏ CLOUD_CODE_URL khi proxy app (18639) không nghe (#97); test cố định proxy "đang bật"
+    monkeypatch.setattr(module.AI, "agy_env", lambda: {**os.environ, "CLOUD_CODE_URL": os.environ.get("CLOUD_CODE_URL", module.AI.CLOUD_CODE_URL_DEFAULT)})
     monkeypatch.setenv("FAKE_AGY_DIR", str(tmp_path))
 
     def respond(*texts: str):

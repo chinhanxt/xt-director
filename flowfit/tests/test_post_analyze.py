@@ -253,3 +253,15 @@ def test_from_words_pause_after_function_word_never_ends_group(style, sentence, 
     assert [x['w'] for c in caps for x in c['words']] == sentence.split()
     for c in caps[:-1]:
         assert post_analyze.key(c['words'][-1]['w']) not in post_analyze.FUNCTION, [x['text'] for x in caps]
+
+
+def test_from_words_never_splits_dictionary_compounds():
+    # Chạy thật 28/10: "rất phù | hợp", "công | sở" (#100)
+    for style in ('K01', 'K02'):
+        caps = post_analyze.captions(say('Kết hợp quần ống rất phù hợp cho môi trường làm việc chuyên nghiệp, trang phục công sở.'), style)
+        lines = [l for c in caps for l in c['text'].split('\n')]
+        joined = ' | '.join(lines)
+        for a, b in (('phù', 'hợp'), ('làm', 'việc'), ('chuyên', 'nghiệp'), ('công', 'sở'), ('môi', 'trường')):
+            assert f'{a} | {b}' not in joined.replace(',', '').lower(), (style, joined)
+            for l in lines:
+                assert not l.rstrip(',.').lower().endswith(' ' + a) or l.lower().endswith(f'{a} {b}'), (style, l)

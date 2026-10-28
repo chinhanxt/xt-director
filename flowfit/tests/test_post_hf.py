@@ -247,7 +247,7 @@ def test_draft_render_has_captions_aac_and_right_duration(api, clips, tmp_path):
     assert info['audio']['codec_name'] == 'aac'
     assert abs(server.probe_duration(out) - 4.0) <= 0.1
     w, h = 540, 960
-    band = slice(int(h * 0.55) * w, int(h * 0.70) * w)  # dải phụ đề (đáy chữ ở y ~1300/1920)
+    band = slice(int(h * 0.67) * w, int(h * 0.72) * w)  # dải phụ đề (đáy chữ ở y ~1400/1920 từ #98)
     with_cap = frame_at(out, 2.0, tmp_path / 'cap.png')  # phụ đề "mặc đi chơi", clip xanh
     without = frame_at(out, 2.5, tmp_path / 'nocap.png')  # giữa hai nhóm phụ đề, cùng clip xanh
     diff = sum(abs(a - b) for a, b in zip(with_cap[band], without[band])) / (band.stop - band.start)
