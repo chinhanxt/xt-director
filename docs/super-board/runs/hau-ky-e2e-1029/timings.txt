@@ -1,0 +1,6 @@
+Thêm clip 1 (KOL nói): 0.2 s
+Thêm clip 2 (bikini): 0.4 s
+Tạo phụ đề tự động (Whisper): 40.3 s
+Chat "thêm hook ở đầu video giới thiệu set bikini đen ánh kim": 7.7 s
+Chat "thêm CTA mời xem giỏ hàng ở cuối video": 6.3 s
+LỖI TypeError: Cannot read properties of undefined (reading 'click')
