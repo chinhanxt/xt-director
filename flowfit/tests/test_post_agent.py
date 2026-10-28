@@ -26,12 +26,16 @@ def reply(say: str, ops: list[dict]) -> str:
 @pytest.fixture
 def fakes(monkeypatch, tmp_path):
     """render, phân tích, agy, QC đều giả; trả bảng ghi lại các lần gọi + kịch bản agy/QC để test điền."""
+    import director
     import post_agent
     import post_analyze
     import post_render
     from post_edit import write_json
 
-    rec = {'agent': [], 'qc': [], 'renders': [], 'replies': [], 'verdicts': [], 'gate': None}
+    import skill_router
+    rec = {'agent': [], 'qc': [], 'renders': [], 'replies': [], 'verdicts': [], 'gate': None,
+           'light': [], 'routes': [],  # routes rỗng = model nhẹ lỗi → về cách cũ
+           'models': ['gemini-3.8-flash-high', 'gemini-3.8-flash-low']}  # `agy models` giả
 
     def render(job, *args, **kwargs):  # khớp cả render (6 tham số) lẫn render_hf (#80, thêm edit)
         folder = next(a for a in args if isinstance(a, Path) and a.is_dir())
@@ -55,6 +59,12 @@ def fakes(monkeypatch, tmp_path):
             await asyncio.to_thread(rec['gate'].wait, 5)
         return rec['replies'].pop(0)
 
+    async def run_light(prompt, model):
+        rec['light'].append({'prompt': prompt, 'model': model})
+        if not rec['routes']:
+            raise director.DirectorError('AGYXT lỗi: flash-lite giả không chạy')
+        return rec['routes'].pop(0)
+
     async def qc_draft(video, model):
         rec['qc'].append(str(video))
         return rec['verdicts'].pop(0)
@@ -64,6 +74,12 @@ def fakes(monkeypatch, tmp_path):
     monkeypatch.setattr(post_analyze, 'analyze_edit', analyze_edit)
     monkeypatch.setattr(post_agent, 'run_agent', run_agent)
     monkeypatch.setattr(post_agent, 'qc_draft', qc_draft)
+    monkeypatch.setattr(post_agent, 'run_light', run_light)
+    monkeypatch.setattr(skill_router, 'EMBED_REPO', 'khong-co/model-nhung')  # tầng 2 bỏ qua, test nhanh
+
+    async def agy_models():
+        return rec['models']
+    monkeypatch.setattr(skill_router, 'agy_models', agy_models)
     monkeypatch.setattr(post_agent, 'PAUSE', 0.01)
     return rec
 

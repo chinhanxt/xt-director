@@ -1,0 +1,39 @@
+
+> em-bong-ai-muse-studio@1.2.0 check:py
+> bash scripts/check-py.sh
+
+........................................................................ [ 22%]
+........................................................................ [ 45%]
+........................................................................ [ 68%]
+..........................F............................................. [ 90%]
+.............................                                            [100%]
+=================================== FAILURES ===================================
+___________ test_storyboard_has_one_complete_clip_per_requested_clip ___________
+
+api = (<module 'flowfit_server_storyboard_test' from '/home/chinhan/projects/em-bong-studio/.claude/worktrees/issue-94-qa/fl...at 0x71a1d5daaff0>, <function api.<locals>.respond at 0x71a1d4497d80>, <function api.<locals>.calls at 0x71a1d476c220>)
+
+    @pytest.mark.asyncio
+    async def test_storyboard_has_one_complete_clip_per_requested_clip(api):
+        module, client, respond, calls = api
+        respond(storyboard([clip(1), clip(2)]))
+        async with client:
+            r = await client.post("/api/storyboard", json=BODY)
+        assert r.status_code == 200, r.text
+        scenes = r.json()["scenes"]
+        assert len(scenes) == 2
+        for s in scenes:
+            assert s["video_prompt"] and s["dialogue"] and s["end_state"] and s["purpose"]
+        [call] = calls()
+        assert call["model"] == "gemini-3.8-flash-high"
+>       assert call["cloud_code_url"] == "http://127.0.0.1:18639"
+E       AssertionError: assert None == 'http://127.0.0.1:18639'
+
+tests/test_storyboard_api.py:88: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_storyboard_api.py::test_storyboard_has_one_complete_clip_per_requested_clip - AssertionError: assert None == 'http://127.0.0.1:18639'
+1 failed, 316 passed in 329.81s (0:05:29)
+
+real	5m32.504s
+user	9m22.736s
+sys	1m57.677s
+check:py exit=1
