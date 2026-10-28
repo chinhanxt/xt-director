@@ -227,3 +227,29 @@ def test_from_words_groups_by_sentence(style, sentence, expected):
         assert not any(post_analyze.ends_sentence({'w': x}) for x in ws[:-1]), ws
         sentence_end = post_analyze.ends_sentence({'w': ws[-1]}) or c is caps[-1]
         assert sentence_end or post_analyze.key(ws[-1]) not in post_analyze.FUNCTION, ws
+
+
+def paused(sentence: str, pauses: set[int], step: float = 0.2, gap: float = 0.03, pause: float = 0.2) -> list[dict]:
+    """Chữ đều nhau, ngừng `pause` giây sau các chữ có chỉ số trong `pauses` (Whisper thật hay ngừng ≥ 150 ms)."""
+    out, t = [], 0.0
+    for i, s in enumerate(sentence.split()):
+        out.append(w(s, round(t, 3), round(t + step, 3)))
+        t += step + (pause if i in pauses else gap)
+    return out
+
+
+PAUSE_CASES = [
+    # (kiểu, lời, chỉ số chữ có ngừng ≥ 150 ms phía sau)
+    ('K02', 'Bạn sẽ không tìm được chiếc váy nào', {1, 2}),  # ra 'Bạn sẽ' | 'không tìm được'…
+    ('K02', 'Mặc lên dáng rất là xinh mà lại', {2, 4}),  # ra 'Mặc lên dáng' | 'rất là' | 'xinh mà lại'
+]
+
+
+@pytest.mark.parametrize('style,sentence,pauses', PAUSE_CASES)
+def test_from_words_pause_after_function_word_never_ends_group(style, sentence, pauses):
+    """QA #79 v3: ngừng sau hư từ giữa câu (Whisper thật) không được để nhóm kết thúc bằng hư từ."""
+    words = paused(sentence, pauses)
+    caps = post_analyze.captions(words, style)
+    assert [x['w'] for c in caps for x in c['words']] == sentence.split()
+    for c in caps[:-1]:
+        assert post_analyze.key(c['words'][-1]['w']) not in post_analyze.FUNCTION, [x['text'] for x in caps]
