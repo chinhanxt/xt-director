@@ -51,12 +51,17 @@ test("activeAt: clip + mốc trên file gốc, phụ đề và chữ đang hiệ
   assert.strictEqual(T.activeAt(edit(), 1.3).caption, null);
 });
 
-test("captionHtml: K01 tô chữ đang nói, K05 một chữ to, kiểu khác giữ lớp mẫu", () => {
-  const cap = edit().captions[0];
-  assert.strictEqual(T.captionHtml(cap, cap.words[2], "K01"), '<span class="cs k01">vải rủ <b>mát</b> lắm</span>');
-  assert.strictEqual(T.captionHtml(cap, cap.words[1], "K05"), '<span class="cs k05">RỦ</span>');
-  assert.strictEqual(T.captionHtml(cap, null, "K02"), '<span class="cs k02">vải rủ mát lắm</span>');
-  assert.strictEqual(T.captionHtml(null, null, "K01"), "");
+test("xem trước Hậu kỳ (#107): một <hyperframes-player> đóng gói trong app, bỏ Nháp sống / Bản render / Xem thử", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "desktop", "index.html"), "utf8");
+  const hien = html.slice(html.indexOf('id="postAgent"'), html.indexOf('id="postManual"'));
+  assert.strictEqual(hien.match(/<hyperframes-player id="paLive"/g).length, 1);
+  assert.match(hien, /Giống hệt bản xuất/);
+  for (const gone of ["Nháp sống", "Bản render", "Xem thử", "paViewSeg", "paPlayer\"", "pv-cap", "pv-txt", "btnPaPreview"]) assert.ok(!hien.includes(gone), gone);
+  assert.match(hien, /id="btnPaExport"/);
+  const src = html.match(/<script src="(\/assets\/hyperframes-player\.min\.js)"><\/script>/);
+  assert.ok(src, "player nạp từ app, không CDN");
+  const js = fs.readFileSync(path.join(__dirname, "..", "desktop", src[1]), "utf8");
+  assert.match(js, /customElements\.define\("hyperframes-player"/);
 });
 
 test("intent: thao tác agent → động tác con trỏ (kéo mép, kéo khối, thả, gõ chữ, cắt, bấm)", () => {

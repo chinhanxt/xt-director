@@ -103,6 +103,71 @@ def test_draft_composition_is_540x960():
     assert 'data-width="540" data-height="960"' in doc and 'scale(0.5)' in doc
 
 
+# --- Xem trước bằng <hyperframes-player> (#107) ---
+
+def test_preview_is_export_composition_with_clips_as_base(clips):
+    edit = sample_edit(str(clips[0]), str(clips[1]))
+    edit.joins[0].type = 'fade'
+    doc = post_hf.preview_html(edit)
+    export, _ = post_hf.composition(edit, 3.75, scale=post_hf.DRAFT_SCALE)
+    cut = lambda d: d[d.index('<div id="stage"'):d.index('<script>', d.index('<div id="stage"'))]  # noqa: E731
+    assert cut(doc) == cut(export)  # phụ đề, chữ, khối: y hệt bản xuất
+    assert 'assets/base.mp4' not in doc and 'https://' not in doc
+    assert '<script src="assets/hyperframe.runtime.js"></script>' in doc  # player không tải runtime từ CDN
+    assert f'src="{post_hf.clip_name(0, str(clips[0]))}"' in doc and 'data-has-audio="true"' in doc
+    assert 'id="clip-1" class="clip base" data-start="1.75" data-duration="2" data-media-start="0"' in doc
+    assert 'data-fade-in="0.25"' in doc and 'tl.fromTo("#clip-1", {opacity: 0}' in doc
+    assert 'data-width="540" data-height="960"' in doc and 'data-duration="3.75"' in doc
+    assert post_hf.clip_name(0, 'a') != post_hf.clip_name(0, 'b')
+
+
+@needs_cli
+def test_preview_composition_passes_lint(tmp_path, clips):
+    edit = sample_edit(str(clips[0]), str(clips[1]))
+    project = tmp_path / 'pv'
+    (project / 'clips').mkdir(parents=True)
+    (project / 'index.html').write_text(post_hf.preview_html(edit))
+    for i, c in enumerate(edit.clips):
+        (project / post_hf.clip_name(i, c.src)).symlink_to(c.src)
+    for name in ('assets/gsap.min.js', 'assets/hyperframe.runtime.js', 'assets/fonts/BeVietnamPro-Black.ttf',
+                 'compositions/editorial-flash-overlay.html'):
+        found = post_hf.preview_asset(name)
+        (project / name).parent.mkdir(parents=True, exist_ok=True)
+        (project / name).write_text(found) if isinstance(found, str) else (project / name).symlink_to(found)
+    shutil.copy(post_hf.HF / 'hyperframes.json', project / 'hyperframes.json')
+    report = post_hf.lint(project)
+    assert report['ok'] and report['errorCount'] == 0, report
+
+
+def test_preview_route_serves_html_clips_with_range_and_assets(api, clips):
+    client, _ = api
+    eid = client.post('/api/post/edits', json={'clips': [{'src': str(clips[0])}, {'src': str(clips[1])}]}).json()['id']
+    ops = [{'op': 'text.add', 't0': 0, 't1': 1.5, 'text': 'Hook một', 'pos': 'top'}]
+    assert client.post(f'/api/post/edits/{eid}/ops', json={'ops': ops}).status_code == 200
+    base = f'/api/post/edits/{eid}/preview/'
+    r = client.get(base)
+    assert r.status_code == 200 and r.headers['cache-control'] == 'no-store' and 'Hook một' in r.text
+    ops = [{'op': 'text.update', 'index': 0, 'text': 'Hook hai'}]
+    assert client.post(f'/api/post/edits/{eid}/ops', json={'ops': ops}).status_code == 200
+    assert 'Hook hai' in client.get(base + 'index.html?rev=2').text  # dựng lại theo rev mới
+    clip0 = base + post_hf.clip_name(0, str(clips[0]))
+    r = client.get(clip0, headers={'Range': 'bytes=0-99'})
+    assert r.status_code == 206 and len(r.content) == 100  # tua được trong <video>
+    for name in ('assets/gsap.min.js', 'assets/hyperframe.runtime.js', 'assets/fonts/BeVietnamPro-Bold.ttf',
+                 'compositions/editorial-flash-overlay.html'):
+        assert client.get(base + name).status_code == 200, name
+    assert 'cdn.jsdelivr' not in client.get(base + 'compositions/editorial-flash-overlay.html').text
+    for bad in ('../edit.json', 'assets/fonts/../../server.py', 'clips/0-00000000.mp4', 'music/khong-co'):
+        assert client.get(base + bad).status_code == 404, bad
+    import audio_bed
+    song = next(k for k in audio_bed.catalog() if k.startswith('music-'))
+    assert client.post(f'/api/post/edits/{eid}/ops', json={'ops': [{'op': 'audio.set', 'music': song}]}).status_code == 200
+    assert f'<audio id="music" data-start="0"' in client.get(base).text and f'src="music/{song}"' in client.get(base).text
+    assert client.get(base + f'music/{song}').status_code == 200  # nhạc nền phát trong player
+    empty = client.post('/api/post/edits', json={'clips': []}).json()['id']
+    assert client.get(f'/api/post/edits/{empty}/preview/').status_code == 404
+
+
 # --- Khoá render toàn máy ---
 
 def fake_hf_render() -> subprocess.Popen:

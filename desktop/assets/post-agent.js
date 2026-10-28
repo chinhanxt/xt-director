@@ -193,7 +193,6 @@
     jobs: [],
     exportJob: "",
     previewUrl: "",
-    view: "live", // live = nháp sống từ bản dựng (post-timeline.js) · render = file MP4 đã render
     retryMs: 1000,
     revealMs: 35,
     reconnects: 0,
@@ -328,7 +327,6 @@
     if (st.ctrl) st.ctrl.abort();
     st.job = job;
     st.previewUrl = "";
-    st.view = "live";
     const tl = window.PostTimeline;
     if (tl) {
       tl.load(edit && edit.clips ? edit : null, { url: editUrl(job.id), mediaDir: st.mediaDir });
@@ -561,14 +559,10 @@
 
   function paintHien() {
     const job = st.job;
-    const url = st.previewUrl || job?.url || job?.draft || "";
-    const v = $("#paPlayer");
-    if ((v.getAttribute("src") || "") !== url) url ? v.setAttribute("src", url) : v.removeAttribute("src");
-    $("#paPlayerEmpty").classList.toggle("hidden", Boolean(url));
-    const live = st.view === "live" && window.PostTimeline?.hasEdit();
-    $("#paPlayerCard").dataset.view = live ? "live" : "render";
-    $("#paViewSeg").querySelectorAll("[data-pa-view]").forEach((b) => b.classList.toggle("is-active", b.dataset.paView === (live ? "live" : "render")));
-    window.PostTimeline?.paint();
+    // một khung xem trước (#107): composition của bản dựng; MP4 mở từ hàng chờ, hoặc chưa có bản dựng thì phát file
+    const tl = window.PostTimeline;
+    tl?.showFile(st.previewUrl || (tl.hasEdit() ? "" : job?.url || job?.draft || ""));
+    tl?.paint();
     const m = st.model || "";
     $("#paModel").innerHTML = `<span class="agent-dot"></span>${esc(modelLabel(m))}`;
     $("#paModel").title = `Antigravity${m ? ` · ${m}` : ""}`;
@@ -746,11 +740,6 @@
       const b = e.target.closest("[data-pa-mode]");
       if (b && st.job) setMode(b.dataset.paMode);
     });
-    $("#paViewSeg").addEventListener("click", (e) => {
-      const b = e.target.closest("[data-pa-view]");
-      if (b) (st.view = b.dataset.paView), paint();
-    });
-    $("#btnPaPreview").addEventListener("click", () => render(false));
     $("#btnPaExport").addEventListener("click", () => render(true));
     $("#btnPaCancel").addEventListener("click", cancel);
     $("#btnPaStop").addEventListener("click", cancel);
@@ -780,7 +769,6 @@
       if (stop) api(editUrl(stop.dataset.paQStop, "/cancel"), { method: "POST" }).catch((err) => ui()?.showToast(err.message, true));
       if (open && open.dataset.paQOpen) {
         st.previewUrl = `/flowfit${open.dataset.paQOpen}`;
-        st.view = "render";
         setMode("hien");
       }
     });
