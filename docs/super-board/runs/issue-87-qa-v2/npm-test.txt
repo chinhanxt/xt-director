@@ -1,0 +1,183 @@
+
+> em-bong-ai-muse-studio@1.2.0 test
+> node --test test/*.test.js
+
+✔ khối Tài khoản AI nằm trong tab Tài khoản, dưới bảng Muse, gập mặc định (8.826174ms)
+✔ hộp Thêm tài khoản AI có 2 bước: mở trình duyệt, dán URL callback (1.06533ms)
+✔ Cài đặt có ô Model mặc định, nút Lưu gửi aiModel (1.022285ms)
+✔ công tắc Proxy gọi POST /admin/ai/proxy; menu ⋯ gọi quota / toggle / DELETE (0.794247ms)
+✔ quota null hiện —, NO_LICENSE hiện nhãn đỏ Hết license (0.922797ms)
+✔ không lộ refresh token qua quota, toggle, DIE, danh sách (1322.420645ms)
+✔ file tài khoản cũ quyền 644 được ghi lại thành 600 (2.998036ms)
+✔ đăng nhập lại cùng email: cập nhật token, không tạo bản trùng, DIE thành LIVE (105.692525ms)
+✔ code đăng nhập sai: lỗi 400 từ Google, không lưu tài khoản (35.674494ms)
+✔ mất mạng khi làm mới token: giữ LIVE, ghi lỗi, không đánh DIE (46.514166ms)
+✔ đăng nhập: start trả URL PKCE S256, finish lưu tài khoản với email (quyền 600, không lộ token) (553.808107ms)
+✔ thiếu OAuth client thì báo lỗi rõ (10.684054ms)
+✔ quota: 2 nhóm × 2 cửa sổ đúng %, giờ hồi; toggle tạm dừng; xóa (278.226464ms)
+✔ refresh token hỏng thì tài khoản thành DIE (57.420875ms)
+✔ models: chạy agy models một lần, cache 10 phút (3.281874ms)
+✔ quota 403 license: tài khoản thành NO_LICENSE, không còn LIVE, lastError nói rõ license (54.511162ms)
+✔ quota chỉ có nhóm Claude: quota.gemini là null, claude đọc đúng (120.352572ms)
+✔ quota Gemini từ fetchAvailableModels: mức thấp nhất model gemini-* có resetTime, giờ hồi của model đó (119.74329ms)
+✔ summary có nhóm Gemini (5h + tuần): dùng nhóm đó, không gọi fetchAvailableModels (60.367109ms)
+✔ tài khoản lưu dạng cũ Gemini { remaining, resetAt }: list() trả dạng nhóm 5h / tuần (4.841042ms)
+✔ fetchAvailableModels lỗi: quota.gemini null, claude vẫn đúng, không lastError (67.751114ms)
+✔ parseModelsQuota: model hết sạch (Google bỏ remainingFraction = 0) là 0%, không phải còn đầy (1.448685ms)
+✔ parseModelsQuota: không có model gemini-* nào có resetTime thì gemini là null (0.663856ms)
+✔ 403 license trên cả 2 URL (như tài khoản 1 thật): NO_LICENSE, lastError có license (427.589631ms)
+✔ 403 không phải license (quyền khác): vẫn LIVE, lỗi đọc quota thường (203.106295ms)
+✔ URL đầu 403 license, URL sau 200: dùng phản hồi 200, vẫn LIVE (335.583289ms)
+✔ NO_LICENSE gặp lỗi mạng: không bị hồi sinh thành LIVE (77.517948ms)
+✔ PAUSED gặp 403 license: giữ PAUSED; bật lại thì proxy vẫn bỏ qua vì lastError license (41.495077ms)
+✔ parseQuota: phản hồi rỗng thì cả hai nhóm null; Gemini 0% vẫn là 0 (không lẫn với null) (0.977742ms)
+✔ proxy: gemini null được chọn, gemini 0% chưa hồi thì bị loại (11.084726ms)
+✔ retryAfterMs: Retry-After giây, retryDelay trong body, không rõ thì 5 phút (7.677378ms)
+✔ modelGroup: claude-* thành claude; gemini, body hỏng, thiếu model thành gemini (5.03801ms)
+✔ 429 nghỉ đúng giờ hồi Retry-After rồi tài khoản dùng lại được (1058.803286ms)
+✔ tối đa 4 lần thử: 6 tài khoản đều 429 thì upstream chỉ thấy 4 request, client nhận 429 (355.023138ms)
+✔ lỗi mạng tới upstream: một tài khoản thì trả 502, tài khoản nghỉ cả hai nhóm (78.851289ms)
+✔ token tài khoản không bị gửi tới host lạ nêu trong đường dẫn request (72.34179ms)
+✔ URL gửi upstream = upstream đã cấu hình + path + query của client (56.08099ms)
+✔ 429 nhóm claude chuyển sang tài khoản 2; ngay sau đó gemini vẫn dùng tài khoản 1 (492.025838ms)
+✔ Authorization là token tài khoản được chọn, không phải của client; body + status + stream nguyên vẹn (167.45916ms)
+✔ bỏ qua tài khoản DIE / PAUSED / lỗi license / hết quota nhóm; quota null coi là còn; refresh hỏng thì DIE (168.334077ms)
+✔ 5xx thì nghỉ tài khoản đó và chuyển tài khoản kế (76.953571ms)
+✖ bật/tắt qua /admin/ai/proxy: cổng 18639 mở rồi đóng (44.154455ms)
+✔ upstream đứt giữa stream thì client nhận lỗi, không treo (73.661138ms)
+✔ client ngắt giữa stream thì proxy đóng luôn kết nối upstream (124.673543ms)
+✔ 429 ở lần thử cuối vẫn nghỉ theo Retry-After / retryDelay, không cố định 5 phút (144.278198ms)
+✔ quota chỉ có nhóm Claude (gemini null) vẫn được chọn cho gemini-*; NO_LICENSE bị bỏ qua (125.025605ms)
+✔ Gemini 0% (từ danh sách model) bị bỏ qua cho gemini-* tới giờ hồi, vẫn dùng cho claude-* (83.116509ms)
+✔ Gemini 5h = 0% (dạng nhóm từ danh sách model) bị bỏ qua cho gemini-* tới giờ hồi; tuần null coi là còn (83.172729ms)
+✔ chữ làm mới: ngày + giờ, giờ + phút, phút, Khả dụng (7.855952ms)
+✔ dòng mở: Claude 5h 100, tuần 50.7 sau 1 ngày 17h; Gemini 5h 96 sau 3h; Gemini tuần null (113.544115ms)
+✔ màu thanh: dưới 20% cảnh báo, 0 đỏ (3.809158ms)
+✔ renderer dùng AiQuota.groups và vẽ lại dòng mở mỗi phút; script nạp trước renderer (6.096037ms)
+✔ chỉ dòng có từ 2 clip mới mở rộng được; dòng ghép / chưa có clip giữ như cũ (4.333715ms)
+✔ Làm lại clip 2: /admin/generate với redo đúng clip, threadUrl, prompt clip đó và danh sách clip (5.191489ms)
+✔ Góp ý gửi kèm note; dòng không có storyboard để prompt trống (engine giữ nội dung cũ) (0.952332ms)
+✔ chip QC: từ 7/10 là đạt, dưới 7 hiện lỗi ngắn; ghi chú đủ trong tooltip (1.94881ms)
+✔ sau khi làm lại: giữ QC của clip không đổi file, bỏ QC của clip mới (1.647306ms)
+✔ Tự làm lại clip lỗi bật được (không còn khóa) và có giải thích trong title (2.132582ms)
+✔ bảng luồng có cột nút mở rộng ở đầu (1.893502ms)
+✔ số clip theo Thời lượng: mỗi clip tối đa 10 giây, 1–6 clip, giây mỗi clip như engine (8.695955ms)
+✔ body /flowfit/api/storyboard: skill, yêu cầu, ảnh đã tải lên, số clip, giây mỗi clip, tỉ lệ, model (1.960039ms)
+✔ clipPlan: mỗi cảnh một {prompt, dialogue} đã sửa, bỏ cảnh không có prompt (2.63842ms)
+✔ khung giờ từng clip: 0–10s, 10–20s, 20–30s (1.094483ms)
+✔ Prompt cố định giữ đủ id cũ của tab Sản xuất (12.413032ms)
+✔ Thiết lập có Chế độ (Prompt cố định mặc định | Đạo diễn AI) + Skill, Nâng cao gập chứa Âm thanh / Lời thoại / Muse ghép / Tự làm lại (1.813311ms)
+✔ Cài đặt có dòng FlowFit (1.047613ms)
+✔ Đạo diễn AI có ô Muse ghép clip riêng: mặc định tắt, có title; ô cũ chỉ ở Prompt cố định (4.098157ms)
+✔ clips: mỗi clip một tin nhắn với đúng prompt + thoại riêng, tin 2-3 nối snapshot (565.706944ms)
+✔ clips + Muse ghép: 3 tin theo storyboard rồi 1 tin ghép, trả video ghép + 3 clips (537.429656ms)
+✔ clips + Muse ghép: tin ghép không trả video thì vẫn trả 3 clips, video = clip 1, không lỗi (512.004156ms)
+✔ clips + Muse ghép: storyboard 1 clip chỉ gửi 1 tin, không có tin ghép, video = clip 1 (505.654706ms)
+✔ clips: số clip theo clips, không theo thời lượng (514.260482ms)
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x63f9f09b7ec0] moov atom not found
+[in#0 @ 0x63f9f09b7dc0] Error opening input: Invalid data found when processing input
+Error opening input file /tmp/clip-plan-PnhSPy/media/muse_clip_1793193457662 - clip 1.mp4.
+Error opening input files: Invalid data found when processing input
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x59fc2deebec0] moov atom not found
+[in#0 @ 0x59fc2deebdc0] Error opening input: Invalid data found when processing input
+Error opening input file /tmp/clip-plan-PnhSPy/media/muse_clip_1793193457662 - clip 2.mp4.
+Error opening input files: Invalid data found when processing input
+✔ không truyền clips: tin nhắn giống hệt ảnh chụp chuỗi prompt cũ (2985.574429ms)
+✔ không truyền clips + Muse ghép: tin nhắn giống hệt ảnh chụp chuỗi prompt ghép cũ (20.490927ms)
+✔ Không thoại (#71): xin Muse chỉ tiếng môi trường, không nhạc nền (513.678422ms)
+✔ clips toàn prompt rỗng: chạy y như không truyền clips (1012.722605ms)
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x5af19fe9fec0] moov atom not found
+[in#0 @ 0x5af19fe9fdc0] Error opening input: Invalid data found when processing input
+Error opening input file /tmp/clip-plan-X5eqGX/media/muse_clip_1793193461677 - clip 1.mp4.
+Error opening input files: Invalid data found when processing input
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x5677605fcec0] moov atom not found
+[in#0 @ 0x5677605fcdc0] Error opening input: Invalid data found when processing input
+Error opening input file /tmp/clip-plan-X5eqGX/media/muse_clip_1793193461677 - clip 2.mp4.
+Error opening input files: Invalid data found when processing input
+✔ clips + tắt âm thanh: không lọt thoại riêng, giữ lệnh im lặng (890.415734ms)
+✔ clips + có tiếng: clip thoại rỗng không nhận thoại chung, nói không lời thoại (506.905894ms)
+✔ clips: tin 1 ghi tổng thời lượng = số clip × độ dài clip (1009.849017ms)
+✔ /admin/generate chuyển clips sang engine; không gửi clips thì engine nhận null (394.375356ms)
+✔ làm lại clip 2 trong đúng thread: nối snapshot clip 1, chỉ clip 2 đổi file (402.090932ms)
+✔ làm lại clip 2 khi thread không mở được: chat mới kèm khung cuối clip 1, không snapshot (2098.50175ms)
+✔ /admin/generate có redo: gọi engine.redoClip, trả clips đã cập nhật (28.086951ms)
+✔ làm lại clip: threadUrl không phải muse.ai/thread thì không điều hướng tới, dùng khung cuối (5963.821701ms)
+✔ làm lại clip: clipIndex ngoài danh sách thì báo lỗi, không mở Chrome, không gửi Muse (336.271181ms)
+✔ làm lại clip: tên file clip có ../ chỉ được đọc trong thư mục media (334.877312ms)
+✔ thiếu .venv: flowfit.running=false, API cũ vẫn 200 (285.191584ms)
+✔ có .venv: /flowfit/* chuyển sang Python, dừng server thì tắt uvicorn (2860.582923ms)
+✔ .venv/bin/python không chạy được: start() trả false, stop() xong ngay (283.173983ms)
+✔ cha bị SIGKILL: uvicorn tự thoát trong ≤10 giây (7440.993969ms)
+✔ pidfile trỏ uvicorn cũ: start mới kill nó, chỉ còn 1 tiến trình (4336.978173ms)
+✔ pidfile trỏ tiến trình khác (không phải uvicorn): không bị kill (2345.390594ms)
+✔ pidfile trỏ uvicorn server:app của thư mục KHÁC: không bị kill (4480.12134ms)
+✔ /flowfit/* chuyển tiếp text/event-stream ngay, không chờ hết luồng (2129.724955ms)
+✔ 13 mẫu dựng khớp front matter templates/*.md; Agent chọn là ô đầu (17.895968ms)
+✔ 16 kiểu phụ đề K01–K16 khớp captions.md; K16 tắt (chờ GĐ H6) (2.225264ms)
+✔ editBody: clip đã chọn thành src tuyệt đối, meta có mẫu + kiểu phụ đề; Agent chọn = mẫu rỗng (5.972078ms)
+✔ chatBody: thêm dòng mẫu + phụ đề vào tin, model theo settings.aiModel (bỏ khi trống) (3.240517ms)
+✔ parseSse: tách khung id / event / data, bỏ ping, giữ phần dở dang (2.791987ms)
+✔ reduce: bước, câu nói, thao tác theo bước, render %, vòng tự xem lại, done của agent (4.157196ms)
+✔ reduce: error của agent (Dừng) đổi trạng thái; error render nháp thì chưa (1.405725ms)
+✔ undoOps: đủ số undo của bước; modelLabel (1.4425ms)
+✔ layout: mốc clip theo kiểu nối như post_render.timeline (hòa lùi 0,25 s, nối liền bớt 1 khung) (6.349921ms)
+✔ activeAt: clip + mốc trên file gốc, phụ đề và chữ đang hiện, chữ karaoke đang nói (11.436334ms)
+✔ captionHtml: K01 tô chữ đang nói, K05 một chữ to, kiểu khác giữ lớp mẫu (2.717766ms)
+✔ intent: thao tác agent → động tác con trỏ (kéo mép, kéo khối, thả, gõ chữ, cắt, bấm) (4.527997ms)
+✔ manual: kéo mép phụ đề → caption.set đúng mốc, hút về khung 1/24 s (2.10235ms)
+✔ manual: kéo cả khối phụ đề dời chữ karaoke theo; sửa chữ xóa mốc từng chữ (2.34704ms)
+✔ manual: chữ chèn → text.update chỉ gửi trường đổi; xóa → text.remove; clip → clip.trim / move / split / remove (4.160653ms)
+✔ cursorPlan: đường cong lệch 3–8% quãng đường, 250–700 ms theo Fitts, vượt 2–4 px, dừng 80–200 ms (10.280502ms)
+✔ enqueue: op xếp theo rev; thao tác tay chen ngay sau việc đang diễn (2.6056ms)
+✔ styles.css: không có keyframe scale chạy lặp vô hạn (không zoom ra vào) (5.427529ms)
+✔ enqueue: hai thao tác tay lúc agent đang diễn giữ đúng thứ tự người dùng làm, cùng đứng trước op agent còn chờ (1.43992ms)
+✔ payload: thứ tự, cắt, kiểu nối, âm thanh đúng dạng /api/post/render (14.436585ms)
+✔ payload: tắt nhạc thì music rỗng; 50% là 0 dB, 100% là +20 dB (4.294056ms)
+✔ tổng thời lượng trừ phần cắt và 0,25 s mỗi mối hòa (1.525602ms)
+✔ POST /admin/media/upload lưu MP4 vào Thư viện, không ghi đè, chặn đuôi lạ; /admin/status có media_dir (622.190508ms)
+✔ agy: chạy agy -p với CLOUD_CODE_URL trỏ proxy, model chọn, skill + ảnh, trả prompt (612.078041ms)
+✔ agy: không chọn model thì dùng model mặc định trong Cài đặt (176.417161ms)
+✔ agy: skill không có thật bị từ chối, agy lỗi trả 500 có thông báo (196.943616ms)
+✔ provider cũ: claude chạy CLI như trước, muse-spark qua engine, gemini thiếu key báo lỗi (211.937153ms)
+✔ agy dự phòng (FlowFit không chạy): 2 lệnh cùng lúc chạy nối tiếp, hàng đợi báo đang chờ (977.546332ms)
+✔ agy qua FlowFit: gửi prompt + ảnh + model tới /api/agy/text, không chạy agy tại chỗ, lỗi báo rõ (75.998546ms)
+✔ agy: FlowFit báo chạy nhưng cổng chết thì chạy agy tại chỗ qua đường dự phòng (195.101132ms)
+✔ tóm tắt Tùy chọn: provider · skill · số cảnh · thời lượng, bỏ skill trống (3.830825ms)
+✔ brief Trợ lý sang Đạo diễn AI: skill, yêu cầu, thời lượng làm tròn lên, khung, thoại (3.786568ms)
+✔ Tạo luồng: ảnh của phiên Trợ lý sang ô ảnh Sản xuất, mỗi SP một ảnh đầu, KOL là ảnh nhân vật (1.962076ms)
+✔ settings.aiModel lưu qua POST /admin/settings, đọc lại qua GET và sau khi mở lại store (315.782051ms)
+✔ sidebar có 4 nhóm theo đúng thứ tự (18.736248ms)
+✔ sidebar có đủ 10 mục, 6 mục cũ giữ nguyên tên view (1.519644ms)
+✔ mỗi mục sidebar có đúng một view-panel tương ứng (5.965918ms)
+✔ 3 view chưa làm có tiêu đề và dòng Đang làm; Hậu kỳ đã có màn thật (5.712741ms)
+✔ dòng AI agy ẩn mặc định (1.961314ms)
+✔ mọi icon dùng trong HTML và thẻ Thư viện đều có trong bảng ICONS (11.575427ms)
+✔ thẻ Thư viện có menu gửi sang Hậu kỳ / Đăng bài (1.417291ms)
+ℹ tests 135
+ℹ suites 0
+ℹ pass 134
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 27547.4522
+
+✖ failing tests:
+
+test at test/ai-proxy.test.js:198:1
+✖ bật/tắt qua /admin/ai/proxy: cổng 18639 mở rồi đóng (44.154455ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (/home/chinhan/projects/em-bong-studio/.claude/worktrees/issue-87-qa/test/ai-proxy.test.js:209:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1125:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:787:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

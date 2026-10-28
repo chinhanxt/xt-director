@@ -581,7 +581,7 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         write_json(f / 'edit.json', done[-1][1])
         log = log_of(edit_id)
         for op, state in done:
-            log.emit('op', {'rev': state['rev'], 'op': op.model_dump(by_alias=True), 'edit': state})
+            log.emit('op', {'rev': state['rev'], 'op': op.model_dump(by_alias=True), 'edit': state, 'by': by})
         return done[-1][1]
 
     @router.post('/edits/{edit_id}/ops')

@@ -816,17 +816,74 @@
               </div>
             </div>
 
-            <!-- chế độ Hiện: xem trước bản nháp + khung chat agent (timeline làm ở thẻ sau) -->
+            <!-- chế độ Hiện: xem trước 9:16 + timeline + con trỏ agent (post-timeline.js) + khung chat agent -->
             <div class="pa-hien" id="paHien">
-              <div class="card pa-player">
-                <div class="card-head"><span class="card-title"><i data-lucide="monitor"></i>Xem trước</span><span class="muted-badge">9:16</span></div>
+              <div class="card pa-player" id="paPlayerCard" data-view="live">
+                <div class="card-head">
+                  <span class="card-title"><i data-lucide="monitor"></i>Xem trước</span>
+                  <span class="pv-head">
+                    <span class="seg" role="group" id="paViewSeg" title="Nháp sống: phát thẳng từ bản dựng, không render · Bản render: file MP4 agent đã render">
+                      <button class="seg-btn is-active" data-pa-view="live">Nháp sống</button>
+                      <button class="seg-btn" data-pa-view="render">Bản render</button>
+                    </span>
+                    <span class="muted-badge">9:16</span>
+                  </span>
+                </div>
                 <div class="stage">
-                  <div class="vframe">
+                  <div class="vframe pv-live">
+                    <video id="paLive" playsinline preload="auto"></video>
+                    <span class="v-live" title="Phát theo bản dựng hiện tại, cập nhật sau mỗi thao tác"><i></i>Nháp sống</span>
+                    <div class="pv-texts" id="paLiveTexts"></div>
+                    <div class="pv-cap" id="paLiveCap"></div>
+                    <div class="pa-player-empty" id="paLiveEmpty"><i data-lucide="film"></i><span>Clip của bản dựng hiện ở đây</span></div>
+                  </div>
+                  <div class="vframe pv-render">
                     <video id="paPlayer" playsinline controls preload="metadata"></video>
                     <div class="pa-player-empty" id="paPlayerEmpty"><i data-lucide="film"></i><span>Bản nháp hiện ở đây khi agent render xong</span></div>
                   </div>
                 </div>
+                <div class="pctl">
+                  <span class="mono" id="paLiveTime"></span>
+                  <span class="grow"></span>
+                  <button class="icon-btn sm" id="btnLiveStart" title="Về đầu"><i data-lucide="skip-back"></i></button>
+                  <button class="icon-btn play" id="btnLivePlay" title="Phát / dừng nháp sống"><i data-lucide="play"></i></button>
+                  <button class="icon-btn sm" id="btnLiveEnd" title="Tới cuối"><i data-lucide="skip-forward"></i></button>
+                  <span class="grow"></span>
+                </div>
               </div>
+              <div class="card pa-tl is-empty" id="paTl">
+                <div class="tl-bar">
+                  <button class="icon-btn sm" id="btnTlUndo" title="Hoàn tác thao tác mới nhất"><i data-lucide="undo-2"></i></button>
+                  <button class="icon-btn sm" id="btnTlRedo" title="Làm lại"><i data-lucide="redo-2"></i></button>
+                  <span class="tsep"></span>
+                  <button class="icon-btn sm" id="btnTlSplit" title="Tách clip tại đầu phát"><i data-lucide="scissors"></i></button>
+                  <button class="icon-btn sm" id="btnTlDel" title="Xóa khối đang chọn (Delete)"><i data-lucide="trash-2"></i></button>
+                  <button class="icon-btn sm is-active" id="btnTlMagnet" title="Hút vào mép khối và đầu phát"><i data-lucide="magnet"></i></button>
+                  <span class="tsep"></span>
+                  <span title="Tốc độ con trỏ agent">Con trỏ</span>
+                  <div class="seg" role="group" id="paTlSpeed" title="Tốc độ con trỏ agent">
+                    <button class="seg-btn is-active" data-speed="1">1×</button>
+                    <button class="seg-btn" data-speed="2">2×</button>
+                    <button class="seg-btn" data-speed="skip" title="Áp thẳng, không diễn con trỏ">Bỏ qua</button>
+                  </div>
+                  <span class="grow"></span>
+                  <input type="range" class="tl-zoom" id="paTlZoom" min="1" max="8" step="0.25" value="1" title="Phóng to timeline" />
+                  <span class="mono" id="paTlTotal" title="Độ dài sau khi dựng"></span>
+                </div>
+                <div class="tl-lock hidden" id="paTlLock" role="status"><i data-lucide="lock"></i><span>Agent đang dựng · bấm Bỏ qua để sửa ngay</span><span class="grow"></span><button class="btn btn-ghost sm" id="btnTlHurry" type="button" title="Áp ngay mọi thao tác agent còn chờ, rồi sửa tay">Bỏ qua</button></div>
+                <div class="tl-grid">
+                  <div class="tl-labels">
+                    <div class="rh"></div>
+                    <div data-track="txt"><i data-lucide="type"></i>Chữ</div>
+                    <div data-track="cap"><i data-lucide="captions"></i>Phụ đề</div>
+                    <div data-track="vid"><i data-lucide="video"></i>Video</div>
+                    <div data-track="fx"><i data-lucide="zap"></i>Hiệu ứng</div>
+                    <div data-track="au"><i data-lucide="audio-lines"></i>Âm thanh</div>
+                  </div>
+                  <div class="tl-scroll" id="paTlScroll"><div class="tl-tracks" id="paTlTracks"></div></div>
+                </div>
+              </div>
+              <div class="acur-layer" id="paCurLayer"></div>
               <div class="card ed-chat">
                 <div class="card-head">
                   <span class="card-title"><i data-lucide="bot"></i>Agent dựng <span class="agent-chip" id="paModel"></span></span>
@@ -1206,6 +1263,7 @@
     <script src="/assets/ai-quota.js"></script>
     <script src="/renderer.js"></script>
     <script src="/assets/post.js"></script>
+    <script src="/assets/post-timeline.js"></script>
     <script src="/assets/post-agent.js"></script>
     <script src="/assets/director.js"></script>
     <script src="/assets/clips.js"></script>

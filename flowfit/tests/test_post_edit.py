@@ -241,11 +241,13 @@ def test_sse_sends_ops_in_order_and_resumes_from_last_event_id(live, clips):
     assert [e['data']['rev'] for e in first] == [1, 2, 3]
     assert [e['data']['op']['op'] for e in first] == ['clip.add', 'clip.add', 'clip.trim']
     assert first[2]['data']['edit']['clips'][1]['in'] == 0.5
+    assert [e['data']['by'] for e in first] == ['agent'] * 3
 
     for op in ops[3:]:
-        assert httpx.post(f'{base}/api/post/edits/{eid}/ops', json={'ops': [op]}).status_code == 200
+        assert httpx.post(f'{base}/api/post/edits/{eid}/ops', json={'ops': [op], 'by': 'user'}).status_code == 200
     rest = read_events(base, eid, 3, last_id=first[-1]['id'])
     assert [e['data']['rev'] for e in rest] == [4, 5, 6]
+    assert [e['data']['by'] for e in rest] == ['user'] * 3  # sự kiện ghi ai làm: timeline không diễn lại thao tác tay
 
     # Đang nghe thì nhận ngay sự kiện mới (say / step từ agent)
     got: list = []

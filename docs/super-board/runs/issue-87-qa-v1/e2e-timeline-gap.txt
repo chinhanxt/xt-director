@@ -1,0 +1,4 @@
+not ok - hai lần kéo mép phụ đề trong lúc agent đang diễn: gửi đúng thứ tự, lần sau giữ thay đổi của lần trước
+  lần 1 gửi trước: [[1.458,2.62,5.292,7.9],[1.458,2.917,4.9,7.9]]
+ok - không lỗi JS trên trang
+# pass 10 · fail 1
