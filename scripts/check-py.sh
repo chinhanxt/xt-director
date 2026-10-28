@@ -6,4 +6,6 @@ if [ ! -x .venv/bin/python ]; then
   python3 -m venv .venv
 fi
 .venv/bin/pip install -q -r requirements.txt
+# HyperFrames ghim riêng cho render Hậu kỳ (#80); chỉ cài khi chưa có
+[ -x hf/node_modules/.bin/hyperframes ] || (cd hf && npm ci --no-audit --no-fund)
 .venv/bin/python -m pytest -q tests
