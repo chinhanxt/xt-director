@@ -4,8 +4,8 @@
 
 | AC | Bằng chứng | Kết quả |
 |---|---|---|
-| Agent còn 3 op chờ diễn, sửa phụ đề: không op nào bị ghi đè, thứ tự khớp rev | e2e `post-timeline-ui.e2e.js:468` | ✅ |
-| Test QA v1 (2 thao tác tay đúng thứ tự) vẫn xanh | e2e `:426`, unit `post-timeline.test.js` rebase | ✅ |
+| Agent còn 3 op chờ diễn, sửa phụ đề: không op nào bị ghi đè, thứ tự khớp rev | e2e `post-timeline-ui.e2e.js:469` | ✅ |
+| Test QA v1 (2 thao tác tay đúng thứ tự) vẫn xanh | e2e `:439`, unit `post-timeline.test.js` rebase | ✅ |
 | Stream 6 op, rev order, Bỏ qua | e2e | ✅ |
 | Kéo mép phụ đề ±1 khung, sửa chữ text.update | e2e | ✅ |
 | Xem trước đúng chữ tại mốc | e2e | ✅ |
@@ -21,7 +21,7 @@
 - `send` (`:679`) áp `ch` lên `st.server.edit`. Khi op agent còn chờ diễn đã đổi vị trí clip (clip.trim / split / remove / cut_ranges) hoặc đổi chỉ số (fx.remove, text.remove, caption.set đổi số câu), `ch` rơi vào sai chỗ hoặc sai lượng.
 - Witness: agent rev+2 `clip.trim` clip 1 bớt 1 s (chờ diễn). Người dùng kéo mép phải clip 2 vào 0,5 s. Gửi `clip.trim index 1 out 3` (3,5 bị kẹp về dur), muốn `out 2.5`: thao tác tay mất.
 - Đối chứng: cùng thao tác, agent không cắt clip → gửi đúng 2.5 (e2e xanh 13/13).
-- Test đỏ: `test/e2e/post-timeline-ui.e2e.js:520` (check "agent còn op cắt clip chờ diễn…").
+- Test đỏ: `test/e2e/post-timeline-ui.e2e.js:521` (check "agent còn op cắt clip chờ diễn…").
 - Sửa đúng trông như: thao tác tay nhắm đúng phần tử người dùng kéo với đúng lượng đã kéo, dù bản đang hiện còn trễ sau server. Ví dụ đơn giản: lúc bấm xuống (pointerdown / bấm đúp / Delete) mà hàng diễn còn op thì áp ngay các op đang chờ (như Bỏ qua cho phần còn lại) để bản đang hiện = server trước khi dựng `ch`; hoặc dịch `ch` sang bản server theo lượng kéo (delta) và danh tính phần tử.
 
 ## Test gaps (not written)
