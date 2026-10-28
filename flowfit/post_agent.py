@@ -20,6 +20,7 @@ from typing import Callable, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
+import agy_session as S
 import director as AI
 import skill_router as SR
 from post_edit import OP, OpError
@@ -63,13 +64,15 @@ class ChatIn(BaseModel):
 
 
 async def run_agent(prompt: str, files: dict[str, Path], model: str) -> str:
-    """Một lượt agy (khóa chung + workspace cô lập của run_agy); test thay bằng agy giả."""
-    return await AI.run_agy(prompt, files, model)
+    """Một lượt agy: không kèm file thì qua phiên giữ sẵn (#106), có file thì run_agy; test thay bằng agy giả."""
+    if files:
+        return await AI.run_agy(prompt, files, model)
+    return await S.ask(prompt, model, AI.AGY_TIMEOUT)
 
 
 async def run_light(prompt: str, model: str) -> str:
     """Một lượt điều phối nhẹ của bộ chọn skill, không kèm file; test thay bằng agy giả."""
-    return await AI.run_agy(prompt, {}, model, timeout=SR.LIGHT_TIMEOUT)
+    return await S.ask(prompt, model, SR.LIGHT_TIMEOUT)
 
 
 def checklist() -> str:
@@ -237,12 +240,16 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
     warmed = []
 
     def warm():
-        """Mở bản dựng thì nạp sẵn model nhúng + danh sách model agy, tin chat đầu không phải chờ ~8 s + ~5 s."""
+        """Mở bản dựng thì nạp sẵn model nhúng + danh sách model agy + phiên agy (#106), tin chat đầu khỏi chờ khởi động."""
         if warmed or 'PYTEST_CURRENT_TEST' in os.environ:
             return
         warmed.append(True)
         threading.Thread(target=lambda: suppress_all(semantic.search, 'khởi động', SR.recipes()), daemon=True).start()
-        asyncio.get_running_loop().create_task(SR.agy_models())
+        asyncio.get_running_loop().create_task(warm_sessions())
+
+    async def warm_sessions():
+        light = SR.light_models(await SR.agy_models())
+        await S.warm(list(dict.fromkeys(light[:1] + [POST_MODEL])))
 
     async def select(edit_id: str, text: str, log) -> dict:
         """Bộ chọn skill: luật cứng → tìm theo nghĩa → model nhẹ. Trả {route, ids, light, ms}; route 'old' = cách cũ."""
