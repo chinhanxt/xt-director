@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="vi" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mockup GĐ H4 · Hậu kỳ agent dựng</title>
+    <link rel="stylesheet" href="assets/styles.css" />
+    <link rel="stylesheet" href="assets/mockup.css" />
+    <link rel="stylesheet" href="assets/hau-ky-agent.css" />
+  </head>
+  <body class="mk">
+    <!-- ==================== THANH CHỌN MÀN (chỉ có trong mockup) ==================== -->
+    <div class="mk-bar">
+      <span class="mk-title">Mockup GĐ H4 · Hậu kỳ</span>
+      <a href="#hien">08 · Hiện</a>
+      <a href="#hien-chat">08b · Hiện, chat mở rộng</a>
+      <a href="#nen">08c · Nền</a>
+      <a href="#tab-khac">08d · Tab khác (tối)</a>
+      <a href="#nguon">08e · Chọn nguồn</a>
+    </div>
+
+    <div class="app-shell">
+      <!-- ==================== SIDEBAR ==================== -->
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark"><i data-lucide="clapperboard"></i></span>
+          <span class="brand-name">Muse Studio</span>
+        </div>
+
+        <nav class="side-nav grouped">
+          <div class="nav-group">Tạo</div>
+          <button class="nav-item" data-nav="batch" title="Sản xuất video hàng loạt">
+            <i data-lucide="layout-list"></i><span class="nav-label">Sản xuất</span><span class="nav-badge">4</span>
+          </button>
+          <button class="nav-item" data-nav="chat" title="Chat, trợ lý sản xuất, viết kịch bản">
+            <i data-lucide="sparkles"></i><span class="nav-label">Kịch bản AI</span>
+          </button>
+          <button class="nav-item" data-nav="post" title="Agent dựng hậu kỳ, xuất MP4">
+            <i data-lucide="scissors"></i><span class="nav-label">Hậu kỳ</span>
+          </button>
+
+          <div class="nav-group">Tài nguyên</div>
+          <button class="nav-item" data-nav="media" title="Video &amp; ảnh đã tạo">
+            <i data-lucide="images"></i><span class="nav-label">Thư viện</span><span class="nav-badge">14</span>
+          </button>
+          <button class="nav-item" data-nav="kol" title="Thư viện chân dung KOL">
+            <i data-lucide="contact-round"></i><span class="nav-label">KOL</span>
+          </button>
+          <button class="nav-item" data-nav="ref" title="Video tham khảo, AI phân tích phong cách">
+            <i data-lucide="film"></i><span class="nav-label">Video mẫu</span>
+          </button>
+
+          <div class="nav-group">Phát hành</div>
+          <button class="nav-item" data-nav="publish" title="Đăng YouTube / Instagram / TikTok">
+            <i data-lucide="send"></i><span class="nav-label">Đăng bài</span>
+          </button>
+
+          <div class="nav-group">Hệ thống</div>
+          <button class="nav-item" data-nav="accounts" title="Tài khoản Muse và tài khoản AI">
+            <i data-lucide="users"></i><span class="nav-label">Tài khoản</span><span class="nav-badge">3</span>
+          </button>
+          <button class="nav-item" data-nav="tasks" title="Tiến trình, nhật ký engine, dịch vụ Python, agy">
+            <i data-lucide="activity"></i><span class="nav-label">Nhật ký</span><span class="nav-badge">2</span>
+          </button>
+          <button class="nav-item" data-nav="api" title="Cổng OpenAI API &amp; cấu hình">
+            <i data-lucide="settings-2"></i><span class="nav-label">API &amp; Cài đặt</span>
+          </button>
+        </nav>
+
+        <div class="side-status">
+          <div class="side-status-head">
+            <span>Hệ thống</span>
+            <button class="icon-btn xs" title="Thu gọn"><i data-lucide="chevron-down"></i></button>
+          </div>
+          <div class="stat-line" title="Trạng thái Chrome CDP"><i data-lucide="app-window"></i><span><span class="status-dot"></span>Sẵn sàng</span></div>
+          <div class="stat-line" title="Tài khoản LIVE / Tổng"><i data-lucide="user-check"></i><strong>3 / 3 tài khoản</strong></div>
+          <div class="stat-line" title="Tiến trình đang chạy"><i data-lucide="loader"></i><strong>1 luồng</strong></div>
+          <div class="stat-line" title="AI agy · sẵn sàng Gemini 6/8 · Claude 4/8">
+            <i data-lucide="bot"></i><span>AI agy <span class="agy-dot on"></span></span><strong>6/8</strong>
+          </div>
+          <div class="endpoint-box" title="OpenAI Base URL · bấm để sao chép">
+            <i data-lucide="link"></i><span>http://127.0.0.1:18638/v1</span><i data-lucide="copy"></i>
+          </div>
+        </div>
+
+        <div class="sidebar-footer">
+          <div class="zoom-controls" title="Thu phóng giao diện">
+            <button class="icon-btn sm" title="Thu nhỏ (Ctrl −)"><i data-lucide="minus"></i></button>
+            <span class="zoom-val" title="Bấm để về 100% (Ctrl 0)">100%</span>
+            <button class="icon-btn sm" title="Phóng to (Ctrl +)"><i data-lucide="plus"></i></button>
+          </div>
+          <span class="grow"></span>
+          <button class="icon-btn" title="Hiện / ẩn khối trạng thái hệ thống"><i data-lucide="gauge"></i></button>
+          <button class="icon-btn" title="Đổi giao diện sáng / tối"><i data-lucide="moon"></i></button>
+        </div>
+      </aside>
+
+      <main class="workspace">
+        <!-- ============ 08 / 08b · CHẾ ĐỘ HIỆN ============ -->
+        <section class="view-panel" id="pg-hien">
+          <header class="topbar hk-top">
+            <div class="topbar-left">
+              <h1 class="view-title">Hậu kỳ</h1>
+              <div class="seg" role="group" title="Hiện: xem agent dựng trên timeline · Nền: chạy ngầm, trả MP4 vào Thư viện">
+                <button class="seg-btn is-active" data-mode="hien"><i data-lucide="monitor-play"></i>Hiện</button>
+                <button class="seg-btn" data-mode="nen"><i data-lucide="layers"></i>Nền</button>
+              </div>
+              <div class="stat-inline"><span><strong>Váy lụa xanh</strong></span><span>Luồng 3</span></div>
+            </div>
+            <div class="topbar-actions">
+              <button class="sel-label" title="Mẫu dựng"><i data-lucide="layout-template"></i>Mẫu <b>Thử đồ</b><i data-lucide="chevron-down" class="chev"></i></button>
+              <button class="sel-label" title="Kiểu phụ đề"><i data-lucide="captions"></i>Phụ đề <b>K01 Karaoke</b><i data-lucide="chevron-down" class="chev"></i></button>
+              <span class="tsep"></span>
+              <button class="btn" title="Phát bản nháp sống, không chờ render"><i data-lucide="circle-play"></i><span>Xem thử</span></button>
+              <button class="btn btn-primary" title="Render 1080×1920 vào Thư viện"><i data-lucide="download"></i><span>Xuất MP4</span></button>
+              <button class="btn btn-danger-soft" title="Dừng agent, giữ các thao tác đã áp"><i data-lucide="circle-stop"></i><span>Dừng agent</span></button>
+            </div>
+          </header>
+
+          <div class="ed" id="ed">
+            <div class="card ed-rail">
+              <button class="rail-btn on" title="Clip"><i data-lucide="film"></i>Clip</button>
+              <button class="rail-btn" title="Chữ"><i data-lucide="type"></i>Chữ</button>
+              <button class="rail-btn" title="Đồ họa"><i data-lucide="shapes"></i>Đồ họa</button>
+              <button class="rail-btn" title="Hiệu ứng"><i data-lucide="zap"></i>Hiệu ứng</button>
+              <button class="rail-btn" title="Chuyển cảnh"><i data-lucide="arrow-left-right"></i>Chuyển</button>
+              <button class="rail-btn" title="Phụ đề"><i data-lucide="captions"></i>Phụ đề</button>
+              <button class="rail-btn" title="Âm thanh"><i data-lucide="music"></i>Âm thanh</button>
+            </div>
+
+            <div class="card ed-panel">
+              <div class="card-head">
+                <span class="card-title">Clip</span>
+                <button class="icon-btn xs" title="Thu gọn bảng"><i data-lucide="panel-left"></i></button>
+              </div>
+              <div class="media-thumbs">
+                <div class="mthumb"><div class="ph"><span>8,4s</span></div>Clip 1</div>
+                <div class="mthumb"><div class="ph b"><span>9,1s</span></div>Clip 2</div>
+                <div class="mthumb"><div class="ph c"><span>8,2s</span></div>Clip 3</div>
+                <button class="mthumb add" title="Thêm clip từ Thư viện hoặc máy"><i data-lucide="plus"></i></button>
+              </div>
+            </div>
+
+            <div class="card ed-player">
+              <div class="card-head">
+                <span class="card-title"><i data-lucide="monitor"></i>Xem trước</span>
+                <span class="muted-badge">9:16</span>
+              </div>
+              <div class="stage">
+                <div class="vframe">
+                  <div class="ph c"></div>
+                  <span class="v-live" title="Bản nháp cập nhật sau mỗi thao tác"><i></i>Nháp sống</span>
+                  <div class="v-cap"><span class="pill">váy <b>lụa</b> xanh</span></div>
+                </div>
+              </div>
+              <div class="pctl">
+                <span class="now">0:04,1</span><span>/ 0:23,8</span>
+                <span class="grow"></span>
+                <button class="icon-btn sm" title="Về đầu"><i data-lucide="skip-back"></i></button>
+                <button class="icon-btn play" title="Phát"><i data-lucide="play"></i></button>
+                <button class="icon-btn sm" title="Tới cuối"><i data-lucide="skip-forward"></i></button>
+                <span class="grow"></span>
+                <button class="icon-btn sm" title="Âm lượng"><i data-lucide="volume-2"></i></button>
+                <button class="icon-btn sm" title="Toàn màn hình"><i data-lucide="maximize"></i></button>
+              </div>
+            </div>
+
+            <div class="card ed-tl" id="edTimeline"></div>
+            <div class="card ed-chat" id="edChat"></div>
+            <div class="acur-layer" id="acurLayer"></div>
+          </div>
+        </section>
+
+        <!-- ============ 08c · CHẾ ĐỘ NỀN ============ -->
+        <section class="view-panel" id="pg-nen">
+          <header class="topbar hk-top">
+            <div class="topbar-left">
+              <h1 class="view-title">Hậu kỳ</h1>
+              <div class="seg" role="group">
+                <button class="seg-btn" data-mode="hien"><i data-lucide="monitor-play"></i>Hiện</button>
+                <button class="seg-btn is-active" data-mode="nen"><i data-lucide="layers"></i>Nền</button>
+              </div>
+              <div class="stat-inline"><span><strong>1</strong> đang chạy</span><span><strong>2</strong> chờ</span><span class="is-done"><strong>2</strong> xong</span></div>
+            </div>
+            <div class="topbar-actions">
+              <button class="btn" title="Chọn clip, mẫu, kiểu phụ đề cho video mới"><i data-lucide="plus"></i><span>Dựng video mới</span></button>
+            </div>
+          </header>
+
+          <div class="nen">
+            <div class="nen-l">
+              <div class="card job">
+                <div class="vframe" title="Khung hình mới nhất của bản nháp">
+                  <div class="ph c"></div>
+                  <div class="v-hook">Ai dáng nhỏ<br />coi nè</div>
+                  <div class="v-cap"><span class="pill">Ai dáng <b>nhỏ</b></span></div>
+                  <span class="v-live"><i></i>Khung mới nhất</span>
+                  <span class="lbl">0:01,2</span>
+                </div>
+                <div class="job-main">
+                  <div class="job-title">Váy lụa xanh <span class="badge badge-idle">Thử đồ</span><span class="badge badge-idle">K01</span></div>
+                  <div class="stage-txt">Render 42% <small>· bản nháp 480p</small></div>
+                  <div class="bar-l"><i style="width: 42%"></i><i class="sheen"></i></div>
+                  <div class="meta">
+                    <span>Còn khoảng <b>1 phút</b></span>
+                    <span>Tự xem lại <b>vòng 1/3</b></span>
+                    <span>Đã áp <b>18/18</b> thao tác</span>
+                  </div>
+                  <div class="step-list" style="padding: 0">
+                    <span class="st done"><i data-lucide="check"></i>Chép lời</span>
+                    <span class="st done"><i data-lucide="check"></i>Cắt khoảng lặng</span>
+                    <span class="st done"><i data-lucide="check"></i>Phụ đề K01</span>
+                    <span class="st done"><i data-lucide="check"></i>Hook</span>
+                    <span class="st done"><i data-lucide="check"></i>CTA</span>
+                    <span class="st done"><i data-lucide="check"></i>Nhạc</span>
+                    <span class="st now"><i data-lucide="loader-circle"></i>Render nháp</span>
+                    <span class="st">Tự xem lại</span>
+                    <span class="st">Xuất</span>
+                  </div>
+                  <div class="job-btns">
+                    <button class="btn btn-primary" data-mode="hien" title="Mở job này trên timeline, xem agent dựng tiếp"><i data-lucide="monitor-play"></i><span>Mở ở chế độ Hiện</span></button>
+                    <button class="btn btn-danger-soft" title="Dừng job, giữ bản dựng để sửa tiếp"><i data-lucide="circle-stop"></i><span>Dừng</span></button>
+                    <button class="btn btn-ghost" title="Mở thư mục video trong Thư viện"><i data-lucide="images"></i><span>Mở trong Thư viện</span></button>
+                  </div>
+                </div>
+              </div>
+
+              <details class="card dx log" open>
+                <summary>
+                  <span class="dx-title"><i data-lucide="activity"></i>Diễn biến</span>
+                  <span class="grow"></span>
+                  <i data-lucide="chevron-down" class="chev"></i>
+                </summary>
+                <div class="dx-body" style="display: flex; min-height: 0">
+                  <div class="log-list" id="nenLog"></div>
+                </div>
+              </details>
+            </div>
+
+            <div class="nen-r">
+              <div class="card" style="flex: 1; min-height: 0">
+                <div class="card-head">
+                  <span class="card-title"><i data-lucide="list-checks"></i>Hàng đợi</span>
+                  <span class="hint" title="Mỗi lúc chỉ render một job nặng trên toàn máy"><i data-lucide="info"></i></span>
+                </div>
+                <div id="nenQueue" style="display: flex; flex-direction: column; gap: 2px"></div>
+              </div>
+              <div class="card" style="padding: 0; gap: 0">
+                <div class="composer" style="border-top: 0">
+                  <div class="row">
+                    <input class="input" placeholder="Bảo agent sửa job đang chạy…" />
+                    <button class="icon-btn solid" title="Gửi"><i data-lucide="send"></i></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ 08d · TAB KHÁC (Sản xuất) KHI JOB ĐANG CHẠY ============ -->
+        <section class="view-panel" id="pg-san-xuat">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">Sản xuất</h1>
+              <div class="stat-inline"><span><strong>4</strong> luồng</span><span class="is-running"><strong>1</strong> đang chạy</span><span class="is-done"><strong>2</strong> xong</span></div>
+            </div>
+            <div class="topbar-actions">
+              <button class="btn"><i data-lucide="plus"></i><span>Thêm luồng</span></button>
+              <button class="btn btn-primary"><i data-lucide="play"></i><span>Chạy tất cả</span></button>
+            </div>
+          </header>
+          <div class="card mini-table">
+            <table>
+              <thead><tr><th style="width: 40px">#</th><th style="width: 60px">Ảnh</th><th>Prompt</th><th style="width: 110px">Tài khoản</th><th style="width: 150px">Trạng thái</th><th style="width: 120px"></th></tr></thead>
+              <tbody>
+                <tr><td><b>1</b></td><td><div class="ph"></div></td><td class="pr">Đạo diễn AI · KOC review · Son kem lì Velvet 05</td><td>Muse 01</td><td><span class="badge badge-ok"><i data-lucide="check"></i>Xong</span></td><td><button class="btn btn-ghost sm"><i data-lucide="scissors"></i><span>Hậu kỳ</span></button></td></tr>
+                <tr><td><b>2</b></td><td><div class="ph b"></div></td><td class="pr">Đạo diễn AI · Review · Kem chống nắng SPF50</td><td>Muse 02</td><td><span class="badge badge-running">Clip 2/3 · 46%</span></td><td></td></tr>
+                <tr><td><b>3</b></td><td><div class="ph c"></div></td><td class="pr">Đạo diễn AI · Thử đồ · Váy lụa xanh</td><td>Muse 03</td><td><span class="badge badge-ok"><i data-lucide="check"></i>Xong</span></td><td><button class="btn btn-ghost sm"><i data-lucide="scissors"></i><span>Hậu kỳ</span></button></td></tr>
+                <tr><td><b>4</b></td><td><div class="ph e"></div></td><td class="pr">Người mẫu cầm sản phẩm, giới thiệu ngắn gọn, ánh sáng tự nhiên, quay dọc kiểu TikTok.</td><td>Tự động</td><td><span class="badge badge-idle">Chờ</span></td><td></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ============ 08e · CHỌN NGUỒN, MẪU, PHỤ ĐỀ ============ -->
+        <section class="view-panel" id="pg-nguon">
+          <header class="topbar hk-top">
+            <div class="topbar-left">
+              <h1 class="view-title">Hậu kỳ</h1>
+              <div class="stat-inline"><span>Video mới</span></div>
+            </div>
+            <div class="topbar-actions">
+              <button class="btn btn-ghost" title="Mở lại một bản dựng đã lưu"><i data-lucide="folder-open"></i><span>Bản dựng cũ</span></button>
+            </div>
+          </header>
+
+          <div class="src-wrap">
+            <details class="card pick" open>
+              <summary><span class="n">1</span><span class="ttl">Clip</span><span class="chip">Luồng 3 · 3 clip</span><span class="grow"></span><i data-lucide="chevron-down" class="chev"></i></summary>
+              <div class="body">
+                <div class="src-row">
+                  <div class="seg" role="group" data-pick>
+                    <button class="seg-btn is-active"><i data-lucide="layout-list"></i>Luồng</button>
+                    <button class="seg-btn"><i data-lucide="images"></i>Thư viện</button>
+                    <button class="seg-btn"><i data-lucide="upload"></i>Nhập</button>
+                  </div>
+                  <select class="select"><option selected>Luồng 3 · Váy lụa xanh</option><option>Luồng 1 · Son Velvet 05</option></select>
+                  <span class="grow"></span>
+                  <div class="clips-pick">
+                    <div class="cpk on"><div class="ph"></div><span class="ck"><i data-lucide="check"></i></span>Clip 1</div>
+                    <div class="cpk on"><div class="ph b"></div><span class="ck"><i data-lucide="check"></i></span>Clip 2</div>
+                    <div class="cpk on"><div class="ph c"></div><span class="ck"><i data-lucide="check"></i></span>Clip 3</div>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <details class="card pick" open>
+              <summary><span class="n">2</span><span class="ttl">Mẫu dựng</span><span class="chip">Thử đồ</span><span class="grow"></span><i data-lucide="chevron-down" class="chev"></i></summary>
+              <div class="body"><div class="tpl-grid" id="tplGrid"></div></div>
+            </details>
+
+            <details class="card pick" open>
+              <summary><span class="n">3</span><span class="ttl">Phụ đề</span><span class="chip">K01 Karaoke</span><span class="grow"></span><i data-lucide="chevron-down" class="chev"></i></summary>
+              <div class="body"><div class="cap-grid" id="capGrid"></div></div>
+            </details>
+
+            <div class="card start">
+              <textarea class="textarea" placeholder="Bảo agent dựng… ví dụ: hook mạnh, phụ đề karaoke, CTA giỏ hàng"></textarea>
+              <div class="row">
+                <div class="quick">
+                  <span class="chip">Hook mạnh</span><span class="chip">Có nhạc</span><span class="chip">CTA giỏ hàng</span><span class="chip">Dưới 25 giây</span>
+                </div>
+                <span class="grow"></span>
+                <div class="seg" role="group" data-pick title="Hiện: xem agent dựng · Nền: chạy ngầm">
+                  <button class="seg-btn is-active"><i data-lucide="monitor-play"></i>Hiện</button>
+                  <button class="seg-btn"><i data-lucide="layers"></i>Nền</button>
+                </div>
+                <button class="btn btn-primary"><i data-lucide="wand-sparkles"></i><span>Bắt đầu dựng</span></button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="job-peek hidden" id="jobPeek" title="Bấm để mở lại đúng job">
+      <div class="ph c"></div>
+      <div class="nm">
+        <b>Váy lụa xanh</b>
+        <span>Render 42% · bản nháp</span>
+        <div class="bar-l"><i style="width: 42%"></i></div>
+      </div>
+      <i data-lucide="chevron-right" style="color: var(--faint)"></i>
+    </div>
+
+    <div class="toast-container hidden" id="toasts">
+      <div class="toast">
+        <i data-lucide="circle-check"></i>
+        <span>Đã xuất <b>video_dam-maxi_1028.mp4</b> vào Thư viện</span>
+        <button class="btn" title="Mở trong Thư viện">Mở</button>
+        <button class="icon-btn xs x" title="Đóng" style="color: inherit"><i data-lucide="x"></i></button>
+      </div>
+    </div>
+
+    <script src="assets/ui.js"></script>
+    <script src="assets/hau-ky-agent.js"></script>
+  </body>
+</html>
