@@ -1,0 +1,15 @@
+ok - bắt đầu dựng ở chế độ Hiện: timeline vẽ từ edit.json — 5 track, 3 clip có thumbnail, thước giờ, đầu phát
+ok - kế hoạch chưa áp (plan trong say) vẽ viền đứt
+ok - stream giả 6 sự kiện op: con trỏ xuất hiện, timeline cập nhật đúng thứ tự rev (rev 3 tới trước rev 2)
+  fps 54.0 · 28 khung · dừng 89 ms
+ok - con trỏ 1 thao tác: ≥ 50 fps trung bình, đường cong (không thẳng hàng), vượt đích rồi về, dừng trước khi kéo
+ok - 2× nhanh gấp đôi; Bỏ qua áp ngay, không còn con trỏ
+ok - kéo mép phụ đề bằng chuột gửi caption.set đúng mốc (±1 khung)
+ok - sửa chữ chèn (bấm đúp, gõ, Enter) gửi text.update
+ok - xem trước tại một mốc có phụ đề hiện đúng chữ của mốc đó; đúng clip theo joins
+ok - hoàn tác trên thanh timeline gửi undo; Delete xóa khối đang chọn
+ok - còn op agent chờ diễn: kéo mép clip / sửa chữ không gửi /ops, timeline khoá, dải nhắc hiện
+ok - bấm Bỏ qua: mọi op áp ngay, mở khoá; kéo mép clip 2 vào 0,5 s gửi đúng mốc theo edit server mới nhất
+ok - không lỗi JS trên trang
+  quay 175 khung · 10.0 s → /home/chinhan/projects/em-bong-studio/.claude/worktrees/issue-87-qa/docs/super-board/runs/issue-87-qa-v4/con-tro-agent-10s.mp4
+# pass 12 · fail 0
