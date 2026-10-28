@@ -135,13 +135,22 @@ def templates(meta: dict) -> list[Path]:
 
 
 def picked_templates(meta: dict, text: str) -> list[Path]:
-    """Tuyến plan: mẫu khớp luồng (không gửi cả bộ khi không khớp) + mẫu chinhan gọi tên trong tin chat."""
+    """Tuyến plan: mẫu chinhan gọi tên trong tin chat (đổi mẫu), không có thì mẫu khớp luồng; không gửi cả bộ."""
     all_ = sorted((SKILLS / 'templates').glob('*.md'))
-    fit = templates(meta)
-    fit = [] if len(fit) == len(all_) else fit
     low = text.lower()
     named = [p for p in all_ if p.stem in low or front(p).get('name', '').lower() in low]
-    return list(dict.fromkeys(fit + named))
+    fit = templates(meta)
+    return named or ([] if len(fit) == len(all_) else fit)
+
+
+def plan_context(folder: Path, meta: dict, ids: list[str], text: str) -> tuple[str, list[str]]:
+    """context() của tuyến plan: bớt công thức cuối tới khi ngắn hơn context() #97 của cùng bản dựng."""
+    items, tpls, limit = SR.recipes(), picked_templates(meta, text), len(context(folder, meta))
+    while True:
+        ctx = context(folder, meta, SR.recipes_block(ids, items), tpls)
+        if len(ctx) < limit or not ids:
+            return ctx, ids
+        ids = ids[:-1]
 
 
 def summary(edit) -> dict:
@@ -287,16 +296,16 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
         if sel['route'] == 'direct' and await direct(edit_id, sel['light'], log):
             stat(edit_id, text, sel, 'direct')
             return
-        recipes, tpls = None, None
-        if sel['route'] == 'plan':
-            recipes = SR.recipes_block(sel['ids'], SR.recipes())
-            tpls = picked_templates(h.load(edit_id).meta, text)
         big = time.perf_counter()
         feedback, draft, said, verdict, applied = '', None, [], None, False
         for round_ in range(1, MAX_ROUNDS + 1):
             log.emit('step', {'text': f'Lên kịch bản dựng (vòng {round_}/{MAX_ROUNDS})…'})
             work = {'nhap.mp4': draft} if draft is not None else {}
-            ctx = context(folder, h.load(edit_id).meta, recipes, tpls)
+            meta = h.load(edit_id).meta
+            if sel['route'] == 'plan':
+                ctx, sel['ids'] = plan_context(folder, meta, sel['ids'], text)
+            else:
+                ctx = context(folder, meta)
             answer = await run_agent(build_prompt(read_chat(edit_id), feedback, round_, ctx), work, model)
             try:
                 reply = AI.extract_json(answer)

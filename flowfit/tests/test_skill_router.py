@@ -224,3 +224,15 @@ printf 'gemini-4-argon-low\\tGemini 4 Argon (Low)\\ngemini-3.8-flash-low\\tGemin
     monkeypatch.setattr(SR, '_models', [])
     monkeypatch.setattr(director, 'AGY_BIN', str(tmp_path / 'khong-co-agy'))
     assert asyncio.run(SR.agy_models()) == []  # agy hỏng: không có model nhẹ, không lỗi
+
+
+def test_plan_context_drops_last_recipes_until_shorter_than_the_97_context(tmp_path):
+    import post_agent
+    (tmp_path / 'edit.json').write_text(json.dumps({'clips': [{'src': 'a.mp4'}], 'meta': {'template': 'thu-do'}}))
+    (tmp_path / 'analysis.json').write_text(json.dumps(ANALYSIS))
+    meta = {'template': 'thu-do'}  # bản dựng thật 28/10: mẫu thu-do, chinhan đòi đổi sang lookbook
+    ids = ['R-hook-text', 'R-broll-detail', 'R-cta-gio-hang', 'R-pace-speed-ramp-twirl', 'R-cta-luu-lai']
+    ctx, kept = post_agent.plan_context(tmp_path, meta, ids, 'dựng lại cả video kiểu lookbook')
+    assert len(ctx) < len(post_agent.context(tmp_path, meta))
+    assert kept == ids[:len(kept)] and kept and all(f'## Công thức {i}' in ctx for i in kept)
+    assert '## Mẫu dựng lookbook' in ctx and '## Mẫu dựng thu-do' not in ctx
