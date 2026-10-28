@@ -78,6 +78,28 @@ def checklist() -> str:
     return text[at:] if at != -1 else text
 
 
+def drop_contradicted(verdict: dict, edit) -> dict:
+    """QC xem ảnh có thể báo nhầm điều mà edit.json chứng minh ngược lại (#100: "thiếu hook ở 0.0s" khi hook t0=0).
+    Bỏ các lỗi đó; còn lại rỗng thì tính là đạt."""
+    if verdict.get('pass') or not verdict.get('issues'):
+        return verdict
+    texts = list(getattr(edit, 'texts', []) or [])
+    total = sum(((c.out or 0) - (c.in_ or 0)) for c in getattr(edit, 'clips', []) or []) or 0
+    has_hook = any(t.t0 <= 0.5 for t in texts)
+    has_cta = any(total and t.t1 >= total - 2.5 for t in texts) or any('giỏ' in (t.text or '').lower() for t in texts)
+    has_caps = bool(getattr(edit, 'captions', None))
+    parts = [p.strip() for p in re.split(r'(?<=[.;])\s+(?=\d|[A-ZĐ])', verdict['issues']) if p.strip()]
+    def contradicted(p: str) -> bool:
+        low = p.lower()
+        if 'thiếu' not in low and 'không có' not in low and 'missing' not in low:
+            return False
+        return (has_hook and 'hook' in low) or (has_cta and 'cta' in low) or (has_caps and 'phụ đề' in low)
+    kept = [p for p in parts if not contradicted(p)]
+    if len(kept) == len(parts):
+        return verdict
+    return {**verdict, 'pass': not kept, 'issues': ' '.join(kept)}
+
+
 async def qc_draft(video: Path, model: str) -> dict:
     """AI xem bản nháp thật (hình + tiếng) theo checklist `_base.md` mục 11 → {pass, issues}."""
     prompt = f"""{checklist()}
@@ -354,7 +376,7 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 raise AI.DirectorError(f"Render nháp lỗi: {job.get('error') or job['status']}")
             draft = folder / f"render-{job['id']}" / Path(job['file']).name
             log.emit('step', {'text': 'Tự kiểm bản nháp…'})
-            verdict = await qc_draft(draft, model)
+            verdict = drop_contradicted(await qc_draft(draft, model), h.load(edit_id))
             log.emit('step', {'text': 'Tự kiểm: đạt.' if verdict['pass'] else f"Tự kiểm: {verdict['issues']}"})
             if verdict['pass']:
                 break
