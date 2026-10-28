@@ -146,6 +146,7 @@ def test_bad_ops_are_refused_with_422_and_rev_unchanged(api, clips):
         [{'op': 'text.add', 't0': 0, 't1': 1, 'text': 'ok'}, {'op': 'clip.trim', 'index': 0, 'out': 9.0}],
         [{'op': 'undo'}, {'op': 'undo'}],  # chỉ có 1 thao tác để lùi
         [{'op': 'clip.add', 'src': '/khong/co.mp4'}],
+        [{'op': 'audio.set', 'music': 'music-khong-co'}],  # không có trong catalog
     ]
     for ops in bad:
         r = client.post(f'/api/post/edits/{eid}/ops', json={'ops': ops})

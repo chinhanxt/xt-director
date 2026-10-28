@@ -422,6 +422,10 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
             except HTTPException as exc:
                 raise OpError(f'clip.add: {exc.detail}')
             op = op.model_copy(update={'dur': round(probe(path), 3)})
+        elif isinstance(op, AudioSet) and op.music:
+            import audio_bed
+            if op.music not in audio_bed.catalog():  # như /api/post/render: từ chối ngay, không để render hỏng muộn
+                raise OpError(f'audio.set: không có bài nhạc {op.music}')
         return op
 
     @router.post('/edits')
