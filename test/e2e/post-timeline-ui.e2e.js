@@ -66,7 +66,19 @@ function fakeFlowfit(mediaDir) {
           return;
         }
         calls.push({ kind: m[2], body });
-        if (m[2] === "ops") return send(200, { ...state.edit, rev: (state.rev += body.ops.length) });
+        if (m[2] === "ops") {
+          // như post_edit.ops: áp từng thao tác lên bản server, phát sự kiện op kèm `by`, trả bản sau cùng
+          for (const o of body.ops) {
+            const e = clone(state.edit);
+            if (o.op === "caption.set") e.captions = clone(o.captions);
+            if (o.op === "text.update") Object.assign(e.texts[o.index], ...["t0", "t1", "text"].filter((k) => o[k] !== undefined).map((k) => ({ [k]: o[k] })));
+            if (o.op === "fx.remove") e.fx.splice(o.index, 1);
+            state.rev += 1;
+            state.edit = e;
+            push("op", { rev: state.rev, op: o, edit: { ...clone(e), rev: state.rev }, by: body.by || "agent" });
+          }
+          return send(200, { ...clone(state.edit), rev: state.rev });
+        }
         return send(200, { queued: true });
       }
       send(404, { detail: "Not Found" });
@@ -80,7 +92,7 @@ function fakeFlowfit(mediaDir) {
   const op = (rev, o, edit) => {
     state.rev = Math.max(state.rev, rev);
     state.edit = edit;
-    push("op", { rev, op: o, edit: { ...clone(edit), rev } });
+    push("op", { rev, op: o, edit: { ...clone(edit), rev }, by: "agent" });
   };
   return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, calls, push, op, state, streams, port: srv.address().port })));
 }
@@ -451,6 +463,56 @@ async function main() {
       const t1s = sent.map((o) => o.captions.map((c) => c.t1));
       assert.ok(Math.abs(t1s[0][1] - 2.9) <= FRAME && Math.abs(t1s[0][2] - 4.9) <= FRAME, `lần 1 gửi trước: ${JSON.stringify(t1s)}`);
       assert.ok(Math.abs(t1s[1][1] - 2.9) <= FRAME && Math.abs(t1s[1][2] - 5.3) <= FRAME, `lần 2 mất thay đổi của lần 1: ${JSON.stringify(t1s)}`);
+    });
+
+    await check("agent còn 3 op chờ diễn, người dùng sửa phụ đề: gửi ngay, không op nào bị ghi đè, thứ tự cuối khớp rev server", async () => {
+      await waitFor(`!${TL}.busy`, 10000);
+      const r = fake.state.rev;
+      const eA = clone(fake.state.edit);
+      eA.fx.push({ t0: 1.0, t1: 1.8, block: "vet-sang", params: {} });
+      const eB = clone(eA);
+      eB.captions[0].t1 = 1.0;
+      const eC = clone(eB);
+      eC.texts[0].text = "Hook mới";
+      const eD = clone(eC);
+      eD.captions[3].t0 = 6.3;
+      fake.op(r + 1, { op: "fx.add", t0: 1.0, t1: 1.8, block: "vet-sang", params: {} }, eA);
+      fake.op(r + 2, { op: "caption.set", captions: eB.captions }, eB);
+      fake.op(r + 3, { op: "text.update", index: 0, text: "Hook mới" }, eC);
+      fake.op(r + 4, { op: "caption.set", captions: eD.captions }, eD);
+      await waitFor(`${TL}.busy && ${TL}.queue.length===3`, 3000);
+      const from = eD.captions[1].t1;
+      const target = from + 0.3;
+      const pps = await ev(`return ${TL}.pps`);
+      const edge = await rect('#paTlTracks .tc.cap[data-i="1"] .eg.r');
+      const x0 = edge.l + edge.w / 2;
+      const y = edge.t + edge.h / 2;
+      const before = fake.calls.filter((c) => c.kind === "ops").length;
+      await mouse("mouseMoved", x0, y, { buttons: 0 });
+      await mouse("mousePressed", x0, y);
+      for (let k = 1; k <= 4; k++) await mouse("mouseMoved", x0 + (0.3 * pps * k) / 4, y);
+      await mouse("mouseReleased", x0 + 0.3 * pps, y);
+      const t0 = Date.now();
+      while (fake.calls.filter((c) => c.kind === "ops").length === before && Date.now() - t0 < 2000) await sleep(20);
+      const pending = await ev(`return ${TL}.queue.length`);
+      assert.ok(pending >= 1, "thao tác tay phải gửi ngay, không chờ agent diễn hết");
+      await waitFor(`${TL}.rev===${r + 5} && !${TL}.busy`, 15000);
+      await sleep(200);
+      const sent = fake.calls.filter((c) => c.kind === "ops").slice(before).map((c) => c.body.ops[0]);
+      assert.strictEqual(sent.length, 1, JSON.stringify(sent));
+      assert.strictEqual(sent[0].op, "caption.set");
+      assert.strictEqual(sent[0].captions[0].t1, 1.0, "giữ op agent rev+2 (câu 1 kết 1,0 s)");
+      assert.strictEqual(sent[0].captions[3].t0, 6.3, "giữ op agent rev+4 (câu 4 từ 6,3 s)");
+      assert.ok(Math.abs(sent[0].captions[1].t1 - target) <= FRAME, `câu 2 kết ${sent[0].captions[1].t1}, muốn ${target}`);
+      const s = await ev(`const st=${TL}; return {applied:st.stats.applied.slice(-5), caps:st.edit.captions, texts:st.edit.texts.map(t=>t.text), fx:st.edit.fx.length, local:st.local.length,
+        dom:[...document.querySelectorAll('#paTlTracks .tc.txt')].map(c=>c.textContent.trim())}`);
+      assert.deepStrictEqual(s.applied, [r + 1, r + 2, r + 3, r + 4, r + 5]);
+      assert.strictEqual(fake.state.rev, r + 5);
+      assert.deepStrictEqual(s.caps, fake.state.edit.captions, "bản đang hiện khớp bản server");
+      assert.deepStrictEqual(s.texts, ["Hook mới"]);
+      assert.deepStrictEqual(s.dom, ["Hook mới"]);
+      assert.strictEqual(s.fx, fake.state.edit.fx.length);
+      assert.strictEqual(s.local, 0);
     });
 
     await check("không lỗi JS trên trang", async () => assert.deepStrictEqual(errors, []));

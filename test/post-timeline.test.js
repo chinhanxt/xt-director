@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("fs");
 const path = require("path");
+const clone = (o) => JSON.parse(JSON.stringify(o));
 const T = require("../desktop/assets/post-timeline.js");
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} ≉ ${b}`);
@@ -139,12 +140,10 @@ test("cursorPlan: đường cong lệch 3–8% quãng đường, 250–700 ms th
   assert.ok(T.ease(0.5) - T.ease(0.4) > T.ease(0.95) - T.ease(0.85), "nhanh ở giữa, chậm dần tới đích");
 });
 
-test("enqueue: op xếp theo rev; thao tác tay chen ngay sau việc đang diễn", () => {
+test("enqueue: hàng diễn xếp op theo rev", () => {
   const q = [];
-  for (const rev of [3, 1, 2, 5, 4]) T.enqueue(q, { type: "op", rev });
+  for (const rev of [3, 1, 2, 5, 4]) T.enqueue(q, { rev });
   assert.deepStrictEqual(q.map((t) => t.rev), [1, 2, 3, 4, 5]);
-  T.enqueue(q, { type: "user", ops: [] });
-  assert.strictEqual(q[0].type, "user");
 });
 
 test("styles.css: không có keyframe scale chạy lặp vô hạn (không zoom ra vào)", () => {
@@ -159,10 +158,26 @@ test("styles.css: không có keyframe scale chạy lặp vô hạn (không zoom 
   assert.ok(rules.length > 100 && !/scale|@keyframes|animation/.test(rules), "con trỏ không dùng scale / keyframe");
 });
 
-test("enqueue: hai thao tác tay lúc agent đang diễn giữ đúng thứ tự người dùng làm, cùng đứng trước op agent còn chờ", () => {
-  const q = [];
-  T.enqueue(q, { type: "op", rev: 11 });
-  T.enqueue(q, { type: "user", id: "A" });
-  T.enqueue(q, { type: "user", id: "B" });
-  assert.deepStrictEqual(q.map((t) => t.id || t.rev), ["A", "B", 11]);
+test("rebase: hai thao tác tay nối tiếp giữ đúng thứ tự người dùng làm, lần sau giữ thay đổi của lần trước", () => {
+  const caps = [{ t0: 0, t1: 1, text: "a" }, { t0: 1.5, t1: 2.62, text: "b" }, { t0: 3, t1: 4.9, text: "c" }];
+  const A = { ch: { track: "cap", index: 1, t1: 2.9 } };
+  const B = { ch: { track: "cap", index: 2, t1: 5.3 } };
+  const after = T.rebase({ captions: caps }, [A, B]);
+  assert.deepStrictEqual(after.captions.map((c) => c.t1), [1, 2.917, 5.292]);
+  const opB = T.manual(T.rebase({ captions: caps }, [A]), B.ch).op;
+  assert.deepStrictEqual(opB.captions.map((c) => c.t1), [1, 2.917, 5.292]);
+  assert.strictEqual(T.rebase({ captions: caps }, [{ ch: { track: "cap", index: 9, t1: 1 } }]).captions.length, 3, "khối đã mất thì bỏ qua");
+});
+
+test("rebase: sửa tay dựng từ bản server giữ op agent chưa diễn; bản đang hiện vẫn là bản cũ có đè sửa tay", () => {
+  const shown = { captions: [{ t0: 0.1, t1: 1.2, text: "a" }, { t0: 1.6, t1: 2.3, text: "b" }, { t0: 3, t1: 4.4, text: "c" }] };
+  const server = clone(shown); // agent đã gửi 3 op, con trỏ chưa diễn
+  server.captions[0].t1 = 0.9;
+  server.captions[2].t0 = 3.2;
+  server.fx = [{ t0: 4.6, t1: 5.4, block: "vet-sang" }];
+  const ch = { track: "cap", index: 1, t1: 2.5 };
+  const op = T.manual(server, ch).op;
+  assert.deepStrictEqual(op.captions.map((c) => [c.t0, c.t1]), [[0.1, 0.9], [1.6, 2.5], [3.2, 4.4]]);
+  const view = T.rebase(shown, [{ ch }]);
+  assert.deepStrictEqual(view.captions.map((c) => c.t1), [1.2, 2.5, 4.4]);
 });

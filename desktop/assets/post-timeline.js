@@ -234,11 +234,24 @@
   });
   const ease = (t) => t * t * t * (10 - 15 * t + 6 * t * t); // jerk nhỏ nhất: nhanh ở giữa, chậm dần tới đích
 
-  // Hàng chờ: sự kiện op xếp theo rev; thao tác tay xếp theo thứ tự người dùng làm, trước mọi op agent còn chờ.
+  // Hàng diễn: sự kiện op xếp theo rev. Chỉ là lớp hiển thị — thao tác tay không xếp ở đây mà gửi ngay.
   function enqueue(items, task) {
-    const at = task.type === "op" ? items.findIndex((x) => x.type === "op" && x.rev > task.rev) : items.findIndex((x) => x.type === "op");
+    const at = items.findIndex((x) => x.rev > task.rev);
     at < 0 ? items.push(task) : items.splice(at, 0, task);
     return items;
+  }
+
+  // Đè các thao tác tay chưa thấy trên một bản dựng (bản server mới nhất, hoặc bản đang hiện).
+  // Thao tác không còn áp được (khối đã bị xóa) thì bỏ qua, không làm hỏng bản dựng.
+  function rebase(edit, locals) {
+    return (locals || []).reduce((e, l) => {
+      if (!e || !l.ch) return e;
+      try {
+        return manual(e, l.ch).edit;
+      } catch {
+        return e;
+      }
+    }, edit);
   }
 
   const fmt = (t) => {
@@ -247,7 +260,7 @@
   };
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { FPS, layout, activeAt, captionHtml, intent, manual, cursorPlan, bez, ease, enqueue, fmt };
+    module.exports = { FPS, layout, activeAt, captionHtml, intent, manual, cursorPlan, bez, ease, enqueue, rebase, fmt };
     return;
   }
 
@@ -261,9 +274,15 @@
   const POINTER = `<svg viewBox="0 0 24 24"><path d="M4.04 4.95a.75.75 0 0 1 .91-.91l15.2 5.6a.75.75 0 0 1-.02 1.42l-6.06 2.04a1 1 0 0 0-.63.63l-2.04 6.06a.75.75 0 0 1-1.42.02z" fill="var(--agent)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
   const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  // Hai trạng thái: `server` = bản mới nhất server đã báo (sự kiện op / trả lời POST), sửa tay luôn dựng từ đây;
+  // `base` + `rev` = bản con trỏ đã diễn tới, `edit` = base đè các thao tác tay chưa diễn tới (cái đang vẽ).
   const st = {
     edit: null,
+    base: null,
     rev: 0,
+    server: { edit: null, rev: 0 },
+    local: [], // thao tác tay đã bấm: {ch?, ops?, kind, rev?}; rev có khi server nhận
+    chain: Promise.resolve(), // gửi tay nối tiếp, đúng thứ tự người dùng làm
     url: "", // /flowfit/api/post/edits/<id>
     mediaDir: "",
     t: 0,
@@ -522,7 +541,7 @@
 
   // Diễn một thao tác agent trên timeline đang hiện (trạng thái trước), rồi mới áp trạng thái mới.
   async function perform(task) {
-    const it = intent(st.edit, task.edit, task.op);
+    const it = intent(st.edit, shownOf(task.edit, task.rev), task.op);
     const to = locate(it);
     await glide(to, task.rev || 1);
     move.action = it.action;
@@ -581,9 +600,15 @@
   }
 
   // ---------- áp trạng thái ----------
+  // thao tác tay server chưa trả rev, hoặc rev mới hơn bản đang hiện: vẫn vẽ đè để người dùng thấy ngay
+  const pendingAt = (rev) => st.local.filter((l) => l.ch && !(l.rev && l.rev <= rev));
+  const shownOf = (edit, rev) => rebase(edit, pendingAt(rev));
+
   function apply(task, it) {
-    st.edit = task.edit;
+    st.base = task.edit;
     st.rev = task.rev;
+    st.local = st.local.filter((l) => !(l.rev && l.rev <= st.rev));
+    st.edit = shownOf(st.base, st.rev);
     st.stats.applied.push(task.rev);
     const by = st.mine.get(task.rev);
     st.mine.delete(task.rev);
@@ -611,12 +636,11 @@
   }
 
   async function run(task) {
-    if (task.type === "user") return send(task);
     if (task.rev <= st.rev) return; // bản dựng đang hiện đã mới hơn (nối lại stream, hoặc sự kiện tới trễ)
-    const live = !st.mine.has(task.rev) && st.speed !== "skip" && !reduced() && visible() && st.edit;
+    const live = !st.mine.has(task.rev) && task.by !== "user" && st.speed !== "skip" && !reduced() && visible() && st.edit;
     if (!live) {
       if (st.speed === "skip") cursorEl().classList.add("hidden");
-      return apply(task, intent(st.edit, task.edit, task.op));
+      return apply(task, intent(st.edit, shownOf(task.edit, task.rev), task.op));
     }
     const gen = st.gen;
     const it = await perform(task);
@@ -632,44 +656,58 @@
         await run(task);
       } catch (err) {
         console.warn("timeline:", err);
-        if (task.type === "op") apply(task, null);
+        apply(task, null);
       }
     }
     st.busy = false;
     if (!st.busy && st.speed !== "skip") cursorEl().classList.add("fade"); // mờ dần khi hết việc, không biến mất đột ngột
   }
 
+  // Vẽ lại bản đang hiện; đang diễn thì để apply() của lần diễn vẽ, không cắt ngang con trỏ.
+  function repaint() {
+    st.edit = shownOf(st.base, st.rev);
+    if (move) return;
+    if (st.sel && !el(st.sel.track, st.sel.index)) st.sel = null;
+    paint();
+    showFrame();
+  }
+
+  // Gửi một thao tác tay, dựng từ bản server mới nhất (đã gồm mọi op agent đã nhận, kể cả op chưa diễn).
   async function send(task) {
-    const before = st.edit;
+    const gen = st.gen;
     try {
-      if (task.ch) {
-        // dựng từ bản mới nhất ngay trước khi gửi: giữ thay đổi của thao tác tay trước đó
-        const m = manual(st.edit, task.ch);
-        task.ops = [m.op];
-        st.edit = m.edit;
-        paint();
-        showFrame();
-      }
+      if (task.ch) task.ops = [manual(st.server.edit, task.ch).op];
+      task.sending = true;
       const res = await fetch(`${st.url}/ops`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ops: task.ops, by: "user" }),
       });
       const data = await res.json().catch(() => ({}));
+      task.sending = false;
       if (!res.ok) throw new Error((typeof data.detail === "string" && data.detail) || `HTTP ${res.status}`);
+      if (gen !== st.gen) return;
       const rev = Number(data.rev) || 0;
       for (let r = rev - task.ops.length + 1; r <= rev; r++) st.mine.set(r, task.kind || "user");
+      task.rev = rev;
+      if (data.clips && rev > st.server.rev) st.server = { edit: data, rev }; // trả lời POST là bản server sau thao tác này
+      if (rev <= st.rev) (st.local = st.local.filter((l) => l !== task)), repaint();
     } catch (err) {
+      if (gen !== st.gen) return;
       window.EmBongUI?.showToast(`Sửa tay lỗi: ${err.message}`, true);
-      if (task.ch) (st.edit = before), paint(), showFrame();
+      st.local = st.local.filter((l) => l !== task);
+      repaint();
     }
   }
 
-  // what: một thay đổi tay {track, index, …} cho manual(), hoặc mảng op gửi thẳng (undo / redo)
+  // what: một thay đổi tay {track, index, …} cho manual(), hoặc mảng op gửi thẳng (undo / redo).
+  // Gửi ngay (nối tiếp sau lần gửi tay trước), không chờ con trỏ agent diễn xong.
   function submit(what, kind) {
     if (!st.url || !st.edit) return;
-    enqueue(st.queue, Array.isArray(what) ? { type: "user", ops: what, kind } : { type: "user", ch: what, kind });
-    pump();
+    const task = Array.isArray(what) ? { ops: what, kind } : { ch: what, kind };
+    st.local.push(task);
+    repaint();
+    st.chain = st.chain.then(() => send(task));
   }
 
   // ---------- sửa tay ----------
@@ -851,7 +889,8 @@
   // ---------- cổng cho post-agent.js ----------
   function load(edit, opts = {}) {
     play(false);
-    Object.assign(st, { gen: st.gen + 1, edit: edit || null, rev: (edit && edit.rev) || 0, t: 0, sel: null, plan: [], queue: [], mine: new Map(), hist: [], redo: [] });
+    const rev = (edit && edit.rev) || 0;
+    Object.assign(st, { gen: st.gen + 1, edit: edit || null, base: edit || null, rev, server: { edit: edit || null, rev }, local: [], t: 0, sel: null, plan: [], queue: [], mine: new Map(), hist: [], redo: [] });
     if (opts.url !== undefined) st.url = opts.url;
     if (opts.mediaDir !== undefined) st.mediaDir = opts.mediaDir;
     $("#paLive").dataset.src = "";
@@ -862,7 +901,12 @@
   function onOp(data) {
     if (!data || !data.edit) return;
     if (!st.edit) return load(data.edit);
-    enqueue(st.queue, { type: "op", rev: Number(data.rev) || 0, op: data.op, edit: data.edit });
+    const rev = Number(data.rev) || 0;
+    if (rev > st.server.rev) st.server = { edit: data.edit, rev };
+    // sự kiện của lần gửi tay đang chờ trả lời (server phát trước khi trả): ghi rev ngay để không đè thao tác hai lần
+    const mine = data.by === "user" && st.local.find((l) => l.sending);
+    if (mine) mine.rev = Math.max(mine.rev || 0, rev);
+    enqueue(st.queue, { rev, op: data.op, edit: data.edit, by: data.by });
     pump();
   }
 
