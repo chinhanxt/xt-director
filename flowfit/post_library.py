@@ -1,0 +1,140 @@
+"""Thư viện Hậu kỳ (#108, #109): `skills/post/library.json` → ops, cho agent trả `use: [{item, at, params?}]`.
+
+`resolve()` điền chỗ trống giống hệt `desktop/assets/post-library.js` resolve() (cùng fixture
+`tests/fixtures/library-resolve.json` ở cả hai bên); `expand()` làm như `run()` của UI khi thả một ô:
+mốc thả kẹp trước cuối video, chỗ nối gần nhất, thả kiểu phụ đề khi chưa có phụ đề thì tạo phụ đề kiểu đó.
+"""
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
+
+from post_edit import OpError
+
+LIBRARY = Path(__file__).resolve().parent / 'skills' / 'post' / 'library.json'
+FPS = 24
+XFADE = 0.25
+SLOT = re.compile(r'^\$(t0|t1|end)([+-]\d+(?:\.\d+)?)?$')
+
+
+@lru_cache(maxsize=1)
+def library() -> dict:
+    return json.loads(LIBRARY.read_text())
+
+
+def find(key: str) -> dict | None:
+    """Mục theo id; không có thì theo kiểu phụ đề ("K01" → phu-de-k01)."""
+    items = library()['items']
+    hit = next((it for it in items if it['id'] == key), None)
+    return hit or next((it for it in items if str(it.get('style', '')).upper() == str(key).upper()), None)
+
+
+def resolve(item: dict, ctx: dict) -> list[dict]:
+    """Điền $t0 / $t1 / $end±k / $join / $style / $scale*k / $merge. ctx: {t0, end, join, style, caption_style}."""
+    t0, end = ctx['t0'], ctx['end']
+    dur = item.get('dur', 2)
+    cs = ctx.get('caption_style') or {}
+
+    def val(v):
+        if isinstance(v, str):
+            m = SLOT.match(v)
+            if m:
+                base = {'t0': t0, 't1': t0 + dur, 'end': end}[m.group(1)]
+                return round(max(0.0, base + float(m.group(2) or 0)), 3)
+            if v == '$join':
+                return ctx['join']
+            if v == '$style':
+                return ctx['style']
+            if v.startswith('$scale*'):
+                return round(float(cs.get('scale') or 1) * float(v[7:]), 3)
+        if isinstance(v, dict):
+            out = {k: val(x) for k, x in v.items() if k != '$merge'}
+            return {**cs, **out} if v.get('$merge') else out
+        if isinstance(v, list):
+            return [val(x) for x in v]
+        return v
+
+    ops = [val(op) for op in item['ops']]
+    for op in ops:
+        if 't0' in op and 't1' in op and end > 0:
+            op['t1'] = min(op['t1'], end)
+    return ops
+
+
+def layout(edit) -> tuple[list[float], float]:
+    """Mốc bắt đầu từng clip + độ dài video ghép, như post-timeline.js layout()."""
+    starts, end = [], 0.0
+    for i, c in enumerate(edit.clips):
+        join = edit.joins[i - 1].type if i else 'cut'
+        d = c.out - c.in_ - (1 / FPS if i and join == 'lien' else 0)
+        start = 0.0 if i == 0 else end - (XFADE if join == 'fade' else 0)
+        starts.append(start)
+        end = start + d
+    spans = [x.t1 for x in [*edit.captions, *edit.texts, *edit.fx]]
+    return starts, max([end, 0.0, *spans])
+
+
+def joint_near(starts: list[float], t: float) -> int:
+    best, d = -1, float('inf')
+    for i in range(1, len(starts)):
+        if abs(starts[i] - t) <= d:
+            best, d = i - 1, abs(starts[i] - t)
+    return best
+
+
+def expand(use: dict, edit) -> list[dict]:
+    """Một mục `use` → ops thô trên bản dựng `edit` (như thả ô vào timeline). Sai → OpError (gửi lại agent sửa)."""
+    key = use.get('item') if isinstance(use, dict) else None
+    item = find(key) if isinstance(key, str) else None
+    if not item or item.get('off'):
+        raise OpError(f'use: không có mục thư viện {key!r}')
+    style = str((edit.caption_style or {}).get('style') or 'K01').upper()
+    if item['tab'] == 'phu-de' and item.get('style') and not edit.captions:
+        # chưa có phụ đề: thả kiểu nào thì tạo phụ đề tự động bằng kiểu đó (như post-library.js run())
+        style = item['style']
+        item = next(it for it in library()['items'] if it['tab'] == 'phu-de' and it.get('needs') == 'analysis')
+    try:
+        t0 = float(use.get('at') or 0)
+    except (TypeError, ValueError):
+        raise OpError(f'use {key}: at phải là số giây')
+    starts, end = layout(edit)
+    if item.get('dur'):
+        t0 = min(t0, max(0.0, end - min(item['dur'], 0.5)))
+    t0 = round(max(0.0, t0) * FPS) / FPS
+    join = joint_near(starts, t0)
+    if item['tab'] == 'chuyen' and join < 0:
+        raise OpError(f'use {key}: cần ít nhất 2 clip để đặt chuyển cảnh')
+    ops = resolve(item, {'t0': t0, 'end': end, 'join': join, 'style': style, 'caption_style': edit.caption_style})
+    params = use.get('params') or {}
+    if not isinstance(params, dict):
+        raise OpError(f'use {key}: params phải là object')
+    for op in ops:
+        op.update({k: v for k, v in params.items() if k in op and k != 'op'})
+    return ops
+
+
+@lru_cache(maxsize=1)
+def brief() -> str:
+    """Danh sách mục thư viện cho prompt agent + bộ điều phối: gọn, một dòng mỗi tab."""
+    lib = library()
+    names = {k: n for k, n, _ in lib['tabs']} | {'nhanh': 'Nhanh'}
+
+    def one(it):
+        extra = [x for x in (it.get('sub'), f"{str(it['dur']).replace('.', ',')} s" if it.get('dur') else '') if x]
+        return f"{it['id']} {it['name']}" + (f" ({', '.join(extra)})" if extra else '')
+
+    lines = []
+    for tab in [t[0] for t in lib['tabs']] + ['nhanh']:
+        items = [it for it in lib['items'] if it['tab'] == tab and not it.get('off')]
+        if not items:
+            continue
+        styles = [it for it in items if it.get('style')]
+        rest = [one(it) for it in items if not it.get('style')]
+        if styles:
+            rest.append('kiểu ' + ', '.join(f"{it['style']} {it['name']}" for it in styles)
+                        + ' (chưa có phụ đề thì thả kiểu = tạo phụ đề kiểu đó)')
+        lines.append(f'- {names[tab]}: ' + ' · '.join(rest))
+    return ('## Thư viện (ưu tiên `use`; chỉ viết `ops` thô cho việc thư viện không có: cắt, xoá, sửa chữ)\n'
+            + '\n'.join(lines)
+            + '\n`use`: [{"item": "<id hoặc K01…>", "at": <giây thả trên timeline>, "params"?: {"text": "..."}}]'
+            ' · params ghi đè trường của thao tác (text, pos, style, music) · chuyển cảnh: at = giây chỗ nối')

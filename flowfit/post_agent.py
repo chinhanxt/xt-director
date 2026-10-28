@@ -22,8 +22,9 @@ from pydantic import BaseModel, Field, ValidationError
 
 import agy_session as S
 import director as AI
+import post_library as PL
 import skill_router as SR
-from post_edit import OP, OpError
+from post_edit import OP, Edit, OpError
 
 SKILLS = Path(__file__).resolve().parent / 'skills' / 'post'
 MAX_ROUNDS = 3
@@ -202,11 +203,13 @@ Chỉ được xem `nhap.mp4` (bản nháp gần nhất) nếu có trong thư m�
 {chat}
 {fix}
 ## Vòng {round_}/{MAX_ROUNDS}
+{PL.brief()}
+
 {OPS_SPEC}
 
-Câu hỏi (không phải mệnh lệnh) → trả lời ngắn trong `say`, `ops` rỗng.
-Trả về DUY NHẤT một khối ```json:
-{{"say": "câu nói ngắn tiếng Việt, mỗi bước một câu", "ops": [ ...thao tác theo thứ tự... ]}}"""
+Câu hỏi (không phải mệnh lệnh) → trả lời ngắn trong `say`, `use` và `ops` rỗng.
+Trả về DUY NHẤT một khối ```json (`use` áp trước, rồi tới `ops`):
+{{"say": "câu nói ngắn tiếng Việt, mỗi bước một câu", "use": [ ...mục thư viện... ], "ops": [ ...thao tác thô... ]}}"""
 
 
 def suppress_all(fn, *args):
@@ -286,13 +289,26 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
         with (root / 'router-stats.jsonl').open('a') as f:
             f.write(json.dumps(row, ensure_ascii=False) + '\n')
 
+    def expand(edit_id: str, reply: dict) -> list[tuple]:
+        """`use` (mục thư viện, #109) mở thành ops trên bản dựng sau các mục trước nó, rồi tới `ops` thô.
+        Trả [(op, extra)]: extra = {item, use} cho sự kiện op của thao tác lấy từ thư viện."""
+        use = reply.get('use') or []
+        if not isinstance(use, list):
+            raise AI.DirectorError('`use` phải là mảng [{"item", "at"}]')
+        out = []
+        for n, u in enumerate(use):
+            state = Edit.model_validate(h.plan(edit_id, [o for o, _ in out])[-1][1]) if out else h.load(edit_id)
+            out += [(OP.validate_python(o), {'item': u['item'], 'use': n}) for o in PL.expand(u, state)]
+        return out + [(OP.validate_python(o), {}) for o in reply.get('ops') or []]
+
     async def direct(edit_id: str, light: dict, log) -> bool:
         """Yêu cầu nhỏ: kiểm cả lô thao tác model nhẹ trả, áp, xuất bản cuối; không gọi model lớn. Sai → False."""
         try:
-            ops = [OP.validate_python(o) for o in light['ops']]
+            pairs = expand(edit_id, light)
+            ops = [o for o, _ in pairs]
             if ops:
                 h.plan(edit_id, ops)
-        except (ValidationError, OpError) as exc:
+        except (AI.DirectorError, ValidationError, OpError) as exc:
             log.emit('step', {'text': f'Thao tác nhanh không hợp lệ, chuyển model lớn: {str(exc)[:200]}'})
             return False
         lines = sentences(light['say']) or (['Đã sửa.'] if ops else [])
@@ -304,11 +320,11 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
             log.emit('done', {'agent': True, 'file': None, 'summary': ' '.join(lines), 'passed': None, 'rounds': 0,
                               'route': 'direct'})
             return True
-        for i, op in enumerate(ops):
+        for i, (op, extra) in enumerate(pairs):
             if i:
                 await asyncio.sleep(PAUSE)
             try:
-                h.commit(edit_id, h.plan(edit_id, [op]), 'agent')
+                h.commit(edit_id, h.plan(edit_id, [op]), 'agent', **extra)
             except OpError as exc:  # bản dựng vừa được sửa tay: phần còn lại để model lớn làm trên edit.json mới
                 log.emit('step', {'text': f'Thao tác nhanh {i + 1} không còn hợp lệ, chuyển model lớn: {exc}'})
                 return False
@@ -346,9 +362,10 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
             answer = await run_agent(build_prompt(read_chat(edit_id), feedback, round_, ctx), {}, model)
             try:
                 reply = AI.extract_json(answer)
-                if not isinstance(reply, dict) or not isinstance(reply.get('ops', []), list):
-                    raise AI.DirectorError('cần một object {"say", "ops": [...]}')
-                ops = [OP.validate_python(o) for o in reply.get('ops', [])]
+                if not isinstance(reply, dict) or not isinstance(reply.get('ops') or [], list):
+                    raise AI.DirectorError('cần một object {"say", "use": [...], "ops": [...]}')
+                pairs = expand(edit_id, reply)
+                ops = [o for o, _ in pairs]
                 h.plan(edit_id, ops)  # kiểm cả lô một lần: một thao tác sai thì không áp cái nào
             except (AI.DirectorError, ValidationError, OpError) as exc:
                 msg = str(exc)
@@ -369,11 +386,11 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 log.emit('done', {'agent': True, 'file': None, 'summary': ' '.join(said), 'passed': None,
                                   'rounds': round_})
                 return
-            for i, op in enumerate(ops):
+            for i, (op, extra) in enumerate(pairs):
                 if i:
                     await asyncio.sleep(PAUSE)
                 try:  # tính lại trên edit.json hiện tại ngay trước khi ghi: thao tác tay chen giữa không bị ghi đè
-                    h.commit(edit_id, h.plan(edit_id, [op]), 'agent')
+                    h.commit(edit_id, h.plan(edit_id, [op]), 'agent', **extra)
                 except OpError as exc:
                     feedback = f'Lỗi 422 ở thao tác {i + 1} (bản dựng vừa được sửa tay), các thao tác sau chưa áp: {exc}'
                     log.emit('step', {'text': f'Thao tác {i + 1} không còn hợp lệ, gửi lại agent: {exc}'})

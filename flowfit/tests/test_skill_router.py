@@ -293,3 +293,16 @@ def test_picked_templates_cap_at_two_like_97():
     import post_agent
     every = ' '.join(p.stem for p in (SR.SKILLS / 'templates').glob('*.md'))
     assert len(post_agent.picked_templates({}, every)) == 2
+
+
+def test_direct_route_use_library_item_applies_with_item_on_op_event(api, fakes):
+    """#109: "Thêm hook" → model nhẹ trả `use` (không ops thô) → áp thẳng, sự kiện op có item, không gọi model lớn."""
+    client, server, eid = api
+    fakes['routes'] = ['```json\n' + json.dumps({'route': 'direct', 'recipes': [], 'use': [{'item': 'chu-hook', 'at': 0}],
+                                                  'say': 'Đã thêm hook.'}) + '\n```']
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'Thêm hook'})
+    evs = wait_agent(server, eid)
+    assert evs[-1]['data']['route'] == 'direct' and fakes['agent'] == []
+    ops = [e['data'] for e in evs if e['event'] == 'op' and e['data']['rev'] > 1]
+    assert [(d['op']['op'], d['op']['t1'], d['item'], d['use']) for d in ops] == [('text.add', 2.1, 'chu-hook', 0)]
+    assert 'chu-hook Hook' in fakes['light'][0]['prompt']

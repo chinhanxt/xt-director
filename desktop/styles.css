@@ -1173,6 +1173,11 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 .lib-ghost .face { height: 54px; border-radius: 9px; display: grid; place-items: center; overflow: hidden; position: relative; background: linear-gradient(160deg, #57514a, #2c2a26); border: 1.5px solid var(--ink); }
 .lib-ghost .face video { width: 100%; height: 100%; object-fit: cover; }
 .lib-ghost .cnt { position: absolute; left: 6px; bottom: -9px; height: 18px; padding: 0 7px; border-radius: 9px; background: var(--ink); color: var(--on-primary); font-size: 10px; font-weight: 700; line-height: 18px; white-space: nowrap; }
+.lib-ghost.agent { z-index: 15; } /* agent kéo (#109): con trỏ agent nằm trên ô đang kéo */
+.lib-ghost.agent .face { border-color: var(--agent); }
+.lib-ghost.agent .cnt { background: var(--agent); color: #fff; }
+.acur-layer.dragging .acur-trail path { stroke-dasharray: 2 6; }
+.op .k.sec { font-variant-numeric: tabular-nums; }
 
 /* timeline: thanh công cụ, track trống, chỗ thả */
 .hk-ed .tl-bar { height: 44px; }

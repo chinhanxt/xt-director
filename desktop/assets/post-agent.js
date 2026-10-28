@@ -76,6 +76,12 @@
       job.items.push({ kind: "say", text: d.text || "", at: now });
     } else if (ev.event === "op" && d.by === "user") {
       // thao tác tay / thư viện: timeline tự vẽ, không tính vào bước của agent
+    } else if (ev.event === "op" && d.item) {
+      // việc agent làm bằng mục thư viện (#109): một dòng cho cả mục, dù mục mở thành mấy thao tác
+      job.applied += 1;
+      const last = job.items.at(-1);
+      if (last && last.kind === "act" && last.item === d.item && last.use === d.use) last.ops += 1, last.revs.push(d.rev), last.list.push(d.op), (last.edit = d.edit);
+      else job.items.push({ kind: "act", item: d.item, use: d.use, ops: 1, revs: [d.rev], list: [d.op], edit: d.edit, at: now, state: "done" });
     } else if (ev.event === "op") {
       if (d.op?.op === "undo") job.applied = Math.max(0, job.applied - 1);
       else {
@@ -112,6 +118,7 @@
     return true;
   }
 
+  const undoable = (it) => (it.kind === "step" || it.kind === "act") && it.ops && it.state !== "undone";
   const percent = (job) => Math.round(((job && job.render && job.render.progress) || 0) * 100);
   const undoOps = (step) => Array.from({ length: step.ops || 0 }, () => ({ op: "undo" }));
 
@@ -385,7 +392,7 @@
   async function undoStep(i) {
     const job = st.job;
     const step = job && job.items[i];
-    const last = job ? job.items.findLastIndex((it) => it.kind === "step" && it.ops && it.state !== "undone") : -1;
+    const last = job ? job.items.findLastIndex(undoable) : -1;
     if (!step || i !== last) return;
     try {
       await api(editUrl(job.id, "/ops"), { method: "POST", body: { ops: undoOps(step), by: "user" } });
@@ -589,15 +596,26 @@
     let open = false;
     // undo của server lùi thao tác mới nhất trước: chỉ bước cuối còn thao tác mới hoàn tác đúng được
     const items = job ? job.items : [];
-    const last = items.findLastIndex((it) => it.kind === "step" && it.ops && it.state !== "undone");
+    const last = items.findLastIndex(undoable);
+    const rev = window.PostTimeline?.state.rev ?? Infinity;
     items.forEach((it, i) => {
-      if (it.kind !== "step" && open) (html += `</div>`), (open = false);
+      if (it.kind === "step" && it.state === "done" && !it.ops) return; // bước xong không áp gì: không thành dòng (#109)
+      if (it.kind !== "step" && it.kind !== "act" && open) (html += `</div>`), (open = false);
       if (it.kind === "user") html += `<div class="m-user">${esc(it.text)}</div>`;
       else if (it.kind === "say") {
         const words = it.text.split(" ");
         const n = it.shown ?? 0;
         const typing = n < words.length;
         html += `<div class="m-agent"><div class="who">${ic("bot")}Agent</div>${esc(typing ? words.slice(0, n).join(" ") : it.text)}${typing ? `<span class="caret"></span>` : ""}</div>`;
+      } else if (it.kind === "act") {
+        if (!open) (html += `<div class="ops">`), (open = true);
+        const lib = window.PostLibrary;
+        const item = lib?.byId(it.item) || { id: it.item, tab: "nhanh", name: it.item };
+        const now = it.state !== "undone" && rev < it.revs[0]; // con trỏ chưa thả xong
+        const a = lib ? lib.actLine(item, it.list, it.edit, now) : { text: it.item, detail: "" };
+        const undo = i === last && !now ? `<button class="icon-btn xs" data-pa-undo="${i}" title="Hoàn tác thao tác này (${it.ops} thao tác)">${ic("undo-2")}</button>` : "";
+        const state = now ? "now" : it.state;
+        html += `<div class="op act ${state}">${now ? ic("loader-circle") : it.state === "undone" ? ic("undo-2") : ic("check")}<span class="t">${esc(a.text)}${a.detail ? ` <span class="k sec">· ${esc(a.detail)}</span>` : ""}</span>${undo}</div>`;
       } else {
         if (!open) (html += `<div class="ops">`), (open = true);
         const undo = i === last ? `<button class="icon-btn xs" data-pa-undo="${i}" title="Hoàn tác bước này (${it.ops} thao tác)">${ic("undo-2")}</button>` : "";
@@ -676,6 +694,7 @@
 
   // ---------- sự kiện ----------
   function bind() {
+    if (window.PostTimeline) window.PostTimeline.onApplied = () => st.mode === "hien" && paintChat(); // dòng "Đang kéo…" thành "Đã…" khi thả
     $("#btnPostAgent").addEventListener("click", () => {
       setMode("hien");
       show();

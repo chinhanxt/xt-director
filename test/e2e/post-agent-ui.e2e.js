@@ -309,11 +309,12 @@ async function main() {
       assert.ok(pv.edit ? /\/preview\/\?rev=\d+$/.test(pv.src) : pv.src === clipUrl("Hook.mp4"), JSON.stringify(pv)); // một khung xem trước (#107)
     });
 
-    await check("khung chat: tin chinhan, câu agent, bước có dấu xong; hoàn tác một bước gửi đúng 3 undo", async () => {
+    await check("khung chat: tin chinhan, câu agent, bước có thao tác có dấu xong; hoàn tác một bước gửi đúng 3 undo", async () => {
       await waitFor(`document.querySelector('#paMsgs .m-agent') && !document.querySelector('#paMsgs .caret')`);
       const s = await ev(`return {user:document.querySelector('#paMsgs .m-user').textContent, ops:[...document.querySelectorAll('#paMsgs .op')].map(o=>o.className+'|'+o.querySelector('.t').textContent), model:document.querySelector('#paModel').textContent.trim()}`);
       assert.match(s.user, /^Dựng video thử váy này/);
-      assert.deepStrictEqual(s.ops, ["op done|Chép lời 2 clip", "op done|Lên kịch bản dựng (vòng 1/3)…", "op done|Tự kiểm bản nháp…"]);
+      // #109: bước xong mà không áp thao tác nào không thành dòng (không còn danh sách bước dài)
+      assert.deepStrictEqual(s.ops, ["op done|Lên kịch bản dựng (vòng 1/3)…"]);
       assert.strictEqual(s.model, "Claude");
       assert.strictEqual(await ev(`return document.querySelectorAll('#paMsgs [data-pa-undo]').length`), 1);
       await ev(`document.querySelector('#paMsgs [data-pa-undo]').click()`);
@@ -331,7 +332,7 @@ async function main() {
       fake.push("step", { text: "Lên kịch bản dựng (vòng 1/3)…" });
       fake.push("say", { text: 'Câu "vải rủ mát lắm" đang tắt sớm 0,3 giây. Kéo dài tới hết chữ "lắm" rồi mới nhấn từ khoá.' });
       fake.push("op", { rev: 5, op: { op: "caption.style", style: { size: 64 } } });
-      await waitFor(`document.querySelectorAll('#paMsgs .op').length===4 && !document.querySelector('#paMsgs .caret')`);
+      await waitFor(`document.querySelectorAll('#paMsgs .op').length===2 && !document.querySelector('#paMsgs .caret')`);
       await shot("08b-hau-ky-hien-chat.png");
       await ev(`document.querySelector('#btnPaCancel').click()`);
       await sleep(300);

@@ -1,6 +1,5 @@
 """Thư viện kéo thả Hậu kỳ (#108): library.json hợp lệ với server thật, GET /api/post/library, cỡ phụ đề, router khi meta trống."""
 import json
-import re
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -11,43 +10,13 @@ import audio_bed  # noqa: E402
 import post_agent  # noqa: E402
 import post_edit  # noqa: E402
 import post_hf  # noqa: E402
+import post_library  # noqa: E402
 import skill_router  # noqa: E402
 
 SKILLS = ROOT / 'skills' / 'post'
 LIB = json.loads((SKILLS / 'library.json').read_text())
 TABS = {'chu', 'phu-de', 'hieu-ung', 'chuyen', 'am-thanh', 'mau', 'nhanh'}
-SLOT = re.compile(r'^\$(t0|t1|end)([+-]\d+(?:\.\d+)?)?$')
-
-
-def resolve(item: dict, ctx: dict) -> list[dict]:
-    """Như post-library.js resolve(): điền chỗ trống $t0 / $t1 / $end / $join / $style / $scale*k / $merge."""
-    t0, end = ctx['t0'], ctx['end']
-    dur = item.get('dur', 2)
-
-    def val(v, cs):
-        if isinstance(v, str):
-            m = SLOT.match(v)
-            if m:
-                base = {'t0': t0, 't1': t0 + dur, 'end': end}[m.group(1)]
-                return round(max(0.0, base + float(m.group(2) or 0)), 3)
-            if v == '$join':
-                return ctx['join']
-            if v == '$style':
-                return ctx['style']
-            if v.startswith('$scale*'):
-                return round(float(cs.get('scale') or 1) * float(v[7:]), 3)
-        if isinstance(v, dict):
-            out = {k: val(x, cs) for k, x in v.items() if k != '$merge'}
-            return {**cs, **out} if v.get('$merge') else out
-        if isinstance(v, list):
-            return [val(x, cs) for x in v]
-        return v
-
-    ops = [val(op, ctx['caption_style']) for op in item['ops']]
-    for op in ops:
-        if 't0' in op and 't1' in op and end > 0:
-            op['t1'] = min(op['t1'], end)
-    return ops
+resolve = post_library.resolve
 
 
 def three_clips() -> post_edit.Edit:
@@ -126,3 +95,45 @@ def test_router_and_templates_work_without_template_or_caption_style():
     assert len(post_agent.templates({})) == 13
     assert len(post_agent.templates({'template': ''})) == 13
     assert post_agent.picked_templates({}, 'thêm hook') == []
+
+
+def test_resolve_matches_the_shared_fixture_of_post_library_js():
+    """#109: Python và post-library.js điền chỗ trống giống nhau (test/post-library.test.js đọc cùng file)."""
+    cases = json.loads((ROOT / 'tests' / 'fixtures' / 'library-resolve.json').read_text())['cases']
+    by_id = {it['id']: it for it in LIB['items']}
+    assert len(cases) >= 8
+    for c in cases:
+        assert resolve(by_id[c['item']], c['ctx']) == c['ops'], c['item']
+
+
+def test_expand_use_like_dropping_a_tile():
+    edit = three_clips()  # 12 s, chưa có phụ đề, kiểu K01
+    caps = post_library.expand({'item': 'K01', 'at': 0}, edit)
+    assert caps == [{'op': 'caption.from_words', 'style': 'K01'},
+                    {'op': 'caption.style', 'style': {'style': 'K01', 'accent': '#FF0000'}}]
+    assert post_library.expand({'item': 'phu-de-k05'}, edit)[0] == {'op': 'caption.from_words', 'style': 'K05'}
+    hook = post_library.expand({'item': 'chu-hook', 'at': 11.9, 'params': {'text': 'Váy lụa xanh', 'nope': 1}}, edit)
+    assert hook == [{'op': 'text.add', 't0': 11.5, 't1': 12.0, 'text': 'Váy lụa xanh', 'pos': 'top', 'style': {'role': 'hook'}}]
+    assert post_library.expand({'item': 'noi-fade', 'at': 8.1}, edit) == [{'op': 'join.set', 'index': 1, 'type': 'fade'}]
+    with_caps = edit.model_copy(update={'captions': [post_edit.Caption(t0=0, t1=1, text='Xin chào')]})
+    assert post_library.expand({'item': 'K02'}, with_caps)[0]['op'] == 'caption.style'
+    for bad in ({'item': 'khong-co'}, {'item': 'phu-de-k16'}, {'item': 'chu-hook', 'at': 'x'}, {}):
+        try:
+            post_library.expand(bad, edit)
+        except post_edit.OpError:
+            continue
+        raise AssertionError(bad)
+    one = post_edit.Edit(id='abcdef0123', clips=edit.clips[:1])
+    try:
+        post_library.expand({'item': 'noi-cut'}, one)
+        raise AssertionError('1 clip không có chỗ nối')
+    except post_edit.OpError:
+        pass
+
+
+def test_library_brief_lists_items_in_both_prompts_and_stays_small():
+    brief = post_library.brief()
+    assert 'chu-hook Hook' in brief and 'K01 Karaoke' in brief and 'mau-thu-do' in brief and 'nhac-cozy-acoustic' in brief
+    assert 'K16' not in brief and len(brief) < 3500
+    assert brief in post_agent.build_prompt([{'role': 'user', 'text': 'thêm hook'}], '', 1, '')
+    assert brief in skill_router.light_prompt('thêm hook', [], {}, post_agent.OPS_SPEC)

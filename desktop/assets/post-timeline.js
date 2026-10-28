@@ -262,6 +262,8 @@
       return v === "skip" ? "skip" : Number(v) === 2 ? 2 : 1;
     })(),
     trail: localStorage.getItem("pa.cursorTrail") !== "0", // vệt đường đi của con trỏ agent (bánh răng)
+    stopTouch: localStorage.getItem("pa.cursorStop") === "1", // "Dừng khi tôi chạm chuột" (#109, tắt mặc định)
+    lastUse: "", // "<item>:<use>" của mục thư viện vừa diễn kéo thả: các op sau cùng mục áp thẳng
     drop: null, // chỗ thả từ thư viện {track, t0, t1, label, tip?, joint?} (#108)
     sel: null, // {track, index}
     plan: [],
@@ -426,7 +428,7 @@
     if (!move) return;
     move.frames.push({ t: now, x: p.x, y: p.y });
     if (!st.trail) return;
-    const tail = move.frames.slice(-10);
+    const tail = move.trailFrom != null ? move.frames.slice(move.trailFrom) : move.frames.slice(-10);
     $("#paCurTrail path").setAttribute("d", tail.map((f, i) => `${i ? "L" : "M"}${f.x.toFixed(1)},${f.y.toFixed(1)}`).join(""));
   }
 
@@ -449,18 +451,21 @@
   }
 
   // Điểm đích trên màn (toạ độ trong lớp con trỏ) của một ý định.
+  // mốc t trên timeline → x trong lớp con trỏ (cuộn timeline cho thấy mốc) · giữa hàng track k → y
+  function atX(t) {
+    const box = $("#paTlScroll");
+    const px = x(t);
+    if (px < box.scrollLeft + 20 || px > box.scrollLeft + box.clientWidth - 40) box.scrollLeft = Math.max(0, px - box.clientWidth / 2);
+    return $("#paTlTracks").getBoundingClientRect().left + px - layer().getBoundingClientRect().left;
+  }
+  function rowMid(k) {
+    const r = document.querySelector(`#paTlTracks .track[data-track="${k === "join" ? "vid" : k}"]`).getBoundingClientRect();
+    return r.top + r.height / 2 - layer().getBoundingClientRect().top;
+  }
+
   function locate(it) {
     const base = layer().getBoundingClientRect();
-    const box = $("#paTlScroll");
-    const at = (t) => {
-      const px = x(t);
-      if (px < box.scrollLeft + 20 || px > box.scrollLeft + box.clientWidth - 40) box.scrollLeft = Math.max(0, px - box.clientWidth / 2);
-      return $("#paTlTracks").getBoundingClientRect().left + px - base.left;
-    };
-    const rowMid = (k) => {
-      const r = document.querySelector(`#paTlTracks .track[data-track="${k === "join" ? "vid" : k}"]`).getBoundingClientRect();
-      return r.top + r.height / 2 - base.top;
-    };
+    const at = atX;
     if (it.track === "btn") {
       const r = $("#btnTlUndo").getBoundingClientRect();
       return { x: r.left + r.width / 2 - base.left, y: r.top + r.height / 2 - base.top };
@@ -486,7 +491,7 @@
     const k = speed();
     const plan = cursorPlan(from, to, seed);
     move = { frames: [], seed, ms: plan.ms / k, deviation: plan.deviation, from, to, action: "" };
-    cursorEl().classList.remove("hidden", "fade");
+    if (!st.hurry) cursorEl().classList.remove("hidden", "fade");
     await tween(plan.ms / k, (p, now) => place(bez(from, plan.c, plan.end, ease(p)), now));
     await tween(plan.settleMs / k, (p, now) => place({ x: plan.end.x + (to.x - plan.end.x) * ease(p), y: plan.end.y + (to.y - plan.end.y) * ease(p) }, now));
     move.arrived = performance.now();
@@ -564,6 +569,62 @@
     return it;
   }
 
+  // Thao tác lấy từ thư viện (#109, mockup 09c): mở tab của mục, bay tới ô, nhấn giữ, kéo theo đường cong xuống
+  // đúng track + mốc giờ, thả; apply() sau đó mới vẽ trạng thái mới. Không thấy ô (mục "nhanh") → diễn như cũ.
+  async function performLib(task, item) {
+    const L = window.PostLibrary;
+    if (!(L.state.lib?.tabs || []).some((t) => t[0] === item.tab)) return perform(task); // mục "nhanh": không có ô, diễn trên timeline
+    L.showTab(item.tab);
+    await new Promise((r) => requestAnimationFrame(r));
+    const node = L.tile(item.id);
+    if (!node) return perform(task);
+    const base = layer().getBoundingClientRect();
+    const face = node.querySelector(".face, .ph") || node;
+    const fr = face.getBoundingClientRect();
+    const grab = { x: fr.left + fr.width / 2 - base.left, y: fr.top + fr.height / 2 - base.top };
+    await glide(grab, task.rev || 1);
+    const k = speed();
+    const op = task.op || {};
+    const track = L.TRACK_OF[item.tab] || "cap";
+    const clips = layout(st.edit).clips;
+    const t = item.tab === "chuyen" ? (clips[(op.index ?? 0) + 1] || clips[0] || { t0: 0 }).t0 : op.t0 ?? 0;
+    const span = item.dur || (op.t1 != null ? op.t1 - op.t0 : Math.max(total(), 1));
+    shape("grabbing");
+    node.classList.add("lifted");
+    await nap(180 / k); // nhấn giữ trước khi kéo
+    const to = { x: atX(t) + (item.tab === "chuyen" ? 0 : Math.min(x(span) / 2, 28)), y: rowMid(track) };
+    const ghost = document.createElement("div");
+    ghost.className = "lib-ghost agent";
+    ghost.innerHTML = `<div class="face">${face.innerHTML}</div><span class="cnt">${escHtml(item.name)}${item.dur ? ` · ${String(item.dur).replace(".", ",")} s` : ""}</span>`;
+    document.body.appendChild(ghost);
+    Object.assign(move, { action: "lib", item: item.id, dragFrom: grab, dragTo: to, dragStart: performance.now(), trailFrom: move.frames.length });
+    move.pauseMs = move.dragStart - move.arrived;
+    const from = st.cur || grab;
+    const plan = cursorPlan(from, to, (task.rev || 1) + 0.5);
+    // vòng cung rõ như kéo tay (mockup 09c): điểm điều khiển lệch 22% quãng đường, phồng về phía bên phải màn
+    const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+    const n = { x: -(to.y - from.y) / d, y: (to.x - from.x) / d };
+    const side = n.x < 0 ? -1 : 1;
+    plan.c = { x: (from.x + to.x) / 2 + n.x * d * 0.22 * side, y: (from.y + to.y) / 2 + n.y * d * 0.22 * side };
+    let hinted = false;
+    await tween(clamp(plan.ms * 1.7, 520, 1200) / k, (p, now) => {
+      const pt = bez(from, plan.c, to, ease(p));
+      place(pt, now);
+      ghost.style.transform = `translate3d(${pt.x + base.left + 8}px,${pt.y + base.top + 42}px,0) rotate(-3deg)`;
+      if (!hinted && p > 0.75) (hinted = true), hint({ track, t0: t, t1: t + span, label: item.name });
+    });
+    await nap(120 / k); // thả
+    ghost.remove();
+    node.classList.remove("lifted");
+    hint(null);
+    shape("");
+    move.end = performance.now();
+    st.stats.moves.push(move);
+    move = null;
+    $("#paCurTrail path").setAttribute("d", "");
+    return intent(st.edit, task.edit, task.op);
+  }
+
   // ---------- áp trạng thái ----------
   const locked = () => st.acting || waiting(st.queue);
   function paintLock() {
@@ -600,11 +661,16 @@
       }
     }
     showFrame();
+    window.PostTimeline.onApplied?.(task);
   }
 
   async function run(task) {
     if (task.rev <= st.rev) return; // bản dựng đang hiện đã mới hơn (nối lại stream, hoặc sự kiện tới trễ)
-    const live = !st.mine.has(task.rev) && task.by !== "user" && st.speed !== "skip" && !st.hurry && !reduced() && visible() && st.edit;
+    const key = task.item ? `${task.item}:${task.use}` : "";
+    const again = key && key === st.lastUse; // op thứ 2+ của cùng một mục thư viện: đã kéo thả rồi, áp thẳng
+    st.lastUse = key;
+    const item = key && !again ? window.PostLibrary?.byId(task.item) : null;
+    const live = !again && !st.mine.has(task.rev) && task.by !== "user" && st.speed !== "skip" && !st.hurry && !reduced() && visible() && st.edit;
     if (!live) {
       if (st.speed === "skip" || st.hurry) cursorEl().classList.add("hidden");
       return apply(task, intent(st.edit, task.edit, task.op));
@@ -612,7 +678,7 @@
     const gen = st.gen;
     st.acting = true;
     try {
-      const it = await perform(task);
+      const it = await (item ? performLib(task, item) : perform(task));
       if (gen === st.gen) apply(task, it); // đổi bản dựng giữa lúc diễn: bỏ, không áp trạng thái cũ lên bản mới
     } finally {
       st.acting = false;
@@ -634,6 +700,7 @@
     }
     st.busy = false;
     st.hurry = false;
+    st.lastUse = ""; // lượt chat sau dùng lại cùng mục (use 0) vẫn được diễn
     paintLock();
     if (!st.busy) cursorEl().classList.add("hidden"); // #108: con trỏ agent chỉ hiện khi đang diễn một thao tác
   }
@@ -844,6 +911,13 @@
       localStorage.setItem("pa.cursorTrail", st.trail ? "1" : "0");
       if (!st.trail) $("#paCurTrail path")?.setAttribute("d", "");
     });
+    $("#paCurStopOn").checked = st.stopTouch;
+    $("#paCurStopOn").addEventListener("change", (e) => {
+      st.stopTouch = e.target.checked;
+      localStorage.setItem("pa.cursorStop", st.stopTouch ? "1" : "0");
+    });
+    // "Dừng khi tôi chạm chuột": người dùng bấm / kéo giữa lúc agent diễn → thôi diễn, áp ngay phần còn lại, ẩn con trỏ
+    document.addEventListener("pointerdown", (e) => st.stopTouch && e.isTrusted && locked() && !e.target.closest("#paCurPop, #btnTlGear") && hurry(), true);
     $("#paTlSpeed").addEventListener("click", (e) => {
       const b = e.target.closest("[data-speed]");
       if (!b) return;
@@ -885,7 +959,7 @@
   function load(edit, opts = {}) {
     play(false);
     const rev = (edit && edit.rev) || 0;
-    Object.assign(st, { gen: st.gen + 1, edit: edit || null, base: edit || null, rev, t: 0, sel: null, plan: [], queue: [], acting: false, hurry: false, mine: new Map(), hist: [], redo: [] });
+    Object.assign(st, { gen: st.gen + 1, edit: edit || null, base: edit || null, rev, t: 0, sel: null, plan: [], queue: [], acting: false, hurry: false, lastUse: "", mine: new Map(), hist: [], redo: [] });
     if (opts.url !== undefined) st.url = opts.url;
     if (opts.mediaDir !== undefined) st.mediaDir = opts.mediaDir;
     file = "";
@@ -898,7 +972,7 @@
     if (!data || !data.edit) return;
     if (!st.edit) return load(data.edit);
     const rev = Number(data.rev) || 0;
-    enqueue(st.queue, { rev, op: data.op, edit: data.edit, by: data.by });
+    enqueue(st.queue, { rev, op: data.op, edit: data.edit, by: data.by, item: data.item, use: data.use });
     paintLock();
     pump();
   }

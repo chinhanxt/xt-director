@@ -39,3 +39,23 @@ test("accepts: ô thả đúng track; Mẫu thả track nào cũng được", ()
   assert.ok(L.accepts("phu-de", "cap") && L.accepts("am-thanh", "au") && L.accepts("nguon", "vid") && L.accepts("chuyen", "vid"));
   assert.ok(["txt", "cap", "vid", "fx", "au"].every((t) => L.accepts("mau", t)));
 });
+
+test("resolve: khớp fixture chung với flowfit/post_library.py (#109)", () => {
+  const { cases } = JSON.parse(fs.readFileSync(path.join(__dirname, "../flowfit/tests/fixtures/library-resolve.json"), "utf8"));
+  assert.ok(cases.length >= 8);
+  for (const c of cases) assert.deepStrictEqual(L.resolve(item(c.item), c.ctx), c.ops, c.item);
+});
+
+test("find: id hoặc kiểu phụ đề; actLine: một dòng chat cho việc agent làm bằng thư viện (09c)", () => {
+  assert.strictEqual(L.find(LIB.items, "K01").id, "phu-de-k01");
+  assert.strictEqual(L.find(LIB.items, "chu-hook").id, "chu-hook");
+  assert.strictEqual(L.find(LIB.items, "khong-co"), undefined);
+  const hook = item("chu-hook");
+  assert.deepStrictEqual(L.actLine(hook, L.resolve(hook, ctx), {}), { text: "Đã thêm hook", detail: "2,1 s" });
+  assert.deepStrictEqual(L.actLine(hook, [], {}, true), { text: "Đang kéo Hook vào Chữ", detail: "" });
+  const k01 = item("phu-de-k01");
+  assert.deepStrictEqual(L.actLine(k01, [], {}, true), { text: "Đang kéo K01 vào Phụ đề", detail: "" });
+  const caps = [{ op: "caption.from_words", style: "K01" }, { op: "caption.style", style: { style: "K01" } }];
+  assert.deepStrictEqual(L.actLine(k01, caps, { captions: [{}, {}, {}] }), { text: "Đã tạo phụ đề K01", detail: "3 câu" });
+  assert.deepStrictEqual(L.actLine(item("nhac-lofi-tea"), [], {}), { text: "Đã thêm nhạc Tách trà", detail: "" });
+});
