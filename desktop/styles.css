@@ -906,23 +906,14 @@ details.card.pick > .body { padding: 0 16px 14px; display: flex; flex-direction:
 .composer .input { height: 38px; border-radius: 999px; padding: 0 14px; font-size: 12.5px; }
 .composer .icon-btn.solid { width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0; }
 
-/* chế độ Hiện · xem trước nháp sống + timeline + con trỏ agent (#87) */
+/* chế độ Hiện · xem trước <hyperframes-player> + timeline + con trỏ agent (#87) */
 .mono { font-family: var(--mono); font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pv-head { display: inline-flex; align-items: center; gap: 8px; }
 .pv-head .seg { padding: 2px; }
 .pv-head .seg-btn { height: 24px; padding: 0 8px; font-size: 11.5px; }
-.pa-player .vframe { display: none; }
-.pa-player[data-view="live"] .pv-live, .pa-player[data-view="render"] .pv-render { display: block; }
-.pa-player[data-view="render"] .pctl { visibility: hidden; }
-.pv-live video { object-fit: cover; }
-.pv-cap { position: absolute; left: 8%; right: 8%; bottom: 17%; z-index: 2; display: flex; justify-content: center; text-align: center; pointer-events: none; }
-.pv-cap .cs { font-size: 17px; text-wrap: balance; }
-.pv-cap .k05 { font-size: 30px; }
-.pv-texts { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
-.pv-txt { position: absolute; left: 8%; right: 8%; text-align: center; color: #fff; font-weight: 800; font-size: 20px; line-height: 1.15; text-wrap: balance; -webkit-text-stroke: 3px #111; paint-order: stroke fill; }
-.pv-txt.top, .pv-txt:not(.center):not(.bottom) { top: 12%; }
-.pv-txt.center { top: 45%; }
-.pv-txt.bottom { bottom: 30%; }
+.pa-player hyperframes-player { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pv-same { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.pv-same svg.lucide { width: 13px; height: 13px; }
 .pctl { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pctl b { color: var(--ink); font-weight: 600; }
 .pctl .icon-btn.play { width: 34px; height: 34px; border-radius: 50%; background: var(--primary); color: var(--on-primary); }

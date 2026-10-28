@@ -247,12 +247,12 @@ async function main() {
       const s = await ev(`return {tracks:[...document.querySelectorAll('#paTlTracks .track')].map(t=>t.dataset.track), labels:[...document.querySelectorAll('.tl-labels [data-track]')].map(t=>t.textContent.trim()),
         thumbs:[...document.querySelectorAll('#paTlTracks .tc.v video')].map(v=>v.getAttribute('src')), ruler:document.querySelectorAll('#paTlTracks .ruler span').length,
         head:Boolean(document.querySelector('#paTlHead')), joints:document.querySelectorAll('#paTlTracks .joint-mk').length, waves:document.querySelectorAll('#paTlTracks .tc.au svg.wave').length,
-        view:document.querySelector('#paPlayerCard').dataset.view, total:document.querySelector('#paTlTotal').textContent}`);
+        player:document.querySelectorAll('#paPlayerCard hyperframes-player').length, total:document.querySelector('#paTlTotal').textContent}`);
       assert.deepStrictEqual(s.tracks, ["txt", "cap", "vid", "fx", "au"]);
       assert.deepStrictEqual(s.labels, ["Chữ", "Phụ đề", "Video", "Hiệu ứng", "Âm thanh"]);
       assert.deepStrictEqual(s.thumbs, names.map((n) => `${clipUrl(n)}#t=0.00`));
       assert.ok(s.ruler >= 4 && s.head && s.joints === 2 && s.waves === 3, JSON.stringify(s));
-      assert.strictEqual(s.view, "live");
+      assert.strictEqual(s.player, 1);
       assert.strictEqual(s.total, "0:09,0");
     });
 
@@ -398,27 +398,21 @@ async function main() {
       assert.strictEqual(await ev(`return document.querySelector('#paTlTracks .tc.txt').textContent.trim()`), "Ai dáng nhỏ coi nè");
     });
 
-    await check("xem trước tại một mốc có phụ đề hiện đúng chữ của mốc đó; đúng clip theo joins", async () => {
+    await check("xem trước (#107): player nạp composition của rev hiện tại; bấm thước đổi đầu phát, không nạp lại", async () => {
       const pps = await ev(`return ${TL}.pps`);
       const ruler = await rect("#paTlTracks .ruler");
       const at = async (t) => {
         await mouse("mousePressed", ruler.l + t * pps, ruler.t + 8);
         await mouse("mouseReleased", ruler.l + t * pps, ruler.t + 8);
         await sleep(150);
-        return ev(`return {cap:document.querySelector('#paLiveCap').textContent.trim(), word:document.querySelector('#paLiveCap b')?.textContent||'', src:document.querySelector('#paLive').getAttribute('src'),
-          texts:[...document.querySelectorAll('#paLiveTexts .pv-txt')].map(t=>t.textContent), t:${TL}.t}`);
+        return ev(`return {src:document.querySelector('#paLive').getAttribute('src'), t:${TL}.t, rev:${TL}.rev}`);
       };
       const a = await at(2.0);
-      assert.strictEqual(a.cap, "vải rủ mát lắm");
-      assert.strictEqual(a.word, "mát", "K01 tô chữ đang nói");
-      assert.strictEqual(a.src, clipUrl("Hook.mp4"));
+      assert.strictEqual(a.src, `/flowfit/api/post/edits/${EDIT}/preview/?rev=${a.rev}`);
+      assert.ok(Math.abs(a.t - 2.0) < 0.05, `đầu phát ${a.t}`);
       const b = await at(3.5);
-      assert.strictEqual(b.cap, "che bụng luôn");
-      assert.strictEqual(b.src, clipUrl("Thử màu.mp4"), "clip 1 dài 2,4 s sau cắt 0,6 s");
-      const c = await at(1.48); // câu 1 vừa kéo tới 1,458 s, câu 2 từ 1,6 s; chữ chèn tới 1,5 s
-      assert.deepStrictEqual([c.cap, c.texts], ["", ["Ai dáng nhỏ coi nè"]]);
-      const d = await at(0.5);
-      assert.strictEqual(d.cap, "Ai dáng nhỏ");
+      assert.strictEqual(b.src, a.src);
+      assert.ok(Math.abs(b.t - 3.5) < 0.05, `đầu phát ${b.t}`);
       await ev(`${TL}.speed=1`);
       await shot("08b-hau-ky-hien-chat.png");
     });

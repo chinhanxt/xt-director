@@ -1,5 +1,5 @@
 "use strict";
-/* Chế độ Hiện của tab Hậu kỳ (#87): timeline 5 track vẽ từ edit.json, xem trước 9:16 không render,
+/* Chế độ Hiện của tab Hậu kỳ (#87): timeline 5 track vẽ từ edit.json, xem trước 9:16 bằng <hyperframes-player> (#107),
    con trỏ agent diễn từng sự kiện `op` theo thứ tự rev, sửa tay gửi POST /ops (mockup docs/mockups/hau-ky-agent.html). */
 (() => {
   const FPS = 24; // khớp post_render.timeline: 24 fps, mối hòa 0,25 s, nối liền bớt 1 khung
@@ -42,31 +42,7 @@
     return { clip, local: clip ? Math.min(clip.out, clip.in + (t - clip.t0)) : 0, caption, word, texts };
   }
 
-  const styleOf = (edit) => String((edit && edit.caption_style && edit.caption_style.style) || (edit && edit.meta && edit.meta.caption_style) || "K01").toUpperCase();
   const escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-
-  // Phụ đề vẽ đè DOM: K01 tô chữ đang nói, K03 nhấn từ dài nhất, K05 một chữ to; kiểu khác dùng lớp mẫu của màn bắt đầu.
-  // ponytail: gần đúng để xem trước, bản thật là render FlowFit (GĐ H2).
-  function captionHtml(caption, word, style) {
-    if (!caption) return "";
-    const id = /^K\d\d$/.test(style) ? style : "K01";
-    const cls = `cs ${id.toLowerCase()}`;
-    const words = String(caption.text).split(/\s+/).filter(Boolean);
-    const cur = word ? String(word.w).trim().toLowerCase() : "";
-    if (id === "K05") return `<span class="${cls}">${escHtml((word ? word.w : words[0] || "").toUpperCase())}</span>`;
-    const key = id === "K03" ? words.reduce((a, w) => (w.length > a.length ? w : a), "") : "";
-    const html = String(caption.text)
-      .split("\n")
-      .map((line) =>
-        line
-          .split(/\s+/)
-          .filter(Boolean)
-          .map((w) => ((id === "K01" && cur && w.toLowerCase().replace(/[.,!?]/g, "") === cur.replace(/[.,!?]/g, "")) || (key && w === key) ? `<b>${escHtml(w)}</b>` : escHtml(w)))
-          .join(" ")
-      )
-      .join("<br/>");
-    return `<span class="${cls}">${html}</span>`;
-  }
 
   // Sự kiện `op` → con trỏ diễn động tác gì, ở đâu (track · index · mốc giờ), so trạng thái trước / sau.
   function intent(prev, next, op) {
@@ -250,7 +226,7 @@
   };
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { FPS, layout, activeAt, captionHtml, intent, manual, cursorPlan, bez, ease, enqueue, waiting, fmt };
+    module.exports = { FPS, layout, activeAt, intent, manual, cursorPlan, bez, ease, enqueue, waiting, fmt };
     return;
   }
 
@@ -383,26 +359,23 @@
     return document.querySelector(`#paTlTracks .tc[data-k="${track}"][data-i="${index}"]`);
   }
 
-  // ---------- xem trước 9:16 ----------
+  // ---------- xem trước 9:16: <hyperframes-player> chạy đúng composition HyperFrames của bản xuất (#107) ----------
+  // Đầu phát timeline là gốc khi dừng (tua player theo st.t); khi phát, player là đồng hồ và kéo st.t theo currentTime.
   let playRaf = 0;
-  let pendingSeek = null;
+  let file = ""; // MP4 đã render mở từ hàng chờ: player phát file thay cho composition
+  const player = () => $("#paLive");
+  const previewSrc = () => file || (st.url && st.edit && (st.edit.clips || []).length ? `${st.url}/preview/?rev=${st.rev}` : "");
+
   function showFrame() {
-    const v = $("#paLive");
-    if (!v) return;
-    const a = activeAt(st.edit, st.t);
-    const url = a.clip ? clipUrl(a.clip.src) : "";
-    if ((v.dataset.src || "") !== url) {
-      v.dataset.src = url;
-      url ? (v.src = url) : v.removeAttribute("src");
-      pendingSeek = a.local;
-      if (st.playing && url) v.play().catch(() => {});
-    } else if (url && (!st.playing || Math.abs(v.currentTime - a.local) > 0.25)) {
-      if (v.readyState >= 1) v.currentTime = a.local;
-      else pendingSeek = a.local;
-    }
-    $("#paLiveCap").innerHTML = captionHtml(a.caption, a.word, styleOf(st.edit));
-    $("#paLiveTexts").innerHTML = a.texts.map((it) => `<div class="pv-txt ${escHtml(it.pos || "top")}">${escHtml(it.text)}</div>`).join("");
-    $("#paLiveEmpty").classList.toggle("hidden", Boolean(url));
+    const p = player();
+    if (!p) return;
+    const src = previewSrc();
+    if ((p.getAttribute("src") || "") !== src) {
+      st.reloadAt = performance.now(); // op mới: nạp lại theo rev, sự kiện ready tua về st.t
+      file ? p.setAttribute("type", "video/mp4") : p.removeAttribute("type");
+      src ? p.setAttribute("src", src) : p.removeAttribute("src");
+    } else if (src && p.ready && Math.abs(p.currentTime - st.t) > (st.playing ? 0.25 : EPS)) p.seek(st.t);
+    $("#paLiveEmpty").classList.toggle("hidden", Boolean(src));
   }
 
   function seek(t) {
@@ -412,20 +385,15 @@
   }
 
   function play(on) {
-    const v = $("#paLive");
-    st.playing = on && Boolean(st.edit);
+    const p = player();
+    st.playing = on && Boolean(previewSrc());
     $("#btnLivePlay").innerHTML = ic(st.playing ? "pause" : "play");
     cancelAnimationFrame(playRaf);
-    if (!st.playing) return v.pause();
+    if (!st.playing) return p.pause();
     if (st.t >= total() - 0.05) st.t = 0;
-    let last = performance.now();
-    showFrame();
-    v.play().catch(() => {});
-    const tick = (now) => {
-      st.t += (now - last) / 1000;
-      last = now;
-      if (st.t >= total()) return (st.t = total()), paintHead(), play(false);
-      showFrame();
+    if (p.ready) p.seek(st.t), p.play();
+    const tick = () => {
+      if (p.ready && !p.paused) st.t = clamp(p.currentTime, 0, total());
       paintHead();
       playRaf = requestAnimationFrame(tick);
     };
@@ -877,11 +845,13 @@
     $("#btnLivePlay").addEventListener("click", () => play(!st.playing));
     $("#btnLiveStart").addEventListener("click", () => seek(0));
     $("#btnLiveEnd").addEventListener("click", () => seek(total()));
-    const v = $("#paLive");
-    v.addEventListener("loadedmetadata", () => {
-      if (pendingSeek != null) v.currentTime = pendingSeek;
-      pendingSeek = null;
+    const p = player();
+    p.addEventListener("ready", () => {
+      st.reloadMs = Math.round(performance.now() - (st.reloadAt || performance.now()));
+      p.seek(st.t); // giữ vị trí tua qua lần nạp lại
+      if (st.playing) p.play();
     });
+    p.addEventListener("ended", () => st.playing && ((st.t = total()), paintHead(), play(false)));
     window.addEventListener("resize", () => st.edit && paint());
     paintSpeed();
   }
@@ -897,7 +867,7 @@
     Object.assign(st, { gen: st.gen + 1, edit: edit || null, base: edit || null, rev, t: 0, sel: null, plan: [], queue: [], acting: false, hurry: false, mine: new Map(), hist: [], redo: [] });
     if (opts.url !== undefined) st.url = opts.url;
     if (opts.mediaDir !== undefined) st.mediaDir = opts.mediaDir;
-    $("#paLive").dataset.src = "";
+    file = "";
     paint();
     showFrame();
     paintLock();
@@ -927,7 +897,14 @@
     paint();
   }
 
-  window.PostTimeline = { load, onOp, setPlan, paint: refresh, seek, x, state: st, hasEdit: () => Boolean(st.edit) };
+  // MP4 đã render (mở từ hàng chờ Nền) phát trên cùng player; "" = về composition của bản dựng
+  function showFile(url) {
+    if ((url || "") === file) return;
+    file = url || "";
+    showFrame();
+  }
+
+  window.PostTimeline = { load, onOp, setPlan, paint: refresh, seek, showFile, x, state: st, hasEdit: () => Boolean(st.edit) };
   document.addEventListener("DOMContentLoaded", () => {
     if (!$("#paTl")) return;
     bind();

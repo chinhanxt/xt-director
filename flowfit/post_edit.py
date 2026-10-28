@@ -10,6 +10,7 @@ API (gắn vào router /api/post của post_render):
   POST /edits · GET /edits/{id} · POST /edits/{id}/ops · POST /edits/{id}/events (say | step của agent)
   GET  /edits/{id}/stream (SSE: op, say, step, render, done, error) · POST /edits/{id}/render · GET /jobs
   POST /edits/{id}/analyze (job nền: Whisper + auto-editor, #79) · GET /edits/{id}/analysis (analysis.json)
+  GET  /edits/{id}/preview/ (#107): index.html bản dựng hiện tại cho <hyperframes-player> + clip, nhạc, font, khối
   POST/GET /edits/{id}/chat · POST /edits/{id}/cancel (agent dựng qua chat, #81: post_agent.py)
 Render: bản dựng có phụ đề / chữ / hiệu ứng đi qua HyperFrames (post_render.render_hf, #80); body {"draft": true}
   cho bản nháp 540×960. Sự kiện render có progress, stage và frame (khung vừa render, /files/...).
@@ -24,7 +25,7 @@ from pathlib import Path
 from typing import Annotated, Any, Callable, Literal, Optional, Union
 
 from fastapi import APIRouter, Header, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 MIN_KEEP = 0.2  # giống post_render: clip sau khi cắt còn ít nhất chừng này giây
@@ -721,6 +722,29 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         if not path.is_file():
             raise HTTPException(404, 'Bản dựng chưa phân tích')
         return json.loads(path.read_text())
+
+    @router.get('/edits/{edit_id}/preview/{name:path}')
+    async def preview(edit_id: str, name: str):
+        """Bản xem trước (#107): cùng composition với bản xuất, dựng lại mỗi lần gọi nên luôn theo rev hiện tại."""
+        import audio_bed
+        import post_hf
+        edit = load(edit_id)
+        if name in ('', 'index.html'):
+            if not edit.clips:
+                raise HTTPException(404, 'Bản dựng chưa có clip')
+            return HTMLResponse(post_hf.preview_html(edit), headers={'Cache-Control': 'no-store'})
+        for i, c in enumerate(edit.clips):
+            if name == post_hf.clip_name(i, c.src):
+                return FileResponse(source(c.src), media_type='video/mp4')
+        song = audio_bed.catalog().get(name.removeprefix('music/')) if name.startswith('music/') else None
+        if song:
+            return FileResponse(audio_bed.LIBRARY / song['file'])
+        found = post_hf.preview_asset(name)
+        if isinstance(found, str):
+            return Response(found, media_type='text/html')
+        if found is None:
+            raise HTTPException(404, 'Không có tài nguyên này')
+        return FileResponse(found)
 
     @router.get('/jobs')
     async def jobs():

@@ -5,6 +5,7 @@ chữ chèn và khối hiệu ứng lên trên rồi ffmpeg ghép lại tiếng 
 HyperFrames ghim riêng trong flowfit/hf (package.json), khối đã cài nằm ở flowfit/hf/compositions, font tiếng Việt
 ở flowfit/assets/fonts; render không cần mạng.
 """
+import hashlib
 import html
 import json
 import os
@@ -20,6 +21,7 @@ HF = ROOT / 'hf'
 BIN = HF / 'node_modules' / '.bin' / 'hyperframes'
 GSAP = HF / 'node_modules' / 'hyperframes' / 'dist' / 'vendor' / 'npm' / 'gsap@3.15.0' / 'dist' / 'gsap.min.js'
 FONTS = ROOT / 'assets' / 'fonts'
+RUNTIME = ROOT / 'vendor' / 'hyperframes' / 'hyperframe.runtime.min.js'  # @hyperframes/core 0.8.212, cho xem trước (#107)
 W, H, FPS = 1080, 1920, 24
 DRAFT_SCALE = 0.5  # bản nháp 540×960
 STYLES = ('K01', 'K02', 'K03', 'K05')  # kiểu phụ đề đã vẽ được (captions.md); kiểu khác rơi về K01
@@ -179,7 +181,7 @@ CSS = """
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html, body { width: %(w)spx; height: %(h)spx; overflow: hidden; background: #000; }
 #root { position: relative; width: %(w)spx; height: %(h)spx; overflow: hidden; font-family: "Be Vietnam Pro", sans-serif; }
-#base { position: absolute; left: 0; top: 0; width: %(w)spx; height: %(h)spx; object-fit: cover; z-index: 1; }
+#base, .base { position: absolute; left: 0; top: 0; width: %(w)spx; height: %(h)spx; object-fit: cover; z-index: 1; }
 #stage { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform: scale(%(s)s);
   transform-origin: 0 0; z-index: 2; pointer-events: none; }
 .cap { position: absolute; left: 60px; width: 860px; bottom: 520px; text-align: center; overflow: visible; }
@@ -208,8 +210,10 @@ html, body { width: %(w)spx; height: %(h)spx; overflow: hidden; background: #000
 """
 
 
-def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str], None] = print) -> tuple[str, set[str]]:
-    """HTML gốc (index.html) và tên các khối hiệu ứng được dùng."""
+def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str], None] = print,
+                media: tuple[list[str], list[str]] | None = None) -> tuple[str, set[str]]:
+    """HTML gốc (index.html) và tên các khối hiệu ứng được dùng. media = (markup, lệnh GSAP) thay lớp nền base.mp4
+    (xem trước #107: clip + nhạc có tiếng, kèm runtime HyperFrames để player không tải CDN)."""
     width, height = round(W * scale), round(H * scale)
     caps, cap_js, _ = caption_parts(edit, warn)
     texts, text_js = text_parts(edit)
@@ -217,12 +221,18 @@ def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str],
     accent = edit.caption_style.get('accent') or ACCENT
     css = CSS % {'w': width, 'h': height, 's': num(scale), 'accent': esc(str(accent))}
     d = num(duration)
+    base = (f'<video id="base" class="clip" data-start="0" data-duration="{d}" data-track-index="0" '
+            f'src="assets/base.mp4" muted playsinline></video>')
+    runtime, media_js = '', []
+    if media is not None:
+        base, media_js = chr(10).join(media[0]), media[1]
+        runtime = '\n<script src="assets/hyperframe.runtime.js"></script>'
     doc = f"""<!doctype html>
 <html lang="vi">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width={width}, height={height}" />
-<script src="assets/gsap.min.js"></script>
+<script src="assets/gsap.min.js"></script>{runtime}
 <style>
 {font_faces()}
 {css}
@@ -230,7 +240,7 @@ def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str],
 </head>
 <body>
 <div id="root" data-composition-id="main" data-start="0" data-duration="{d}" data-width="{width}" data-height="{height}" data-fps="{FPS}">
-<video id="base" class="clip" data-start="0" data-duration="{d}" data-track-index="0" src="assets/base.mp4" muted playsinline></video>
+{base}
 <div id="stage" data-layout-allow-overflow>
 <div id="captions" data-track-kind="captions">
 {chr(10).join(caps)}
@@ -243,13 +253,64 @@ def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str],
 window.__timelines = window.__timelines || {{}};
 const tl = gsap.timeline({{ paused: true }});
 tl.to({{}}, {{ duration: {d} }}, 0);
-{chr(10).join(cap_js + text_js)}
+{chr(10).join(media_js + cap_js + text_js)}
 window.__timelines["main"] = tl;
 </script>
 </body>
 </html>
 """
     return doc, used
+
+
+def clip_name(i: int, src: str) -> str:
+    """Tên clip trong bản xem trước, đổi theo nguồn để trình duyệt không dùng lại bản cũ trong cache."""
+    return f'clips/{i}-{hashlib.sha1(src.encode()).hexdigest()[:8]}.mp4'
+
+
+def preview_media(edit) -> tuple[list[str], list[str], float]:
+    """Lớp nền xem trước (#107) không cần ffmpeg: mỗi clip một <video> có tiếng (data-media-start = điểm vào),
+    mối hòa thành mờ dần 0,25 s, nhạc nền một <audio>. Trả (markup, lệnh GSAP, độ dài)."""
+    import audio_bed
+    import post_edit
+    from post_render import XFADE
+    markup, js, end = [], [], 0.0
+    for i, (c, t0) in enumerate(zip(edit.clips, post_edit.starts(edit))):
+        dur = max(c.out - c.in_, 0.05)
+        fade = i > 0 and edit.joins[i - 1].type == 'fade'
+        fades = f' data-fade-in="{num(XFADE)}"' if fade else ''
+        markup.append(f'<video id="clip-{i}" class="clip base" data-start="{num(t0)}" data-duration="{num(dur)}" '
+                      f'data-media-start="{num(c.in_)}" data-track-index="0" data-has-audio="true"{fades} '
+                      f'src="{clip_name(i, c.src)}" playsinline></video>')
+        if fade:
+            js.append(f'tl.fromTo("#clip-{i}", {{opacity: 0}}, {{opacity: 1, duration: {num(XFADE)}}}, {num(t0)});')
+        end = max(end, t0 + dur)
+    music = edit.audio.music
+    if music and music in audio_bed.catalog():
+        vol = 10 ** ((edit.audio.volume_db - audio_bed.MUSIC_UNDER_VOICE_DB) / 20)
+        markup.append(f'<audio id="music" data-start="0" data-duration="{num(end)}" data-track-index="5" '
+                      f'data-volume="{vol:.3f}" src="music/{esc(music)}"></audio>')
+    return markup, js, end
+
+
+def preview_html(edit) -> str:
+    """index.html bản xem trước: cùng composition() với bản xuất, cỡ nháp 540×960, nền là clip gốc."""
+    markup, js, end = preview_media(edit)
+    return composition(edit, end, DRAFT_SCALE, lambda _: None, (markup, js))[0]
+
+
+def preview_asset(name: str) -> Path | str | None:
+    """Tài nguyên tĩnh của bản xem trước theo đường dẫn tương đối (gsap, runtime, font, khối); None = không có."""
+    if name == 'assets/gsap.min.js':
+        return GSAP
+    if name == 'assets/hyperframe.runtime.js':
+        return RUNTIME
+    m = re.fullmatch(r'assets/fonts/(BeVietnamPro-[A-Za-z]+\.ttf)', name)
+    if m and (FONTS / m[1]).is_file():
+        return FONTS / m[1]
+    m = re.fullmatch(r'compositions/([\w-]+)\.html', name)
+    if m and m[1] in installed_blocks():
+        return CDN_GSAP.sub('<script src="assets/gsap.min.js"></script>', (HF / 'compositions' / m[0].split('/')[1]).read_text())
+    return None
 
 
 def build(edit, base: Path, duration: float, out: Path, scale: float = 1.0,

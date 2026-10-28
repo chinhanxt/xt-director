@@ -763,7 +763,6 @@
                 <span class="sel-label pa-run" title="Mẫu dựng"><i data-lucide="layout-template"></i>Mẫu <b id="paTplLabel">—</b></span>
                 <span class="sel-label pa-run" title="Kiểu phụ đề"><i data-lucide="captions"></i>Phụ đề <b id="paCapLabel">—</b></span>
                 <span class="tsep pa-run"></span>
-                <button class="btn pa-run" id="btnPaPreview" title="Dựng nhanh bản xem thử, chưa lưu"><i data-lucide="circle-play"></i><span>Xem thử</span></button>
                 <button class="btn btn-primary pa-run" id="btnPaExport" title="Render bản dựng hiện tại vào Thư viện"><i data-lucide="download"></i><span>Xuất MP4</span></button>
                 <button class="btn btn-danger-soft pa-run" id="btnPaCancel" title="Dừng agent, giữ các thao tác đã áp"><i data-lucide="circle-stop"></i><span>Dừng agent</span></button>
                 <button class="btn pa-nen-only" id="btnPaNew" title="Chọn clip, mẫu, kiểu phụ đề cho video mới"><i data-lucide="plus"></i><span>Dựng video mới</span></button>
@@ -818,35 +817,25 @@
 
             <!-- chế độ Hiện: xem trước 9:16 + timeline + con trỏ agent (post-timeline.js) + khung chat agent -->
             <div class="pa-hien" id="paHien">
-              <div class="card pa-player" id="paPlayerCard" data-view="live">
+              <div class="card pa-player" id="paPlayerCard">
                 <div class="card-head">
                   <span class="card-title"><i data-lucide="monitor"></i>Xem trước</span>
                   <span class="pv-head">
-                    <span class="seg" role="group" id="paViewSeg" title="Nháp sống: phát thẳng từ bản dựng, không render · Bản render: file MP4 agent đã render">
-                      <button class="seg-btn is-active" data-pa-view="live">Nháp sống</button>
-                      <button class="seg-btn" data-pa-view="render">Bản render</button>
-                    </span>
-                    <span class="muted-badge">9:16</span>
+                    <span class="pv-same" title="Phát đúng composition HyperFrames dùng khi xuất MP4, cập nhật sau mỗi thao tác"><i data-lucide="info"></i>Giống hệt bản xuất</span>
+                    <span class="muted-badge">9:16 · 1080×1920</span>
                   </span>
                 </div>
                 <div class="stage">
-                  <div class="vframe pv-live">
-                    <video id="paLive" playsinline preload="auto"></video>
-                    <span class="v-live" title="Phát theo bản dựng hiện tại, cập nhật sau mỗi thao tác"><i></i>Nháp sống</span>
-                    <div class="pv-texts" id="paLiveTexts"></div>
-                    <div class="pv-cap" id="paLiveCap"></div>
+                  <div class="vframe">
+                    <hyperframes-player id="paLive" disable-click-to-play no-load-timeout></hyperframes-player>
                     <div class="pa-player-empty" id="paLiveEmpty"><i data-lucide="film"></i><span>Clip của bản dựng hiện ở đây</span></div>
-                  </div>
-                  <div class="vframe pv-render">
-                    <video id="paPlayer" playsinline controls preload="metadata"></video>
-                    <div class="pa-player-empty" id="paPlayerEmpty"><i data-lucide="film"></i><span>Bản nháp hiện ở đây khi agent render xong</span></div>
                   </div>
                 </div>
                 <div class="pctl">
                   <span class="mono" id="paLiveTime"></span>
                   <span class="grow"></span>
                   <button class="icon-btn sm" id="btnLiveStart" title="Về đầu"><i data-lucide="skip-back"></i></button>
-                  <button class="icon-btn play" id="btnLivePlay" title="Phát / dừng nháp sống"><i data-lucide="play"></i></button>
+                  <button class="icon-btn play" id="btnLivePlay" title="Phát / dừng xem trước"><i data-lucide="play"></i></button>
                   <button class="icon-btn sm" id="btnLiveEnd" title="Tới cuối"><i data-lucide="skip-forward"></i></button>
                   <span class="grow"></span>
                 </div>
@@ -1263,6 +1252,7 @@
     <script src="/assets/ai-quota.js"></script>
     <script src="/renderer.js"></script>
     <script src="/assets/post.js"></script>
+    <script src="/assets/hyperframes-player.min.js"></script>
     <script src="/assets/post-timeline.js"></script>
     <script src="/assets/post-agent.js"></script>
     <script src="/assets/director.js"></script>

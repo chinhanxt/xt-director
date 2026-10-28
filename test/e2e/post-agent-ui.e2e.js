@@ -315,7 +315,8 @@ async function main() {
       await shot("08d-tab-khac-toast.png");
       await ev(`document.documentElement.dataset.theme='light'; document.querySelector('.pa-toast [data-pa-toast-open]').click()`);
       await waitFor(`document.querySelector('#view-post').classList.contains('active') && document.querySelector('#postAgent').dataset.mode==='hien'`);
-      assert.strictEqual(await ev(`return document.querySelector('#paPlayer').getAttribute('src')`), clipUrl("Hook.mp4"));
+      const pv = await ev(`return {src:document.querySelector('#paLive').getAttribute('src'), edit:window.PostTimeline.hasEdit()}`);
+      assert.ok(pv.edit ? /\/preview\/\?rev=\d+$/.test(pv.src) : pv.src === clipUrl("Hook.mp4"), JSON.stringify(pv)); // một khung xem trước (#107)
     });
 
     await check("khung chat: tin chinhan, câu agent, bước có dấu xong; hoàn tác một bước gửi đúng 3 undo", async () => {
