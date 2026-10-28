@@ -1,0 +1,44 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.1.1, pluggy-1.7.0 -- /home/chinhan/projects/em-bong-studio/.claude/worktrees/issue-94-qa/flowfit/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/chinhan/projects/em-bong-studio/.claude/worktrees/issue-94-qa/flowfit
+plugins: anyio-4.15.1, asyncio-1.4.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 34 items
+
+tests/test_skill_router.py::test_hard_rules_still_head_silence_mid_and_thu_do_template PASSED [  2%]
+tests/test_skill_router.py::test_hard_rules_ignore_short_still_and_other_template PASSED [  5%]
+tests/test_skill_router.py::test_each_rule_in_the_table_fires_alone[still-head-analysis0-meta0-style0-want0] PASSED [  8%]
+tests/test_skill_router.py::test_each_rule_in_the_table_fires_alone[still-tail-analysis1-meta1-style1-want1] PASSED [ 11%]
+tests/test_skill_router.py::test_each_rule_in_the_table_fires_alone[silence-mid-analysis2-meta2-style2-want2] PASSED [ 14%]
+tests/test_skill_router.py::test_each_rule_in_the_table_fires_alone[still-mid-analysis3-meta3-style3-want3] PASSED [ 17%]
+tests/test_skill_router.py::test_each_rule_in_the_table_fires_alone[mau-thu-do-analysis4-meta4-style4-want4] PASSED [ 20%]
+tests/test_skill_router.py::test_each_rule_in_the_table_fires_alone[mau-lookbook-analysis5-meta5-style5-want5] PASSED [ 23%]
+tests/test_skill_router.py::test_each_rule_in_the_table_fires_alone[mau-truoc-sau-analysis6-meta6-style6-want6] PASSED [ 26%]
+tests/test_skill_router.py::test_each_rule_in_the_table_fires_alone[phu-de-karaoke-analysis7-meta7-style7-want7] PASSED [ 29%]
+tests/test_skill_router.py::test_every_rule_in_the_table_has_a_test PASSED [ 32%]
+tests/test_skill_router.py::test_every_rule_points_at_an_existing_recipe PASSED [ 35%]
+tests/test_skill_router.py::test_semantic_search_finds_hook_and_text_recipes_fast PASSED [ 38%]
+tests/test_skill_router.py::test_small_request_goes_direct_and_big_model_is_not_called PASSED [ 41%]
+tests/test_skill_router.py::test_big_request_goes_to_big_model_with_only_selected_recipes PASSED [ 44%]
+tests/test_skill_router.py::test_invalid_direct_ops_fall_back_to_big_model PASSED [ 47%]
+tests/test_skill_router.py::test_missing_embedding_model_skips_tier_two_and_still_finishes PASSED [ 50%]
+tests/test_skill_router.py::test_light_model_failure_falls_back_to_the_97_prompt PASSED [ 52%]
+tests/test_skill_router.py::test_no_light_model_in_agy_models_goes_straight_to_the_old_path PASSED [ 55%]
+tests/test_skill_router.py::test_light_models_prefers_flash_low_then_other_light_ones_present PASSED [ 58%]
+tests/test_skill_router.py::test_agy_models_reads_the_real_list_once_and_caches PASSED [ 61%]
+tests/test_skill_router.py::test_plan_context_drops_last_recipes_until_shorter_than_the_97_context PASSED [ 64%]
+tests/test_post_agent.py::test_chat_runs_analysis_ops_draft_qc_then_final_in_order PASSED [ 67%]
+tests/test_post_agent.py::test_bad_op_is_reported_back_as_422_and_nothing_half_applied PASSED [ 70%]
+tests/test_post_agent.py::test_qc_failing_three_times_stops_after_round_three_and_still_exports PASSED [ 73%]
+tests/test_post_agent.py::test_two_chats_run_one_after_another_and_cancel_keeps_rev PASSED [ 76%]
+tests/test_post_agent.py::test_agent_failure_emits_error_and_keeps_last_rev PASSED [ 79%]
+tests/test_post_agent.py::test_chat_on_unknown_edit_is_404_and_empty_text_is_422 PASSED [ 82%]
+tests/test_post_agent.py::test_closing_stream_midway_job_still_finishes_and_resume_sees_all PASSED [ 85%]
+tests/test_post_agent.py::test_manual_op_during_agent_apply_is_not_lost PASSED [ 88%]
+tests/test_post_agent.py::test_bad_round_then_empty_ops_answers_without_render PASSED [ 91%]
+tests/test_post_agent.py::test_cancel_between_two_ops_keeps_the_applied_one PASSED [ 94%]
+tests/test_post_agent.py::test_non_json_reply_is_reported_back_not_crash PASSED [ 97%]
+tests/test_post_agent.py::test_agy_env_drops_dead_app_proxy PASSED       [100%]
+
+============================= 34 passed in 19.80s ==============================

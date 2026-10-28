@@ -1,0 +1,3 @@
+=========================== short test summary info ============================
+FAILED tests/test_storyboard_api.py::test_storyboard_has_one_complete_clip_per_requested_clip - AssertionError: assert None == 'http://127.0.0.1:18639'
+1 failed in 2.03s
