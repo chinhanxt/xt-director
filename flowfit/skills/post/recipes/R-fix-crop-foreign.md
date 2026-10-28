@@ -1,0 +1,39 @@
+---
+id: R-fix-crop-foreign
+name: Che chữ lạ / logo lạ bằng crop tĩnh
+category: fix
+when: Ở mép khung có chữ vô nghĩa do AI vẽ, logo/thương hiệu lạ, watermark, vật thừa — cách sản phẩm và mặt
+cost: nhẹ
+---
+
+# R-fix-crop-foreign — Che chữ lạ bằng crop
+
+## Khi dùng
+- Vật lạ nằm trong ~10% mép khung (≤ 96 px mép trên/dưới hoặc ≤ 54 px mép trái/phải ở 110%; tới 115% được ~144 px / 81 px).
+- Logo thương hiệu khác trên đồ vật nền (cốc, túi giấy) — không được để lộ.
+
+## Không dùng khi
+- Vật lạ ở giữa khung hoặc trên sản phẩm: crop không che được → cắt đoạn (R-fix-bad-frames) hoặc báo chinhan.
+- Clip đã reframe trong 8 s trước (giới hạn đổi cỡ của R-cut-jump-reframe) — trừ khi crop phủ **cả clip** từ khung đầu (khi đó không phải lần đổi cỡ, vì không có lúc nhảy).
+
+## Các bước
+```json
+{"op": "fx.add", "t0": <T_dau_clip_i>, "t1": <T_cuoi_clip_i>, "block": "custom:reframe", "params": {"scale": <1.06..1.15>, "cx": <tam_lech_ra_xa_vat_la>, "cy": <...>}}
+```
+- Áp cho **cả clip** (từ khung đầu), không bật giữa chừng → không có nhịp phóng.
+- Dịch tâm (`cx`, `cy`) về phía ngược vật lạ để đẩy nó ra ngoài khung với cỡ nhỏ nhất.
+
+## Số liệu
+- Cỡ nhỏ nhất đủ che; tối đa 1,15. Cần hơn → không dùng recipe này.
+- Sau crop, mặt vẫn dưới y 220, sản phẩm còn trọn.
+
+## HyperFrames
+Tự dựng bằng HTML/GSAP: `gsap.set` scale + transform-origin trên wrapper video từ khung đầu clip. Làm mờ một vùng (blur cục bộ) cần mặt nạ/tracking (§5b) — chưa có, không dùng blur toàn khung.
+
+## Kiểm tra sau khi làm
+- Khung đầu, giữa, cuối clip: vật lạ không còn lộ (kể cả khi người/máy di chuyển).
+- Chỗ nối với clip trước/sau: cỡ khác nhau nhẹ không gây cảm giác zoom (nếu là `continue` mà lệch rõ → áp cùng cỡ cho clip bên cạnh).
+
+## Lỗi hay gặp
+- Bật crop giữa clip → thành punch-in.
+- Vật lạ trôi vào khung ở giữa clip vì máy lia: kiểm mọi 0,5 s.
