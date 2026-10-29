@@ -23,7 +23,7 @@ Tên thao tác theo `PLAN-hau-ky.md` §2: `clip.trim`, `clip.move`, `clip.split`
 4. **Phụ đề:** một `caption.set` cho cả track (kiểu `K..`, nhóm chữ, vị trí, các đoạn dời lên trên). Không gửi từng chữ thành từng thao tác.
 5. **Chữ:** `text.add` theo thứ tự thời gian: hook → nhãn/chú thích giữa video → CTA.
 6. **Hiệu ứng:** `fx.add` chuyển cảnh trước, rồi motion graphics (mũi tên, vệt sáng, nhãn bật), rồi lớp toàn video (grain, vignette) nếu có.
-7. **Âm thanh:** `audio.set` (nhạc, mức, duck, whoosh, chime).
+7. **Âm thanh:** `audio.set` (nhạc, mức, duck, whoosh, chime); SFX đặt tay ở đúng mốc: `audio.add` (src id catalog, `t0`, `volume_db`) trên track âm thanh; chỉnh từng mục: `audio.update` (`index` trong `edit.sounds`). B-roll / ảnh chồng: `overlay.add` trên track video chồng (#143).
 8. **Tự kiểm:** render nháp 480p, chạy QC `_base.md` mục 11, sửa bằng thao tác mới (không viết lại từ đầu), tối đa 3 vòng.
 9. **Xuất:** 1080×1920 vào Thư viện; giữ `edit.json` để chinhan mở lại sửa.
 
@@ -84,6 +84,10 @@ Chế độ Hiện: mỗi thao tác là một động tác nhìn thấy được
 | "Sai chữ ở giây X" | `caption.set` sửa đúng chữ đó, giữ mốc giờ |
 | "Nhạc to quá / nhỏ quá" | `audio.set` `volume_db` −3 / +3 |
 | "Bỏ nhạc" | `audio.set` `music` rỗng |
+| "Nhạc nhỏ lại" (đã có mục nhạc) | `audio.update` mục nhạc `volume_db` hiện tại −4 |
+| "Thêm tiếng ting ở chỗ CTA" | `audio.add` `bell-ding` `t0` = `t0` chữ CTA |
+| "Thêm B-roll ảnh … ở giây X" | `overlay.add` ảnh trong Thư viện, `t0` X, `t1` X + 2, `w` 1 (phủ khung) hoặc 0,4 (góc) |
+| "Tắt tiếng track …" | `track.set` `muted` true |
 | "Đổi nhạc vui hơn / nhẹ hơn" | `audio.set` bài khác cùng bảng mood (`_base.md` mục 8); nói tên bài |
 | "Nhanh hơn / ngắn lại" | Cắt lặng và câu lặp trước; vẫn dài → bỏ beat yếu nhất, báo bỏ beat nào |
 | "Chậm quá ở đầu" | `clip.trim` đầu clip 1 tới chuyển động/lời đầu; hook vào khung 0 |

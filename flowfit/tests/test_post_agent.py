@@ -2,6 +2,7 @@
 import asyncio
 import json
 import socket
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -673,3 +674,38 @@ def test_third_clip_only_analyses_the_new_clip(server, monkeypatch, tmp_path):  
         assert seen == [['c0.mp4', 'c1.mp4'], ['c2.mp4']]
         an = client.get(f'/api/post/edits/{eid}/analysis').json()
         assert [c['words'][0]['w'] for c in an['clips']] == ['c0', 'c1', 'c2']
+
+
+def test_agent_knows_track_ops_ting_at_cta_quieter_music_and_broll(api, fakes, tmp_path, monkeypatch):
+    """#143: "thêm tiếng ting ở chỗ CTA", "nhạc nhỏ lại", "thêm B-roll ảnh túi ở giây 3" thành ops track mới."""
+    import post_agent
+    client, server, eid = api
+    media = tmp_path / 'media'
+    media.mkdir()
+    bag = media / 'tui-xach.png'
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=brown:s=200x200', '-frames:v', '1',
+                    str(bag)], check=True)
+    monkeypatch.setattr(post_agent, 'media_block', lambda lib, limit=30: f'## Ảnh / video trong Thư viện\n- {bag}')
+    assert client.post(f'/api/post/edits/{eid}/ops', json={'ops': [
+        {'op': 'text.add', 't0': 2.5, 't1': 4.0, 'text': 'Bấm giỏ hàng', 'pos': 'bottom', 'style': {'role': 'cta'}},
+        {'op': 'audio.add', 'src': 'music-calm-loop', 'kind': 'music', 'volume_db': -2}]}).is_success
+    fakes['replies'] = [reply('Thêm tiếng ting ở CTA. Nhạc nhỏ lại. Thêm B-roll túi.', [
+        {'op': 'audio.add', 'src': 'bell-ding', 't0': 2.5},
+        {'op': 'audio.update', 'index': 0, 'volume_db': -6},
+        {'op': 'overlay.add', 'src': str(bag), 't0': 3.0, 't1': 4.0, 'w': 1}])]
+    r = client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm tiếng ting ở chỗ CTA, nhạc nhỏ lại, thêm B-roll '
+                                                            'ảnh túi ở giây 3'})
+    assert r.status_code == 200, r.text
+    wait_agent(server, eid)
+    prompt = fakes['agent'][0]['prompt']
+    assert '"op": "audio.add"' in prompt and '"op": "overlay.add"' in prompt and '"op": "track.add"' in prompt
+    assert str(bag) in prompt  # yêu cầu có ảnh: kèm danh sách ảnh trong Thư viện
+    edit = client.get(f'/api/post/edits/{eid}').json()
+    assert [(s['src'], s['t0'], s['volume_db']) for s in edit['sounds']] == [('music-calm-loop', 0, -6), ('bell-ding', 2.5, 0)]
+    assert edit['overlays'][0]['t0'] == 3.0 and edit['overlays'][0]['track'] == 'overlay-1'
+    assert post_agent.summary(post_edit_model(edit))['sounds'][1]['src'] == 'bell-ding'
+
+
+def post_edit_model(data: dict):
+    import post_edit
+    return post_edit.Edit.model_validate(data)
