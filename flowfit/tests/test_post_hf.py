@@ -76,7 +76,7 @@ def test_sample_edit_builds_composition_that_passes_lint(tmp_path, clips):
     project = post_hf.build(edit, clips[0], 4.0, tmp_path / 'hf', warn=notes.append)
     doc = (project / 'index.html').read_text()
     assert doc.count('class="clip cap k01"') == 3
-    assert 'id="txt-0-in" class="txt-in hook"' in doc and 'class="txt-in cta"' in doc
+    assert 'id="txt-0-in" class="txt-in hook h02"' in doc and 'class="txt-in cta"' in doc  # hook mặc định có kiểu (#119)
     assert 'data-composition-src="compositions/editorial-flash-overlay.html"' in doc
     assert 'cdn.jsdelivr' not in (project / 'compositions' / 'editorial-flash-overlay.html').read_text()
     assert 'https://' not in doc  # chạy offline: không tải gì
@@ -201,10 +201,11 @@ def test_preview_route_serves_html_clips_with_range_and_assets(api, clips):
     assert client.post(f'/api/post/edits/{eid}/ops', json={'ops': ops}).status_code == 200
     base = f'/api/post/edits/{eid}/preview/'
     r = client.get(base)
-    assert r.status_code == 200 and r.headers['cache-control'] == 'no-store' and 'Hook một' in r.text
+    plain = lambda html: re.sub('<[^>]+>', '', html)  # noqa: E731  (hook tách từng chữ thành span, #119)
+    assert r.status_code == 200 and r.headers['cache-control'] == 'no-store' and 'Hook một' in plain(r.text)
     ops = [{'op': 'text.update', 'index': 0, 'text': 'Hook hai'}]
     assert client.post(f'/api/post/edits/{eid}/ops', json={'ops': ops}).status_code == 200
-    assert 'Hook hai' in client.get(base + 'index.html?rev=2').text  # dựng lại theo rev mới
+    assert 'Hook hai' in plain(client.get(base + 'index.html?rev=2').text)  # dựng lại theo rev mới
     clip0 = base + post_hf.clip_name(0, str(clips[0]))
     r = client.get(clip0, headers={'Range': 'bytes=0-99'})
     assert r.status_code == 206 and len(r.content) == 100  # tua được trong <video>

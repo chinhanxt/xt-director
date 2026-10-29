@@ -19,7 +19,7 @@ Luật chung: vào 0,3–0,5 s (`power3.out`/`expo.out`), ra ngắn hơn 40–50
 | Chữ viết tay | `hw-write-title`, `hw-title` | 0,8–1,2 s | Mẫu study, cozy (font Pangolin) |
 | Chữ có vệt bút dạ | `marker-highlight`, `vox-annotate` | 0,4 s vệt | Nhấn một từ khoá |
 
-Hook ở y 220–560, 84–120 px, tối đa 2 dòng × 14 ký tự; giữ tới hết beat hook (1,5–3 s), ra bằng mờ 0,15 s. Chữ hook khác lời nói: rút còn 3–7 âm tiết, cùng ý.
+Hook trong bản xuất: 8 kiểu `style.preset` H01–H08 tự dựng bằng CSS + GSAP (`post_hf.py`, bảng chọn ở `recipes/R-hook-text.md`), không dùng khối ngoài. Dải 20–34 % chiều cao, 1–3 dòng cân, rộng ≤ 86 % khung; một chuyển động vào, đứng yên, ra bằng mờ 0,15 s. Chữ hook khác lời nói: rút còn 3–7 âm tiết, cùng ý.
 
 ## 2. Mũi tên, khoanh vùng, chỉ sản phẩm
 

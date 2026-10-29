@@ -26,6 +26,7 @@ Bộ này đi cùng bộ skill Đạo diễn (`flowfit/skills/`): clip đã đư
 - **Cảnh chảy vào nhau.** Ưu tiên nối liền trên động tác, match cut, morph, vật trên màn hình dẫn sang cảnh sau. Chuyển cảnh có hiệu ứng là ngoại lệ, có lý do (mục 7).
 - **CTA:** chữ CTA lên cùng lúc câu thoại chốt bắt đầu, giữ ≥ 2 giây và tới hết video; video không thoại: CTA chiếm 2–3 giây cuối. Không có khung "cảm ơn đã xem" sau CTA.
 - **Độ dài:** theo khung chinhan chọn. Mặc định: 15–25 s cho sale/unbox, 20–35 s cho review/thử đồ, ≤ 45 s cho study. Dư thời gian thì cắt lặng và cắt đoạn lặp, không kéo chậm.
+- **Chữ hook luôn có kiểu + từ nhấn** (#119): `text.add` hook ghi `style.preset` (H01–H08, chọn theo mẫu / ngành hàng trong `recipes/R-hook-text.md`) và `style.emph` (1–2 âm tiết sản phẩm / lợi ích có trong câu). Không ghi thì bản xuất dùng H02 vệt dạ quang và tự nhấn cuối câu. Không bao giờ hook chữ trắng trơn.
 - **Thời gian đọc:** một dòng chữ cần 0,5 s + 0,3 s mỗi từ (âm tiết); hook ngắn 3–6 âm tiết đọc được trong ~1,2 s.
 
 ## 3. Vùng an toàn 1080×1920 (TikTok)
@@ -33,7 +34,7 @@ Bộ này đi cùng bộ skill Đạo diễn (`flowfit/skills/`): clip đã đư
 | Vùng | Toạ độ (px) | Được đặt gì |
 |---|---|---|
 | Thanh trạng thái + tab Following/For You | y 0–168 (tránh tới 220 cho chữ) | Không gì đọc được |
-| Vùng chữ hook / tiêu đề | y 220–560, x 60–1020 | Hook, nhãn chương |
+| Vùng chữ hook / tiêu đề | hook: dải y 384–653 (20–34 %), tâm 518, rộng ≤ 930 px · tiêu đề khác: y 220–560, x 60–1020 | Hook, nhãn chương |
 | Vùng giữa (mặt, sản phẩm) | y 400–1250, 60% giữa khung | Chỉ nhãn nhỏ, mũi tên cạnh sản phẩm |
 | Dải phụ đề | đáy dòng cuối ở y 1180–1300; x 60–920 | Phụ đề, chữ CTA |
 | Cột nút phải (avatar, tim, bình luận, lưu, chia sẻ) | x 940–1080, y 760–1700 | Không chữ, không mũi tên, không sản phẩm chính |
@@ -47,11 +48,12 @@ Bộ này đi cùng bộ skill Đạo diễn (`flowfit/skills/`): clip đã đư
 
 - **Font dùng được offline, đủ dấu tiếng Việt** (đã kiểm từng glyph `ặ ẫ ệ ỗ ữ ỹ đ Ơ Ư ờ ự Ắ`):
   - **Be Vietnam Pro** — font chính: Medium/SemiBold cho phụ đề gọn, Bold cho phụ đề TikTok, ExtraBold/Black cho hook và chữ đập. File: Regular–Bold ở `desktop/assets/`, ExtraBold/Black ở `~/video-studio/library/fonts/`.
+  - **Font hook** (`flowfit/assets/fonts`, SIL OFL 1.1, đã kiểm đủ 146 chữ có dấu): **Anton** (dòng chốt H03, chỉ dùng file trong repo), **Paytone One** (hộp nghiêng H04), **Playfair Display** (serif H06, H08). Chỉ dùng trong kiểu hook, không cho phụ đề.
   - **Noto Sans** (Regular–Bold) — font phụ cho nhãn nhỏ, chữ song ngữ.
   - **Pangolin**, **Patrick Hand**, **Itim** — chữ viết tay cho ghi chú, nhãn giấy, mẫu study/cozy. Có ở `~/video-studio/youtube_AI/assets/fonts/`.
   - **JetBrains Mono** — chỉ cho số liệu/giá chinhan đưa, kicker nhỏ.
-- **Đóng gói:** chép file `.ttf` vào `assets/fonts/` của project render và khai báo `@font-face { font-family: "Be Vietnam Pro"; font-weight: 800; src: url('assets/fonts/BeVietnamPro-ExtraBold.ttf'); }` cho từng độ đậm dùng tới. Không dựa vào font HyperFrames đóng sẵn (Inter, Montserrat, Poppins, Outfit…): bản đóng sẵn chỉ có chữ Latin, dấu tiếng Việt phải tải Google Fonts lúc render, mất mạng là vỡ dấu. Khối/kiểu phụ đề trong kho đặt font riêng (Montserrat, Poppins, Anton, Space Grotesk…) → luôn đổi sang Be Vietnam Pro. Không dùng Anton, Oswald, League Gothic cho tiếng Việt (không có dấu).
-- **Cỡ tối thiểu** (khung 1080×1920): phụ đề 56–72 px (không dưới 48); hook 84–120 px; nhãn/chú thích 40–52 px; không chữ đọc được nào dưới 40 px. Ở bề rộng điện thoại 360 px vẫn phải đọc được.
+- **Đóng gói:** chép file `.ttf` vào `assets/fonts/` của project render và khai báo `@font-face { font-family: "Be Vietnam Pro"; font-weight: 800; src: url('assets/fonts/BeVietnamPro-ExtraBold.ttf'); }` cho từng độ đậm dùng tới. Không dựa vào font HyperFrames đóng sẵn (Inter, Montserrat, Poppins, Outfit…): bản đóng sẵn chỉ có chữ Latin, dấu tiếng Việt phải tải Google Fonts lúc render, mất mạng là vỡ dấu. Khối/kiểu phụ đề trong kho đặt font riêng (Montserrat, Poppins, Anton, Space Grotesk…) → luôn đổi sang Be Vietnam Pro. Không dùng Oswald, League Gothic cho tiếng Việt (không có dấu).
+- **Cỡ tối thiểu** (khung 1080×1920): phụ đề 56–72 px (không dưới 48); hook 84–120 px (kiểu H01–H08 tự tính 56–118 px cho vừa dải hook, dòng dẫn nhỏ của H03 / H08 ≥ 40 px); nhãn/chú thích 40–52 px; không chữ đọc được nào dưới 40 px. Ở bề rộng điện thoại 360 px vẫn phải đọc được.
 - **Dòng:** tối đa 2 dòng; `line-height` ≥ 1,25 (dấu chồng như "Ễ", "Ặ" cần chỗ). VIẾT HOA chỉ cho hook/chữ đập ≤ 4 âm tiết, `line-height` 1,3; phụ đề thường viết như câu.
 - **Dễ đọc trên footage:** viền đen 6–10 px vẽ dưới nét (`-webkit-text-stroke` + `paint-order: stroke fill`) + bóng `0 4px 14px rgba(0,0,0,.45)`; hoặc hộp nền tối 55–75% bo 16–24 px ôm sát chữ. Không bao giờ thanh nền chạy hết bề ngang.
 - Số: chỉ hiện chữ số khi chinhan đưa (giá, size, kích thước) và đúng nguyên văn; lời nói viết bằng chữ thì phụ đề vẫn có thể ghi số theo đúng lời chinhan đưa.

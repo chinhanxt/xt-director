@@ -5,12 +5,15 @@ chữ chèn và khối hiệu ứng lên trên rồi ffmpeg ghép lại tiếng 
 HyperFrames ghim riêng trong flowfit/hf (package.json), khối đã cài nằm ở flowfit/hf/compositions, font tiếng Việt
 ở flowfit/assets/fonts; render không cần mạng.
 """
+import functools
 import hashlib
+import itertools
 import html
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import time
 import unicodedata
@@ -246,8 +249,209 @@ def text_role(t) -> str:
     return {'top': 'hook', 'bottom': 'cta'}.get(t.pos, 'label')
 
 
-def text_parts(edit) -> tuple[list[str], list[str]]:
-    """Chữ chèn: hook vùng y 220–560, nhãn giữa khung (chừa cột nút phải), CTA ngay trên dải phụ đề."""
+# --- Hook chuyên nghiệp (#119): 8 kiểu, từ nhấn, dải 20–34 % chiều cao ---
+PF = ('Playfair Display', '400 900', 'PlayfairDisplay-Variable')
+BLACK, XB, SB, PFD = ('BeVietnamPro-Black', 1), ('BeVietnamPro-ExtraBold', 1), ('BeVietnamPro-SemiBold', 1), \
+    ('PlayfairDisplay-Variable', 1.03)  # Playfair 800 rộng hơn bản 400 trong hmtx khoảng 3 %
+# up = VIẾT HOA bằng CSS (đo bề rộng theo chữ hoa); m / ms = (file font, hệ số) đo bề rộng dòng chính / dòng dẫn nhỏ
+# (H03, H08); small = cỡ dòng nhỏ so với dòng chốt;
+# pad = đệm ngang mỗi dòng (em); track = giãn chữ dòng nhỏ (em); lh / lhs = line-height dòng chính / nhỏ.
+HOOK_PRESETS = {
+    'H01': dict(name='Nhấn màu', fonts=[], up=False, m=BLACK, em=1.12, lh=1.14),
+    'H02': dict(name='Vệt dạ quang', fonts=[], up=False, m=XB, em=1.0, lh=1.2, pad=0.3),
+    'H03': dict(name='Hai cỡ chữ', fonts=[('Anton', 400, 'Anton-Regular')], up=True, m=('Anton-Regular', 1), ms=XB,
+                small=0.38, track=0.06, lh=1.0, lhs=1.3),
+    'H04': dict(name='Hộp nghiêng', fonts=[('Paytone One', 400, 'PaytoneOne-Regular')], up=False,
+                m=('PaytoneOne-Regular', 1), em=1.0, lh=1.34, pad=0.7),
+    'H05': dict(name='Từng chữ cái', fonts=[], up=True, m=BLACK, em=1.0, lh=1.22),
+    'H06': dict(name='Lướt sáng', fonts=[PF], up=False, m=PFD, em=1.12, lh=1.16),
+    'H07': dict(name='Viền dày bóng cứng', fonts=[], up=True, m=BLACK, em=1.0, lh=1.2, pad=0.12),
+    'H08': dict(name='Sang trọng', fonts=[PF], up=False, m=PFD, ms=SB, small=0.4, track=0.16, lh=1.1, lhs=1.6, pad=1.0),
+}
+HOOK_DEFAULT = 'H02'
+HOOK_W, HOOK_H = 930, 236  # rộng 86 % khung, cao tối đa; tâm khối ở y 518 = 27 % (dải 384–653, CSS .hookband)
+TWO_SIZE = ('H03', 'H08')  # dòng dẫn nhỏ + dòng chốt lớn (cụm nhấn)
+FILLER = {'nè', 'nha', 'nhé', 'nhe', 'coi', 'đi', 'luôn', 'á', 'ạ', 'à', 'thôi', 'rồi', 'quá', 'ơi', 'mà', 'vậy',
+          'là', 'thì', 'có', 'cái', 'này', 'nào', 'gì', 'ai', 'của', 'và', 'với', 'cho'}
+
+
+@functools.lru_cache(maxsize=None)
+def advances(file: str) -> tuple[dict, float]:
+    """Bề rộng glyph (em) theo mã ký tự: đọc thẳng bảng cmap (format 4, Windows Unicode) + hmtx của file TTF."""
+    data = (FONTS / f'{file}.ttf').read_bytes()
+    u16 = lambda at: struct.unpack_from('>H', data, at)[0]  # noqa: E731
+    tables = {data[12 + 16 * i:16 + 16 * i].decode('latin-1'): struct.unpack_from('>I', data, 20 + 16 * i)[0]
+              for i in range(u16(4))}
+    upm, n_metrics = u16(tables['head'] + 18), u16(tables['hhea'] + 34)
+    widths = [u16(tables['hmtx'] + 4 * i) for i in range(n_metrics)]
+    cmap = tables['cmap']
+    sub = next(cmap + struct.unpack_from('>I', data, cmap + 8 + 8 * i)[0] for i in range(u16(cmap + 2))
+               if (u16(cmap + 4 + 8 * i), u16(cmap + 6 + 8 * i)) == (3, 1))
+    seg = u16(sub + 6) // 2
+    ends, starts, deltas, ranges = (sub + 14, sub + 16 + 2 * seg, sub + 16 + 4 * seg, sub + 16 + 6 * seg)
+    out = {}
+    for k in range(seg):
+        lo, hi, delta, ro = u16(starts + 2 * k), u16(ends + 2 * k), u16(deltas + 2 * k), u16(ranges + 2 * k)
+        for c in range(lo, min(hi, 0xFFFE) + 1):
+            g = (c + delta) & 0xFFFF if ro == 0 else u16(ranges + 2 * k + ro + 2 * (c - lo))
+            if ro and g:
+                g = (g + delta) & 0xFFFF
+            if g:
+                out[c] = widths[min(g, n_metrics - 1)] / upm
+    return out, sum(out.values()) / max(len(out), 1)
+
+
+def text_em(text: str, font: tuple[str, float], track: float = 0.0) -> float:
+    adv, avg = advances(font[0])
+    text = unicodedata.normalize('NFC', text)
+    return sum(adv.get(ord(c), avg) + track for c in text) * font[1]
+
+
+def hook_fonts(preset: str) -> list[tuple]:
+    return HOOK_PRESETS[preset]['fonts']
+
+
+def norm(w: str) -> str:
+    return re.sub(r'[^\w]', '', unicodedata.normalize('NFC', w).lower())
+
+
+def auto_emph(text: str) -> str:
+    """Từ nhấn khi agent không chỉ định: tối đa 2 âm tiết có nghĩa cuối câu (lợi ích / sản phẩm hay nằm ở cuối hook)."""
+    words = text.split()
+    if not words:
+        return ''
+    idx = [i for i, w in enumerate(words) if norm(w) and norm(w) not in FILLER] or list(range(len(words)))
+    last = idx[-1]
+    first = last - 1 if len(idx) > 1 and idx[-2] == last - 1 else last
+    return ' '.join(words[first:last + 1])
+
+
+def emph_marks(words: list[str], emph) -> set[int]:
+    """Vị trí âm tiết của cụm nhấn đầu tiên khớp (không phân biệt hoa thường, bỏ dấu câu)."""
+    clean = [norm(w) for w in words]
+    for phrase in ([emph] if isinstance(emph, str) else list(emph or [])):
+        parts = [norm(p) for p in str(phrase).split() if norm(p)]
+        for i in range(len(clean) - len(parts) + 1):
+            if parts and clean[i:i + len(parts)] == parts:
+                return set(range(i, i + len(parts)))
+    return set()
+
+
+def hook_layout(preset: str, words: list[str], marks: set[int], size) -> tuple[list[list[int]], int]:
+    """Chia dòng cân + cỡ chữ vừa khung 930 × 236 px. H03 / H08: dòng chốt là cụm nhấn. Không cắt đôi cụm nhấn."""
+    p = HOOK_PRESETS[preset]
+    n = len(words)
+
+    def units(line, font, track=0.0):  # bề rộng dòng theo em, đo trên bảng hmtx của file font thật
+        upper = p['up'] or track
+        return sum(text_em(words[j].upper() if upper else words[j], font, track) * (p.get('em', 1) if j in marks else 1)
+                   for j in line) + (len(line) - 1) * text_em(' ', font, track) + p.get('pad', 0)
+
+    if preset in TWO_SIZE and marks:
+        lo, hi = min(marks), max(marks) + 1
+        lines = [ln for ln in (list(range(0, lo)), list(range(lo, hi)), list(range(hi, n))) if ln]
+        big = [bool(set(ln) & marks) for ln in lines]
+        widths = [units(ln, p['m']) if b else units(ln, p['ms'], p['track']) * p['small'] for ln, b in zip(lines, big)]
+        height = sum(p['lh'] if b else p['small'] * p['lhs'] for b in big)
+    else:
+        rows = 1 if n <= 2 else 2 if n <= 8 else 3
+        best = None
+        for cuts in itertools.combinations(range(1, n), rows - 1):
+            if any(c in marks and c - 1 in marks for c in cuts):
+                continue
+            bounds = (0, *cuts, n)
+            cand = [list(range(bounds[k], bounds[k + 1])) for k in range(rows)]
+            key = max(units(ln, p['m']) for ln in cand)
+            if best is None or key < best[0]:
+                best = (key, cand)
+        lines = best[1] if best else [list(range(n))]
+        widths = [units(ln, p['m']) for ln in lines]
+        height = p['lh'] * len(lines)
+    if isinstance(size, (int, float)):
+        return lines, max(40, min(160, int(size)))
+    return lines, int(max(56, min(118, HOOK_W * 0.97 / max(widths), HOOK_H / height)))
+
+
+def hook_markup(preset: str, words: list[str], marks: set[int], lines: list[list[int]]) -> str:
+    out = []
+    for ln in lines:
+        parts, j = [], 0
+        while j < len(ln):
+            k = ln[j]
+            run = [k]
+            while k in marks and j + len(run) < len(ln) and ln[j + len(run)] in marks:
+                run.append(ln[j + len(run)])
+            def one(m):
+                w = words[m]
+                inner = ''.join(f'<span class="c">{esc(g)}</span>' for g in graphemes(w)) if preset == 'H05' else esc(w)
+                return f'<span class="w">{inner}</span>'
+            body = ' '.join(one(m) for m in run)
+            parts.append(f'<span class="em">{body}</span>' if k in marks else body)
+            j += len(run)
+        cls = 'ln sm' if preset in TWO_SIZE and not (set(ln) & marks) else 'ln bx' if preset == 'H04' else 'ln'
+        out.append(f'<span class="{cls}">{" ".join(parts)}</span>')
+    return ' '.join(out)  # khoảng trắng giữa dòng: textContent đọc đúng câu
+
+
+def hook_js(preset: str, sel: str, at: float, cover: bool) -> list[str]:
+    """Một chuyển động vào rồi đứng yên (không lặp). cover = hook mở video: chữ đọc được ngay khung 0 (ảnh bìa),
+    chỉ phần nhấn chạy một lần mà không ẩn chữ; hook vào sau 0 s thì chạy đủ chuyển động vào của kiểu."""
+    a, a2 = num(at), num(at + (0.12 if cover else 0.24))
+    color = (f'tl.fromTo("{sel} .em", {{color: "#FFFFFF"}}, {{color: "{{accent}}", duration: 0.25, '
+             f'ease: "power1.out"}}, {a2});')
+    enter = {
+        'H01': f'tl.fromTo("{sel} .ln > .w", {{opacity: 0, y: 46}}, {{opacity: 1, y: 0, duration: 0.32, stagger: 0.05, '
+               f'ease: "power3.out"}}, {a});',
+        'H02': f'tl.fromTo("{sel} .ln", {{opacity: 0, filter: "blur(10px)"}}, {{opacity: 1, filter: "blur(0px)", '
+               f'duration: 0.28, stagger: 0.06, ease: "power2.out"}}, {a});',
+        'H03': f'tl.fromTo("{sel} .sm", {{opacity: 0, y: -24}}, {{opacity: 1, y: 0, duration: 0.3, stagger: 0.08, '
+               f'ease: "power3.out"}}, {a});',
+        'H04': f'tl.fromTo("{sel} .bx", {{clipPath: "inset(0% 100% 0% 0%)"}}, {{clipPath: "inset(0% 0% 0% 0%)", '
+               f'duration: 0.3, stagger: 0.09, ease: "power3.out"}}, {a});',
+        'H05': f'tl.fromTo("{sel} .ln > .w .c", {{opacity: 0, y: 60}}, {{opacity: 1, y: 0, duration: 0.3, stagger: 0.022, '
+               f'ease: "power3.out"}}, {a});',
+        'H06': f'tl.fromTo("{sel} .ln", {{opacity: 0, filter: "blur(12px)"}}, {{opacity: 1, filter: "blur(0px)", '
+               f'duration: 0.35, stagger: 0.08, ease: "power2.out"}}, {a});',
+        'H07': f'tl.fromTo("{sel} .ln", {{opacity: 0, y: -70}}, {{opacity: 1, y: 0, duration: 0.36, stagger: 0.08, '
+               f'ease: "back.out(1.7)"}}, {a});',
+        'H08': f'tl.fromTo("{sel} .sm", {{opacity: 0, y: 16, filter: "blur(6px)"}}, {{opacity: 1, y: 0, '
+               f'filter: "blur(0px)", duration: 0.5, stagger: 0.1, ease: "power3.out"}}, {a});',
+    }
+    accent = {
+        'H01': f'tl.fromTo("{sel} .em .w", {{opacity: 0, y: 46}}, {{opacity: 1, y: 0, duration: 0.3, '
+               f'ease: "power3.out"}}, {a2});',
+        'H02': f'tl.fromTo("{sel} .em", {{backgroundSize: "0% 72%", color: "#FFFFFF"}}, {{backgroundSize: "100% 72%", '
+               f'color: "#111111", duration: 0.35, ease: "power2.inOut"}}, {a2});',
+        'H03': f'tl.fromTo("{sel} .ln:not(.sm)", {{clipPath: "inset(0% -10% 100% -10%)", y: 50}}, '
+               f'{{clipPath: "inset(-20% -10% -20% -10%)", y: 0, duration: 0.34, ease: "power3.out"}}, {a2});',
+        'H04': color,
+        'H05': f'tl.fromTo("{sel} .em .c", {{opacity: 0, y: 60}}, {{opacity: 1, y: 0, duration: 0.3, stagger: 0.03, '
+               f'ease: "power3.out"}}, {a2});',
+        'H06': f'tl.fromTo("{sel} .em .w", {{backgroundPosition: "100% 50%"}}, {{backgroundPosition: "0% 50%", '
+               f'duration: 1.0, ease: "power1.inOut"}}, {a2});',
+        'H07': color,
+        'H08': f'tl.fromTo("{sel} .em", {{opacity: 0, filter: "blur(10px)"}}, {{opacity: 1, filter: "blur(0px)", '
+               f'duration: 0.45, ease: "power2.out"}}, {a2});',
+    }
+    if cover:  # không ẩn chữ nào ở khung 0
+        accent |= {'H01': color, 'H03': color,
+                   'H05': f'tl.fromTo("{sel} .em .c", {{color: "#FFFFFF"}}, {{color: "{{accent}}", duration: 0.12, '
+                          f'stagger: 0.04}}, {a2});',
+                   'H08': color.replace('{accent}', '#F3D9A4')}
+    return [f'tl.set("{sel}", {{opacity: 1}}, {a});'] + ([] if cover else [enter[preset]]) + [accent[preset]]
+
+
+def hook_preset(t, warn: Callable[[str], None]) -> str:
+    p = str(t.style.get('preset') or HOOK_DEFAULT).upper()
+    if p not in HOOK_PRESETS:
+        warn(f'Kiểu hook {p} chưa có, dùng {HOOK_DEFAULT}')
+        p = HOOK_DEFAULT
+    return p
+
+
+def text_parts(edit, warn: Callable[[str], None] = print) -> tuple[list[str], list[str]]:
+    """Chữ chèn: hook trong dải 20–34 % chiều cao (kiểu H01–H08), nhãn giữa khung (chừa cột nút phải),
+    CTA ngay trên dải phụ đề."""
     markup, js = [], []
     for i, t in enumerate(edit.texts):
         tid = f'txt-{i}'
@@ -256,22 +460,35 @@ def text_parts(edit) -> tuple[list[str], list[str]]:
         css = []
         if t.style.get('color'):
             css.append(f'color: {esc(str(t.style["color"]))}')
-        if isinstance(t.style.get('size'), (int, float)):
+        sel = f'#{tid}-in'
+        cls, body = role, esc(t.text)
+        if role == 'hook':
+            preset = hook_preset(t, warn)
+            words = t.text.split()
+            marks = emph_marks(words, t.style.get('emph')) or emph_marks(words, auto_emph(t.text))
+            lines, size = hook_layout(preset, words, marks, t.style.get('size'))
+            css.append(f'font-size: {size}px')
+            if t.style.get('accent'):
+                css.append(f'--acc: {esc(str(t.style["accent"]))}')
+            cls, body = f'hook {preset.lower()}', hook_markup(preset, words, marks, lines)
+        elif isinstance(t.style.get('size'), (int, float)):
             css.append(f'font-size: {max(40, min(160, int(t.style["size"])))}px')
         inner_style = f' style="{"; ".join(css)}"' if css else ''
-        markup.append(f'<div id="{tid}" class="clip txt pos-{"center" if pos == "middle" else pos}" '
+        band = 'hookband ' if role == 'hook' and pos == 'top' else ''
+        markup.append(f'<div id="{tid}" class="clip txt {band}pos-{"center" if pos == "middle" else pos}" '
                       f'data-start="{num(t.t0)}" data-duration="{num(max(t.t1 - t.t0, 0.05))}" data-track-index="3">'
-                      f'<div id="{tid}-in" class="txt-in {role}"{inner_style}>{esc(t.text)}</div></div>')
-        sel = f'#{tid}-in'
+                      f'<div id="{tid}-in" class="txt-in {cls}"{inner_style}>{body}</div></div>')
         if role == 'cta':
             js.append(f'tl.fromTo("{sel}", {{opacity: 0, scale: 0.9}}, {{opacity: 1, scale: 1, duration: 0.2, '
                       f'ease: "back.out(1.4)"}}, {num(t.t0)});')
-        elif role == 'hook' and t.t0 < 0.05:  # hook mở video: có sẵn từ khung đầu (ảnh bìa, 1,5 s đầu)
-            js.append(f'tl.set("{sel}", {{opacity: 1}}, 0);')
+        elif role == 'hook':  # hook mở video: có sẵn từ khung đầu (ảnh bìa), chỉ phần nhấn chạy vào
+            accent = esc(str(t.style.get('accent') or edit.caption_style.get('accent') or ACCENT))
+            js += [s.replace('{accent}', accent) for s in hook_js(preset, sel, 0 if t.t0 < 0.05 else t.t0, t.t0 < 0.05)]
         else:
             js.append(f'tl.fromTo("{sel}", {{opacity: 0, y: 40}}, {{opacity: 1, y: 0, duration: 0.2, '
                       f'ease: "power3.out"}}, {num(t.t0)});')
-        js.append(f'tl.to("{sel}", {{opacity: 0, duration: 0.12, ease: "power2.in"}}, {num(max(t.t0, t.t1 - 0.12))});')
+        out = 0.15 if role == 'hook' else 0.12
+        js.append(f'tl.to("{sel}", {{opacity: 0, duration: {num(out)}, ease: "power2.in"}}, {num(max(t.t0, t.t1 - out))});')
     return markup, js
 
 
@@ -290,8 +507,20 @@ def fx_parts(edit, width: int, height: int, warn: Callable[[str], None]) -> tupl
     return markup, used
 
 
-def font_faces(style: str = '') -> str:
+def hook_presets_used(edit) -> list[str]:
+    return sorted({hook_preset(t, lambda _: None) for t in edit.texts if text_role(t) == 'hook'})
+
+
+def fonts(edit) -> list[tuple]:
+    """(family, weight, file) mọi font bản dựng cần: Be Vietnam Pro 600–900 + font riêng của kiểu phụ đề / hook đã dùng."""
+    style = str(edit.caption_style.get('style') or 'K01').upper()
     faces = [('Be Vietnam Pro', w, f'BeVietnamPro-{name}') for w, name in WEIGHTS.items()] + EXTRA_FONTS.get(style, [])
+    for p in hook_presets_used(edit):
+        faces += [f for f in hook_fonts(p) if f not in faces]
+    return faces
+
+
+def font_faces(faces: list[tuple]) -> str:
     return '\n'.join(f'@font-face {{ font-family: "{family}"; font-weight: {w}; '
                      f'src: url("assets/fonts/{file}.ttf") format("truetype"); }}' for family, w, file in faces)
 
@@ -374,6 +603,52 @@ STYLE_CSS = {  # CSS riêng của K04, K06–K15, chỉ gắn khi kiểu đó d�
 .k15 .cap-in { font-weight: 800; font-size: calc(64px * var(--cs, 1)); color: #fff; }
 .k15 .kw { color: #fff; }""",
 }
+HOOK_BASE_CSS = """.txt.hookband { top: 518px; left: 75px; width: 930px; transform: translateY(-50%); display: flex;
+  justify-content: center; }
+.txt-in.hook { --acc: {acc}; }
+.txt-in.hook .ln { display: block; white-space: nowrap; }
+.txt-in.hook .w, .txt-in.hook .em, .txt-in.hook .c { display: inline-block; }"""
+HOOK_CSS = {  # CSS riêng từng kiểu hook, chỉ gắn khi bản dựng dùng kiểu đó; --acc = màu nhấn
+    'H01': """.txt-in.h01 { font-weight: 900; line-height: 1.14; letter-spacing: -0.01em; -webkit-text-stroke: 9px #111;
+  paint-order: stroke fill; text-shadow: 0 6px 0 rgba(0,0,0,.3), 0 10px 26px rgba(0,0,0,.4); }
+.h01 .em { color: var(--acc); font-size: 1.12em; }""",
+    'H02': """.txt-in.h02 { font-weight: 800; line-height: 1.2; -webkit-text-stroke: 8px #111; paint-order: stroke fill;
+  text-shadow: 0 4px 14px rgba(0,0,0,.45); }
+.h02 .em { color: #111; -webkit-text-stroke: 0; text-shadow: none; padding: 0 .14em; margin: 0 -.02em;
+  border-radius: .12em; transform: rotate(-1.5deg);
+  background: linear-gradient(var(--acc), var(--acc)) no-repeat 0% 78% / 100% 72%; }""",
+    'H03': """.txt-in.h03 { font-weight: 800; line-height: 1.08; color: #fff; text-transform: uppercase; }
+.h03 .sm { font-size: max(.38em, 40px); letter-spacing: .06em; line-height: 1.3; -webkit-text-stroke: 5px #111; paint-order: stroke fill;
+  text-shadow: 0 3px 10px rgba(0,0,0,.5); }
+.h03 .ln:not(.sm) { font-family: "Anton", "Be Vietnam Pro", sans-serif; font-weight: 400; color: var(--acc);
+  line-height: 1.0; -webkit-text-stroke: 10px #111; paint-order: stroke fill; text-shadow: 0 8px 0 #111; }""",
+    'H04': """.txt-in.h04 { font-family: "Paytone One", "Be Vietnam Pro", sans-serif; font-weight: 400; line-height: 1.3;
+  color: #fff; transform: rotate(-3deg); -webkit-text-stroke: 0; text-shadow: 0 2px 0 rgba(0,0,0,.18); }
+.h04 .bx { display: table; margin: 0 auto .08em; padding: .04em .34em .12em; border-radius: .16em; background: #FF2D55;
+  box-shadow: 0 .1em 0 rgba(0,0,0,.28); }
+.h04 .em { color: var(--acc); }""",
+    'H05': """.txt-in.h05 { font-weight: 900; line-height: 1.22; text-transform: uppercase; -webkit-text-stroke: 8px #111; paint-order: stroke fill;
+  text-shadow: 0 5px 16px rgba(0,0,0,.45); }
+.h05 .em { color: var(--acc); }""",
+    'H06': """.txt-in.h06 { font-family: "Playfair Display", serif; font-weight: 800; line-height: 1.16; color: #fff; -webkit-text-stroke: 0;
+  text-shadow: 0 2px 0 rgba(0,0,0,.55), 0 4px 18px rgba(0,0,0,.6); }
+.h06 .em { font-size: 1.12em; padding: 0 .04em; }
+.h06 .em .w { text-shadow: none; color: transparent; -webkit-text-fill-color: transparent;
+  background: linear-gradient(100deg, #F2D27E 0%, #FFF3C9 16%, #EDC56A 30%, #FFFFFF 45%, #EDC56A 60%, #B8892E 100%);
+  background-size: 250% 100%; background-position: 0% 50%; -webkit-background-clip: text; background-clip: text;
+  filter: drop-shadow(0 2px 0 rgba(0,0,0,.85)) drop-shadow(0 4px 10px rgba(0,0,0,.6)); }""",
+    'H07': """.txt-in.h07 { font-weight: 900; line-height: 1.2; text-transform: uppercase; color: #fff; transform: rotate(-2deg); -webkit-text-stroke: 14px #111;
+  paint-order: stroke fill; text-shadow: 7px 9px 0 #FF2D55; }
+.h07 .em { color: var(--acc); }""",
+    'H08': """.txt-in.h08 { font-family: "Playfair Display", serif; font-weight: 800; line-height: 1.1; color: #fff; -webkit-text-stroke: 0;
+  text-shadow: 0 2px 0 rgba(0,0,0,.4), 0 3px 14px rgba(0,0,0,.5); background: rgba(17,17,17,.42); border-radius: 26px;
+  padding: .16em .5em .2em; }
+.h08 .sm { font-family: "Be Vietnam Pro", sans-serif; font-weight: 600; font-size: max(.4em, 40px); letter-spacing: .16em;
+  text-transform: uppercase; line-height: 1.6; }
+.h08 .em { color: #F3D9A4; }""",
+}
+
+
 STYLE_CSS['K12'] = STYLE_CSS['K04'] + """
 .k12 .tr { display: block; margin-top: 10px; font-weight: 600; font-size: calc(39px * var(--cs, 1));
   color: rgba(255,255,255,.85); }"""
@@ -393,13 +668,16 @@ def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str],
     (xem trước #107: clip + nhạc có tiếng, kèm runtime HyperFrames để player không tải CDN)."""
     width, height = round(W * scale), round(H * scale)
     caps, cap_js, style = caption_parts(edit, warn)
-    texts, text_js = text_parts(edit)
+    texts, text_js = text_parts(edit, warn)
     fx, used = fx_parts(edit, width, height, warn)
     accent = edit.caption_style.get('accent') or ACCENT
     css = CSS % {'w': width, 'h': height, 's': num(scale), 'accent': esc(str(accent))}
     if style in STYLE_CSS:
         bar = edit.caption_style.get('accent') or K14_BAR
         css += STYLE_CSS[style] % {'s': num(scale), 'accent': esc(str(accent)), 'bar': esc(str(bar))} + '\n'
+    hooks = hook_presets_used(edit)
+    if hooks:
+        css += '\n'.join([HOOK_BASE_CSS.replace('{acc}', esc(str(accent)))] + [HOOK_CSS[p] for p in hooks]) + '\n'
     captions = (f'<div id="captions" data-track-kind="captions" style="--cs: {num(caption_scale(edit))}">\n'
                 f'{chr(10).join(caps)}\n</div>')
     stage = f'<div id="stage" data-layout-allow-overflow>\n{captions}\n{chr(10).join(texts)}\n</div>'
@@ -420,7 +698,7 @@ def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str],
 <meta name="viewport" content="width={width}, height={height}" />
 <script src="assets/gsap.min.js"></script>{runtime}
 <style>
-{font_faces(style)}
+{font_faces(fonts(edit))}
 {css}
 </style>
 </head>
@@ -485,7 +763,7 @@ def preview_asset(name: str) -> Path | str | None:
         return GSAP
     if name == 'assets/hyperframe.runtime.js':
         return RUNTIME
-    m = re.fullmatch(r'assets/fonts/((?:BeVietnamPro|Pangolin)-[A-Za-z]+\.ttf)', name)
+    m = re.fullmatch(r'assets/fonts/((?:BeVietnamPro|Pangolin|Anton|PaytoneOne|PlayfairDisplay)-[A-Za-z]+\.ttf)', name)
     if m and (FONTS / m[1]).is_file():
         return FONTS / m[1]
     m = re.fullmatch(r'compositions/([\w-]+)\.html', name)
@@ -503,8 +781,7 @@ def build(edit, base: Path, duration: float, out: Path, scale: float = 1.0,
     (out / 'index.html').write_text(doc)
     shutil.copy(HF / 'hyperframes.json', out / 'hyperframes.json')
     shutil.copy(GSAP, out / 'assets' / 'gsap.min.js')
-    style = str(edit.caption_style.get('style') or 'K01').upper()
-    for name in [f'BeVietnamPro-{n}' for n in WEIGHTS.values()] + [f for _, _, f in EXTRA_FONTS.get(style, [])]:
+    for _, _, name in fonts(edit):
         shutil.copy(FONTS / f'{name}.ttf', out / 'assets' / 'fonts')
     target = out / 'assets' / 'base.mp4'
     if target.exists() or target.is_symlink():
