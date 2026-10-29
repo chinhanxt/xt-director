@@ -31,10 +31,21 @@ def pick_model() -> tuple[str, bool]:
 
 
 def transcribe(paths: list[Path]) -> list[dict]:
-    """Chép lời trong tiến trình hiện tại (nặng: gọi qua run() từ server)."""
+    """Chép lời trong tiến trình hiện tại (nặng: gọi qua run() từ server). GPU trước (RTX: 2 clip 10 s ~10 s thay vì
+    ~95 s trên CPU); không có GPU / thiếu cuBLAS, cuDNN thì chạy CPU như cũ."""
+    device = os.environ.get('FLOWFIT_ASR_DEVICE', 'cuda')
+    if device == 'cuda':
+        try:
+            return transcribe_on(paths, 'cuda', 'float16')
+        except Exception as exc:  # noqa: BLE001
+            print(f'Whisper GPU lỗi, chạy CPU: {exc}', file=sys.stderr)
+    return transcribe_on(paths, 'cpu', 'int8')
+
+
+def transcribe_on(paths: list[Path], device: str, compute_type: str) -> list[dict]:
     from faster_whisper import WhisperModel
     name, _cached = pick_model()
-    model = WhisperModel(name, device='cpu', compute_type='int8')
+    model = WhisperModel(name, device=device, compute_type=compute_type)
     out = []
     for path in paths:
         found, info = model.transcribe(str(path), language='vi', word_timestamps=True, vad_filter=True)
@@ -52,10 +63,24 @@ def transcribe(paths: list[Path]) -> list[dict]:
     return out
 
 
+def cuda_env() -> dict:
+    """cuBLAS / cuDNN cài bằng pip (requirements-gpu.txt) nằm trong site-packages: đưa vào LD_LIBRARY_PATH cho tiến trình con."""
+    env = dict(os.environ)
+    try:
+        import nvidia.cublas
+        import nvidia.cudnn
+    except ImportError:
+        return env
+    libs = [str(Path(list(m.__path__)[0]) / 'lib') for m in (nvidia.cublas, nvidia.cudnn)]
+    env['LD_LIBRARY_PATH'] = ':'.join(libs + [x for x in [env.get('LD_LIBRARY_PATH')] if x])
+    return env
+
+
 def run(paths: list[Path], timeout: float = 900) -> list[dict]:
     """transcribe() trong tiến trình riêng; lỗi thành RuntimeError đọc được (dòng cuối stderr)."""
     try:
-        r = subprocess.run([sys.executable, __file__, *map(str, paths)], capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run([sys.executable, __file__, *map(str, paths)], capture_output=True, text=True, timeout=timeout,
+                           env=cuda_env())
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f'Whisper chạy quá {timeout:.0f}s') from exc
     if r.returncode:

@@ -1,0 +1,4 @@
+# Whisper trên GPU NVIDIA (faster-whisper / ctranslate2 cần cuBLAS 12 + cuDNN 9). Không có thì tự chạy CPU.
+# Cài: flowfit/.venv/bin/pip install -r flowfit/requirements-gpu.txt
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*
