@@ -461,7 +461,10 @@ def text_parts(edit, warn: Callable[[str], None] = print) -> tuple[list[str], li
     """Chữ chèn: hook trong dải 20–34 % chiều cao (kiểu H01–H08), nhãn giữa khung (chừa cột nút phải),
     CTA ngay trên dải phụ đề."""
     markup, js = [], []
+    hidden = hidden_tracks(edit)
     for i, t in enumerate(edit.texts):
+        if t.track in hidden:  # #143: track chữ đang ẩn
+            continue
         tid = f'txt-{i}'
         role = text_role(t)
         if is_price_card(t) and t.text.strip() != str(edit.meta.get('price') or '').strip():
@@ -802,6 +805,10 @@ def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str],
         base, media_js = chr(10).join(media[0]), media[1]
         css += JOIN_CSS
         used = used | join_blocks(edit)
+    ovl, ovl_js = overlay_parts(edit)
+    if ovl:
+        base += chr(10) + chr(10).join(ovl)
+        css += OVL_CSS
     doc = f"""<!doctype html>
 <html lang="vi">
 <head>
@@ -823,7 +830,7 @@ def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str],
 window.__timelines = window.__timelines || {{}};
 const tl = gsap.timeline({{ paused: true }});
 tl.to({{}}, {{ duration: {d} }}, 0);
-{chr(10).join(media_js + cap_js + text_js)}
+{chr(10).join(media_js + ovl_js + cap_js + text_js)}
 window.__timelines["main"] = tl;
 </script>
 </body>
@@ -976,6 +983,49 @@ def clip_layer(edit, scale: float, audio: bool) -> tuple[list[str], list[str], f
     return markup, js, end
 
 
+OVL_CSS = ('.ovl { position: absolute; z-index: 1; height: auto; transform: translate(-50%, -50%); border-radius: 12px; '
+           'object-fit: cover; }\n')
+
+
+def hidden_tracks(edit) -> set[str]:
+    """Id các track hình (video chồng / chữ) đang ẩn (#143)."""
+    return {t.id for t in edit.tracks if t.muted and t.kind in ('overlay', 'text')}
+
+
+def visible_overlays(edit) -> list[tuple[int, object]]:
+    """(index, lớp chồng) trên track video chồng có thật và không ẩn."""
+    ids = {t.id for t in edit.tracks if t.kind == 'overlay'} - hidden_tracks(edit)
+    return [(i, o) for i, o in enumerate(edit.overlays) if o.track in ids and o.t1 > o.t0]
+
+
+def overlay_name(i: int, src: str) -> str:
+    """Tên file lớp chồng trong dự án / bản xem trước, đổi theo nguồn (không dùng nhầm cache)."""
+    return f'overlays/{i}-{hashlib.sha1(src.encode()).hexdigest()[:8]}{Path(src).suffix.lower() or ".png"}'
+
+
+def overlay_parts(edit) -> tuple[list[str], list[str]]:
+    """Ảnh / video chồng (#143): mỗi lớp một phần tử .clip đặt theo tâm (x, y) và bề rộng w (tỉ lệ khung), độ mờ,
+    mờ vào / ra bằng GSAP. Track xếp trên thì nằm trên (thứ tự track trong edit.tracks, sau lớp clip)."""
+    order = {t.id: k for k, t in enumerate(edit.tracks)}
+    markup, js = [], []
+    for i, o in sorted(visible_overlays(edit), key=lambda p: (order.get(p[1].track, 0), p[0])):
+        d = max(o.t1 - o.t0, 0.05)
+        style = f'left: {num(o.x * 100)}%; top: {num(o.y * 100)}%; width: {num(o.w * 100)}%; opacity: {num(o.opacity)}'
+        common = (f'id="ov-{i}" class="clip ovl" data-start="{num(o.t0)}" data-duration="{num(d)}" '
+                  f'data-track-index="{2 + order.get(o.track, 0)}"')
+        if o.kind == 'video':
+            markup.append(f'<video {common} data-media-start="{num(o.in_)}" muted playsinline '
+                          f'src="{overlay_name(i, o.src)}" style="{style}"></video>')
+        else:
+            markup.append(f'<img {common} src="{overlay_name(i, o.src)}" style="{style}" alt="" />')
+        if o.fade_in:
+            js.append(f'tl.fromTo("#ov-{i}", {{opacity: 0}}, {{opacity: {num(o.opacity)}, duration: {num(o.fade_in)}}}, '
+                      f'{num(o.t0)});')
+        if o.fade_out:
+            js.append(f'tl.to("#ov-{i}", {{opacity: 0, duration: {num(o.fade_out)}}}, {num(max(o.t0, o.t1 - o.fade_out))});')
+    return markup, js
+
+
 def preview_media(edit, mix: str = '') -> tuple[list[str], list[str], float]:
     """Lớp nền xem trước (#107) không cần ffmpeg. mix = đường dẫn bản trộn tiếng của bản xuất (#118): clip câm + một
     <audio> bản trộn; '' = clip có tiếng + nhạc nền (đang trộn lần đầu, hoặc trộn lỗi). Trả (markup, lệnh GSAP, độ dài)."""
@@ -1034,6 +1084,10 @@ def build(edit, base: Path, duration: float, out: Path, scale: float = 1.0,
         (out / 'clips').mkdir(exist_ok=True)
         for i, (c, src) in enumerate(zip(edit.clips, clips or [Path(c.src) for c in edit.clips])):
             link(Path(src), out / clip_name(i, c.src))
+    if visible_overlays(edit):
+        (out / 'overlays').mkdir(exist_ok=True)
+        for i, o in visible_overlays(edit):
+            link(Path(o.src).expanduser(), out / overlay_name(i, o.src))
     if getattr(edit, 'broll', None):  # #92: file B-roll (đã giải đường dẫn) vào broll/
         (out / 'broll').mkdir(exist_ok=True)
         for i, (b, src) in enumerate(zip(edit.broll, broll or [Path(b.src) for b in edit.broll])):

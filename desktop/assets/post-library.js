@@ -44,7 +44,16 @@
 
   // Ô thả được vào track nào: chu → Chữ, phu-de → Phụ đề, … ; mau = cả bản dựng (track nào cũng được).
   const TRACK_OF = { chu: "txt", "phu-de": "cap", "hieu-ung": "fx", chuyen: "vid", "am-thanh": "au", nguon: "vid" };
-  const accepts = (tab, track) => tab === "mau" || tab === "kieu" || TRACK_OF[tab] === track;
+  const accepts = (tab, track) => tab === "mau" || tab === "kieu" || TRACK_OF[tab] === track || (tab === "nguon" && track === "ov");
+
+  // #143: mục Âm thanh thả vào một track âm thanh → audio.add đúng track + mốc thả (nhạc: mục music tự lặp, hạ khi có
+  // thoại; SFX: đặt đúng mốc). Mục bám chỗ nối / CTA (whoosh, chime: audio.set) → null, chạy ops cũ của mục.
+  function dropOps(it, at) {
+    const op = (it.ops || [])[0] || {};
+    const music = op.op === "audio.set" && op.music;
+    if (!it.preview || !(music || op.op === "sfx.add")) return null;
+    return [{ op: "audio.add", track: at.tid, src: it.preview, t0: at.t0, kind: music ? "music" : "sfx" }];
+  }
 
   // Mục theo id; không có thì theo kiểu phụ đề ("K01" → phu-de-k01), như flowfit/post_library.py find().
   const find = (items, key) =>
@@ -78,7 +87,7 @@
   const suggestTop = (sug) => (sug?.top || []).map((label) => suggestAll(sug).find((c) => c.label === label)).filter(Boolean);
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { resolve, accepts, TRACK_OF, find, actLine, suggestTop, SUGGEST_KEY };
+    module.exports = { resolve, accepts, dropOps, TRACK_OF, find, actLine, suggestTop, SUGGEST_KEY };
     return;
   }
 
@@ -331,6 +340,11 @@
       toast("Agent đang thao tác, bấm Bỏ qua rồi thêm lại", true);
   }
 
+  function addOverlay(url, at) {
+    if (!tl().submitOps([{ op: "overlay.add", track: at.tid, src: pv().sourcePath(url, pa().state.mediaDir), t0: Math.round(at.t0 * FPS) / FPS, t1: Math.round(at.t1 * FPS) / FPS, x: 0.72, y: 0.3, w: 0.4 }]))
+      toast("Agent đang thao tác, bấm Bỏ qua rồi thêm lại", true);
+  }
+
   function openRow(id) {
     const rows = pv()?.rowsWithClips() || [];
     const hit = rows.find(({ r }) => r.id === id);
@@ -395,7 +409,9 @@
       ghost?.remove();
       tl().hint(null);
       if (!ghost || !target) return;
-      if (isClip) addClip(node.dataset.clip, node.dataset.name, target.index, node.dataset.row);
+      if (isClip && target.ov) addOverlay(node.dataset.clip, target);
+      else if (isClip) addClip(node.dataset.clip, node.dataset.name, target.index, node.dataset.row);
+      else if (target.tid && dropOps(it, target)) tl().submitOps(dropOps(it, target)) || toast("Agent đang thao tác, bấm Bỏ qua rồi thêm lại", true);
       else run(it.id, target.t0);
     };
     window.addEventListener("pointermove", onMove);
@@ -409,6 +425,20 @@
     if (!track || !accepts(tab, track)) return T.hint(null), null;
     const E = edit();
     const total = Math.max(T.total(), 0);
+    const tid = T.tidAt ? T.tidAt(cx, cy) : "";
+    if (isClip && track === "ov") { // #143: clip / ảnh từ Nguồn chồng lên khung (hình trong hình)
+      if (!E || !tid) return T.hint(null), null;
+      const t0 = Math.min(T.snap(T.timeAt(cx)), Math.max(0, total - 0.5));
+      const t1 = Math.min(t0 + 3, Math.max(total, t0 + 0.5));
+      T.hint({ track, tid, t0, t1, label: "Chồng hình", tip: `${T.fmt(t0)} – ${T.fmt(t1)}` });
+      return { ov: true, tid, t0, t1 };
+    }
+    if (tab === "am-thanh" && E && tid && dropOps(it, { t0: 0, tid })) {
+      const t0 = Math.min(T.snap(T.timeAt(cx)), Math.max(0, total - 0.2));
+      const t1 = Math.min(t0 + (it.dur || total - t0), Math.max(total, t0 + 0.2));
+      T.hint({ track, tid, t0, t1, label: it.name, tip: T.fmt(t0) });
+      return { t0, tid };
+    }
     if (isClip) {
       if (!E) return T.hint({ track, t0: 0, t1: Math.max(total, 4), label: "Mở clip trên timeline" }), { index: null };
       const t = T.timeAt(cx);

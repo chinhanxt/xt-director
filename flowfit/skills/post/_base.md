@@ -104,6 +104,7 @@ Bộ này đi cùng bộ skill Đạo diễn (`flowfit/skills/`): clip đã đư
 - **Master:** −14 LUFS tích hợp, true peak −1 dBTP. Bộ trộn tự đo và chỉnh; bạn không tự đẩy gain.
 - **Nhạc:** chỉ từ kho CC0 `flowfit/assets/audio/cc0/music/` (id trong `catalog.json`). Đặt thấp hơn giọng ~18 dB; có thoại thì hạ thêm ~9 dB (duck, attack 80 ms / release 300 ms theo span Whisper). Fade vào 0,3 s, ra 1,2 s ở cuối video. Không lấy nhạc từ Muse, không nhạc có lời, không nhạc ngoài kho.
 - `audio.set` điều chỉnh: `music` (id hoặc rỗng = không nhạc), `volume_db` (−20…+20, âm = nhỏ hơn), `duck`, `whoosh`, `chime`. Chinhan nói "nhạc to quá" → `volume_db` −3 mỗi lần.
+- Timeline nhiều track (#143): mục tiếng nằm ở `edit.sounds` (nhạc, SFX, lồng tiếng; mỗi mục `src`, `t0`, `in`, `out`, `volume_db`, `fade_in`, `fade_out`, `duck`), thêm / sửa / xoá bằng `audio.add` / `audio.update` / `audio.remove`; track bằng `track.add` / `track.set` (`muted`, `volume_db`) / `track.remove`. SFX đặt tay dưới giọng 12 dB + `volume_db`.
 - **Chọn nhạc theo mood:**
 
 | Mood | Id |

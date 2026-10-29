@@ -31,7 +31,7 @@ from typing import Annotated, Any, Callable, Literal, Optional, Union
 
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_serializer, model_validator
 
 MIN_KEEP = 0.2  # giống post_render: clip sau khi cắt còn ít nhất chừng này giây
 # Kiểu nối (#120). cut / lien: không chồng hình. Các kiểu còn lại chồng hai clip `dur` giây (mặc định ở JOIN_DUR);
@@ -155,6 +155,7 @@ class Text(Model):
     text: str = Field(min_length=1)
     style: dict = {}
     pos: str = ''
+    track: str = ''  # #143: id track chữ; '' = track chữ đầu tiên
 
 
 class Fx(Model):
@@ -190,6 +191,71 @@ class Audio(Model):
     sfx: list[Cue] = []
 
 
+# --- Track (#143): timeline nhiều lớp kiểu CapCut ---
+# Track video chính giữ như cũ (clips + joins); track chữ chứa texts, track overlay chứa ảnh / video chồng, track audio
+# chứa mục tiếng (nhạc, SFX, lồng tiếng). Phụ đề và hiệu ứng vẫn một hàng riêng. Bản dựng cũ (chưa có tracks) tự chuyển
+# khi mở: audio.music / whoosh / chime thành mục tiếng; edit.audio luôn phản chiếu mục tiếng (agent, thư viện đọc như cũ).
+TrackKind = Literal['video', 'overlay', 'text', 'audio']
+TRACK_NAME = {'video': 'Video', 'overlay': 'Video chồng', 'text': 'Chữ', 'audio': 'Âm thanh'}
+WHOOSH = 'whoosh-reverse-1s'  # như audio_bed.plan: whoosh kết thúc ở chỗ nối, chime sau câu thoại cuối
+CTA_SOUND = 'cash-register-cha-ching'
+# volume_db của whoosh / chime so với mức chuẩn SFX (audio_bed: SFX 8, whoosh 8, CTA 6 dB dưới giọng)
+WHOOSH_DB, CTA_DB = 0.0, 2.0
+MUSIC_FADE = (0.3, 1.2)  # audio_bed.music_bed: mờ vào / ra của nhạc nền
+MUSIC_DUCK_DB = -6.0  # = −audio_bed.DUCK_DB (test giữ hai số khớp)
+
+
+class Track(Model):
+    id: str = Field(pattern=r'^[a-z]+(-\d+)?$')
+    kind: TrackKind
+    name: str = ''
+    muted: bool = False  # audio: tắt tiếng · video chồng / chữ: ẩn
+    locked: bool = False  # khoá: không kéo / sửa tay trên timeline
+    volume_db: float = Field(0.0, ge=-30, le=12)  # audio: cộng vào mọi mục tiếng của track
+
+
+class Sound(Model):
+    """Mục tiếng trên track audio. Mức = mức chuẩn theo loại (nhạc 18 dB, SFX 12 dB dưới giọng, voice ngang giọng)
+    + volume_db (+ volume_db của track). anchor: 'cuts' = đặt ở mọi chỗ nối (whoosh cũ), 'cta' = sau câu thoại cuối
+    (chime cũ); t0 của mục có anchor tính lại lúc trộn, kéo tay thì bỏ anchor."""
+    track: str = 'audio-1'
+    src: str = Field(min_length=1)  # id trong assets/audio/cc0/catalog.json, hoặc file tiếng / video trên máy
+    kind: Literal['music', 'sfx', 'voice'] = 'sfx'
+    name: str = ''
+    t0: float = Field(0.0, ge=0)
+    in_: float = Field(0.0, alias='in', ge=0)
+    out: Optional[float] = Field(None, gt=0)  # None = hết file
+    dur: float = 0.0  # độ dài file gốc (server đo lúc thêm)
+    loop: bool = False  # lặp tới hết video (nhạc nền)
+    volume_db: float = Field(0.0, ge=-30, le=12)
+    fade_in: float = Field(0.0, ge=0, le=10)
+    fade_out: float = Field(0.0, ge=0, le=10)
+    duck: bool = False  # tự hạ khi có thoại (nhạc)
+    duck_db: float = Field(MUSIC_DUCK_DB, ge=-30, le=0)
+    anchor: Literal['', 'cuts', 'cta'] = ''
+
+
+class Overlay(Model):
+    """Ảnh / video chồng lên khung (B-roll, picture-in-picture). x, y = tâm, w = bề rộng, theo tỉ lệ khung 0..1."""
+    track: str = 'overlay-1'
+    src: str = Field(min_length=1)
+    kind: Literal['image', 'video'] = 'image'
+    t0: float = Field(ge=0)
+    t1: float = Field(ge=0)
+    in_: float = Field(0.0, alias='in', ge=0)  # video: điểm vào trên file gốc
+    x: float = Field(0.5, ge=0, le=1)
+    y: float = Field(0.5, ge=0, le=1)
+    w: float = Field(0.4, ge=0.05, le=1)
+    opacity: float = Field(1.0, ge=0, le=1)
+    fade_in: float = Field(0.0, ge=0, le=5)
+    fade_out: float = Field(0.0, ge=0, le=5)
+
+
+def default_tracks() -> list[Track]:
+    return [Track(id='text-1', kind='text', name='Chữ'), Track(id='video', kind='video', name='Video'),
+            Track(id='audio-1', kind='audio', name='Âm thanh')]
+
+
 class Edit(Model):
     id: str
     rev: int = 0
@@ -201,6 +267,9 @@ class Edit(Model):
     fx: list[Fx] = []
     audio: Audio = Audio()
     meta: dict = {}
+    tracks: list[Track] = []  # #143; rỗng = bản dựng cũ, tự chuyển khi mở
+    sounds: list[Sound] = []
+    overlays: list[Overlay] = []
     broll: list[Broll] = []  # #92
 
     @model_serializer(mode='wrap')
@@ -209,6 +278,54 @@ class Edit(Model):
         if not out.get('broll'):
             out.pop('broll', None)
         return out
+
+    @model_validator(mode='after')
+    def _tracks(self):
+        if not self.tracks:
+            self.tracks = default_tracks()
+            legacy_sounds(self)
+        settle(self)
+        return self
+
+
+def first_track(e: 'Edit', kind: str) -> Optional[Track]:
+    return next((t for t in e.tracks if t.kind == kind), None)
+
+
+def legacy_sounds(e: 'Edit'):
+    """audio.music / whoosh / chime của bản dựng cũ → mục tiếng trên track audio đầu tiên, cùng mức như trước."""
+    a = e.audio
+    tr = first_track(e, 'audio').id
+    if a.music:
+        e.sounds.append(Sound(track=tr, src=a.music, kind='music', loop=True, volume_db=max(-30.0, min(12.0, a.volume_db)),
+                              fade_in=MUSIC_FADE[0], fade_out=MUSIC_FADE[1], duck=a.duck))
+    if a.whoosh:
+        e.sounds.append(Sound(track=tr, src=WHOOSH, anchor='cuts', volume_db=WHOOSH_DB))
+    if a.chime:
+        e.sounds.append(Sound(track=tr, src=CTA_SOUND, anchor='cta', volume_db=CTA_DB))
+    for c in a.sfx:  # SFX theo mốc của #141
+        e.sounds.append(Sound(track=tr, src=c.id, t0=c.at, volume_db=c.gain_db))
+
+
+def cue_sounds(e: 'Edit') -> list['Sound']:
+    """Mục SFX đặt tay (không bám chỗ nối / CTA) theo thứ tự thời gian = edit.audio.sfx của #141 (sfx.remove index)."""
+    return sorted((s for s in e.sounds if s.kind == 'sfx' and not s.anchor), key=lambda s: s.t0)
+
+
+def settle(e: 'Edit'):
+    """Giữ bất biến: chữ nằm trên track chữ có thật; edit.audio phản chiếu nhạc / whoosh / chime của mục tiếng."""
+    text = first_track(e, 'text')
+    ids = {t.id for t in e.tracks if t.kind == 'text'}
+    for t in e.texts:
+        if t.track not in ids and text is not None:
+            t.track = text.id
+    music = next((s for s in e.sounds if s.kind == 'music'), None)
+    e.audio.music = music.src if music else ''
+    if music:
+        e.audio.volume_db, e.audio.duck = max(-20.0, min(20.0, music.volume_db)), music.duck
+    e.audio.whoosh = any(s.anchor == 'cuts' for s in e.sounds)
+    e.audio.chime = any(s.anchor == 'cta' for s in e.sounds)
+    e.audio.sfx = [Cue(id=s.src, at=s.t0, gain_db=max(-12.0, min(6.0, s.volume_db))) for s in cue_sounds(e)]
 
 
 # --- Thao tác ---
@@ -276,6 +393,7 @@ class TextAdd(Op):
     text: str = Field(min_length=1)
     style: dict = {}
     pos: str = ''
+    track: str = ''  # #143: '' = track chữ đầu tiên
 
 
 class TextUpdate(Op):
@@ -286,6 +404,7 @@ class TextUpdate(Op):
     text: Optional[str] = Field(None, min_length=1)
     style: Optional[dict] = None
     pos: Optional[str] = None
+    track: Optional[str] = None
 
 
 class TextRemove(Op):
@@ -324,6 +443,104 @@ class AudioSet(Op):
     chime: Optional[bool] = None
     voice_lock: Optional[bool] = None
     voice: Optional[str] = None
+
+
+class TrackAdd(Op):
+    op: Literal['track.add']
+    kind: Literal['overlay', 'text', 'audio']
+    name: str = ''
+    id: str = ''  # server tự đặt <kind>-<n> khi bỏ trống
+
+
+class TrackRemove(Op):
+    op: Literal['track.remove']
+    id: str
+
+
+class TrackSet(Op):
+    op: Literal['track.set']
+    id: str
+    name: Optional[str] = None
+    muted: Optional[bool] = None
+    locked: Optional[bool] = None
+    volume_db: Optional[float] = Field(None, ge=-30, le=12)
+
+
+class AudioAdd(Op):
+    op: Literal['audio.add']
+    track: str = ''  # '' = track âm thanh đầu tiên
+    src: str = Field(min_length=1)
+    kind: Optional[Literal['music', 'sfx', 'voice']] = None  # bỏ trống: nhạc trong catalog = music, còn lại sfx
+    name: str = ''
+    t0: float = Field(0.0, ge=0)
+    in_: float = Field(0.0, alias='in', ge=0)
+    out: Optional[float] = Field(None, gt=0)
+    loop: Optional[bool] = None  # bỏ trống: nhạc lặp tới hết video
+    volume_db: float = Field(0.0, ge=-30, le=12)
+    fade_in: Optional[float] = Field(None, ge=0, le=10)
+    fade_out: Optional[float] = Field(None, ge=0, le=10)
+    duck: Optional[bool] = None  # bỏ trống: nhạc tự hạ khi có thoại
+    duck_db: float = Field(MUSIC_DUCK_DB, ge=-30, le=0)
+    dur: float = 0.0  # server tự điền
+
+
+class AudioUpdate(Op):
+    op: Literal['audio.update']
+    index: int
+    track: Optional[str] = None
+    src: Optional[str] = Field(None, min_length=1)
+    name: Optional[str] = None
+    t0: Optional[float] = Field(None, ge=0)
+    in_: Optional[float] = Field(None, alias='in', ge=0)
+    out: Optional[float] = Field(None, gt=0)
+    loop: Optional[bool] = None
+    volume_db: Optional[float] = Field(None, ge=-30, le=12)
+    fade_in: Optional[float] = Field(None, ge=0, le=10)
+    fade_out: Optional[float] = Field(None, ge=0, le=10)
+    duck: Optional[bool] = None
+    duck_db: Optional[float] = Field(None, ge=-30, le=0)
+    dur: Optional[float] = None  # server tự điền khi đổi src
+
+
+class AudioRemove(Op):
+    op: Literal['audio.remove']
+    index: int
+
+
+class OverlayAdd(Op):
+    op: Literal['overlay.add']
+    track: str = ''  # '' = track video chồng đầu tiên (chưa có thì tự thêm)
+    src: str = Field(min_length=1)
+    t0: float = Field(ge=0)
+    t1: float = Field(ge=0)
+    in_: float = Field(0.0, alias='in', ge=0)
+    x: float = Field(0.5, ge=0, le=1)
+    y: float = Field(0.5, ge=0, le=1)
+    w: float = Field(0.4, ge=0.05, le=1)
+    opacity: float = Field(1.0, ge=0, le=1)
+    fade_in: float = Field(0.0, ge=0, le=5)
+    fade_out: float = Field(0.0, ge=0, le=5)
+    kind: Optional[Literal['image', 'video']] = None  # server tự điền theo đuôi file
+
+
+class OverlayUpdate(Op):
+    op: Literal['overlay.update']
+    index: int
+    track: Optional[str] = None
+    t0: Optional[float] = Field(None, ge=0)
+    t1: Optional[float] = Field(None, ge=0)
+    in_: Optional[float] = Field(None, alias='in', ge=0)
+    x: Optional[float] = Field(None, ge=0, le=1)
+    y: Optional[float] = Field(None, ge=0, le=1)
+    w: Optional[float] = Field(None, ge=0.05, le=1)
+    opacity: Optional[float] = Field(None, ge=0, le=1)
+    fade_in: Optional[float] = Field(None, ge=0, le=5)
+    fade_out: Optional[float] = Field(None, ge=0, le=5)
+
+
+class OverlayRemove(Op):
+    op: Literal['overlay.remove']
+    index: int
 
 
 class SfxAdd(Op):
@@ -437,8 +654,10 @@ class MetaPrice(Op):  # giá nguyên văn chinhan đưa; thẻ giá (text.add bl
 
 AnyOp = Annotated[Union[ClipAdd, ClipTrim, ClipMove, ClipSplit, ClipRemove, JoinSet, CaptionSet, CaptionStyle,
                         TextAdd, TextUpdate, TextRemove, FxAdd, FxUpdate, FxRemove, AudioSet, SfxAdd, SfxRemove,
-                        CaptionFromWords, ClipCutRanges, Undo, ClipReframe, ClipCrop, ClipGrade, ClipSpeed, ClipFreeze,
-                        ClipDeflicker, ClipAudioOffset, BrollAdd, BrollRemove, MetaPrice],
+                        CaptionFromWords, ClipCutRanges, TrackAdd, TrackRemove, TrackSet, AudioAdd, AudioUpdate,
+                        AudioRemove, OverlayAdd, OverlayUpdate, OverlayRemove, Undo, ClipReframe, ClipCrop,
+                        ClipGrade, ClipSpeed, ClipFreeze, ClipDeflicker, ClipAudioOffset, BrollAdd, BrollRemove,
+                        MetaPrice],
                   Field(discriminator='op')]
 OP = TypeAdapter(AnyOp)
 
@@ -603,8 +822,83 @@ def cut_ranges(e: Edit, op: ClipCutRanges):
     e.captions = caps
     e.texts = [x for x in (t.model_copy(update={'t0': shift(t.t0), 't1': shift(t.t1)}) for t in e.texts) if x.t1 > x.t0]
     e.fx = [x for x in (f.model_copy(update={'t0': shift(f.t0), 't1': shift(f.t1)}) for f in e.fx) if x.t1 > x.t0]
-    e.audio.sfx = [c.model_copy(update={'at': shift(c.at)}) for c in e.audio.sfx]
+    e.sounds = [x if x.anchor else x.model_copy(update={'t0': shift(x.t0)}) for x in e.sounds]  # #143
+    e.overlays = [x for x in (o.model_copy(update={'t0': shift(o.t0), 't1': shift(o.t1)}) for o in e.overlays)
+                  if x.t1 > x.t0]
     e.broll = [x for x in (b.model_copy(update={'t0': shift(b.t0), 't1': shift(b.t1)}) for b in e.broll) if x.t1 > x.t0]
+
+
+VIDEO_EXT = ('.mp4', '.mov', '.m4v', '.webm', '.mkv')
+
+
+def sound_name(sid: str) -> str:
+    """Tên hiện trên khối tiếng cho id catalog: music-lofi-chill-loop → lofi chill loop."""
+    return sid.removeprefix('music-').replace('-', ' ')
+
+
+KIND_VI = {'audio': 'âm thanh', 'text': 'chữ', 'overlay': 'video chồng', 'video': 'video'}
+
+
+def track_of(e: Edit, tid: str, kind: Optional[str], what: str) -> Track:
+    """Track theo id (kind: phải đúng loại). tid rỗng = track đầu tiên của loại kind, chưa có thì thêm."""
+    if not tid and kind:
+        t = first_track(e, kind)
+        if t is None:
+            n = len([x for x in e.tracks if x.kind == kind]) + 1
+            t = Track(id=f'{kind}-{n}', kind=kind, name=TRACK_NAME[kind])
+            e.tracks.append(t)
+        return t
+    t = next((x for x in e.tracks if x.id == tid), None)
+    if t is None:
+        raise OpError(f'{what}: không có track {tid}')
+    if kind and t.kind != kind:
+        raise OpError(f'{what}: {tid} không phải track {KIND_VI[kind]}')
+    return t
+
+
+def check_sound(s: Sound, what: str):
+    end = s.out if s.out is not None else s.dur
+    if s.dur and (s.in_ >= s.dur or (s.out is not None and s.out > s.dur + 1e-3)):
+        raise OpError(f'{what}: đoạn [{s.in_}, {s.out}] vượt độ dài tiếng {s.dur:.2f}s')
+    if end and end - s.in_ < 0.01:
+        raise OpError(f'{what}: out phải lớn hơn in')
+
+
+def audio_set(e: Edit, op: 'AudioSet'):
+    """audio.set (thao tác cũ, thư viện và agent còn dùng) → sửa mục tiếng: nhạc = mục music đầu tiên, whoosh / chime =
+    mục bám chỗ nối / CTA. Mức và tự hạ nhớ trong edit.audio để bài thêm sau dùng."""
+    a = op.model_dump(exclude={'op'}, exclude_none=True)
+    tr = track_of(e, '', 'audio', 'audio.set').id
+    music = next((s for s in e.sounds if s.kind == 'music'), None)
+    if 'volume_db' in a:
+        e.audio.volume_db = a['volume_db']
+    if 'duck' in a:
+        e.audio.duck = a['duck']
+    if 'music' in a:
+        if not a['music']:
+            e.sounds = [s for s in e.sounds if s.kind != 'music']
+            music = None
+        elif music is not None:  # đổi bài: giữ mức, tự hạ, vị trí của mục nhạc
+            music.src, music.in_, music.out, music.dur, music.name = a['music'], 0.0, None, 0.0, ''
+        else:
+            music = Sound(track=tr, src=a['music'], kind='music', loop=True, fade_in=MUSIC_FADE[0],
+                          fade_out=MUSIC_FADE[1], volume_db=max(-30.0, min(12.0, e.audio.volume_db)), duck=e.audio.duck)
+            e.sounds.append(music)
+    if music is not None:
+        if 'volume_db' in a:
+            music.volume_db = max(-30.0, min(12.0, a['volume_db']))
+        if 'duck' in a:
+            music.duck = a['duck']
+    for key, anchor, src, vol in (('whoosh', 'cuts', WHOOSH, WHOOSH_DB), ('chime', 'cta', CTA_SOUND, CTA_DB)):
+        if key not in a:
+            continue
+        if not a[key]:
+            e.sounds = [s for s in e.sounds if s.anchor != anchor]
+        elif not any(s.anchor == anchor for s in e.sounds):
+            e.sounds.append(Sound(track=tr, src=src, anchor=anchor, volume_db=vol))
+    for key in ('voice_lock', 'voice'):
+        if key in a:
+            setattr(e.audio, key, a[key])
 
 
 def apply(edit: Edit, op: Op) -> Edit:
@@ -656,11 +950,14 @@ def apply(edit: Edit, op: Op) -> Edit:
         e.caption_style = op.style
     elif isinstance(op, TextAdd):
         check_span(op.t0, op.t1, 'text.add')
-        e.texts.append(Text(**op.model_dump(exclude={'op'})))
+        tr = track_of(e, op.track, 'text', 'text.add').id
+        e.texts.append(Text(**op.model_dump(exclude={'op', 'track'}), track=tr))
         if is_price(e.texts[-1]):
             check_price(e, e.texts[-1], 'text.add')
     elif isinstance(op, TextUpdate):
         t = pick(e.texts, op.index, 'text.update')
+        if op.track is not None:
+            track_of(e, op.track, 'text', 'text.update')
         e.texts[op.index] = t.model_copy(update=op.model_dump(exclude={'op', 'index'}, exclude_none=True))
         check_span(e.texts[op.index].t0, e.texts[op.index].t1, 'text.update')
         if is_price(e.texts[op.index]):
@@ -679,15 +976,75 @@ def apply(edit: Edit, op: Op) -> Edit:
         pick(e.fx, op.index, 'fx.remove')
         e.fx.pop(op.index)
     elif isinstance(op, AudioSet):
-        e.audio = e.audio.model_copy(update=op.model_dump(exclude={'op'}, exclude_none=True))
-    elif isinstance(op, SfxAdd):
+        audio_set(e, op)
+    elif isinstance(op, TrackAdd):
+        n = 1 + max([int(t.id.rsplit('-', 1)[1]) for t in e.tracks if t.kind == op.kind and '-' in t.id] or [0])
+        tid = op.id or f'{op.kind}-{n}'
+        if any(t.id == tid for t in e.tracks):
+            raise OpError(f'track.add: đã có track {tid}')
+        e.tracks.append(Track(id=tid, kind=op.kind, name=op.name or TRACK_NAME[op.kind] + (f' {n}' if n > 1 else '')))
+    elif isinstance(op, TrackRemove):
+        t = track_of(e, op.id, None, 'track.remove')
+        if t.kind == 'video':
+            raise OpError('track.remove: không xoá được track Video chính')
+        e.tracks = [x for x in e.tracks if x.id != t.id]
+        e.texts = [x for x in e.texts if x.track != t.id]
+        e.sounds = [x for x in e.sounds if x.track != t.id]
+        e.overlays = [x for x in e.overlays if x.track != t.id]
+    elif isinstance(op, TrackSet):
+        t = track_of(e, op.id, None, 'track.set')
+        for k, v in op.model_dump(exclude={'op', 'id'}, exclude_none=True).items():
+            setattr(t, k, v)
+    elif isinstance(op, AudioAdd):
+        tr = track_of(e, op.track, 'audio', 'audio.add').id
+        kind = op.kind or 'sfx'
+        music = kind == 'music'
+        s = Sound(track=tr, src=op.src, kind=kind, name=op.name, t0=op.t0, in_=op.in_, out=op.out, dur=op.dur,
+                  loop=music if op.loop is None else op.loop, volume_db=op.volume_db,
+                  fade_in=(MUSIC_FADE[0] if music else 0.0) if op.fade_in is None else op.fade_in,
+                  fade_out=(MUSIC_FADE[1] if music else 0.0) if op.fade_out is None else op.fade_out,
+                  duck=music if op.duck is None else op.duck, duck_db=op.duck_db)
+        check_sound(s, 'audio.add')
+        e.sounds.append(s)
+    elif isinstance(op, AudioUpdate):
+        s = pick(e.sounds, op.index, 'audio.update')
+        ch = op.model_dump(exclude={'op', 'index'}, exclude_none=True)
+        if 'track' in ch:
+            track_of(e, ch['track'], 'audio', 'audio.update')
+        if 't0' in ch:
+            ch['anchor'] = ''  # đặt tay: thôi bám chỗ nối / CTA
+        if 'src' in ch:
+            ch.setdefault('in_', 0.0), ch.setdefault('out', None)
+        e.sounds[op.index] = s = s.model_copy(update=ch)
+        check_sound(s, 'audio.update')
+    elif isinstance(op, AudioRemove):
+        pick(e.sounds, op.index, 'audio.remove')
+        e.sounds.pop(op.index)
+    elif isinstance(op, OverlayAdd):
+        check_span(op.t0, op.t1, 'overlay.add')
+        tr = track_of(e, op.track, 'overlay', 'overlay.add').id
+        e.overlays.append(Overlay(**op.model_dump(exclude={'op', 'track', 'kind'}), track=tr, kind=op.kind or 'image'))
+    elif isinstance(op, OverlayUpdate):
+        o = pick(e.overlays, op.index, 'overlay.update')
+        ch = op.model_dump(exclude={'op', 'index'}, exclude_none=True)
+        if 'track' in ch:
+            track_of(e, ch['track'], 'overlay', 'overlay.update')
+        e.overlays[op.index] = o = o.model_copy(update=ch)
+        check_span(o.t0, o.t1, 'overlay.update')
+    elif isinstance(op, OverlayRemove):
+        pick(e.overlays, op.index, 'overlay.remove')
+        e.overlays.pop(op.index)
+    elif isinstance(op, SfxAdd):  # #141 → mục tiếng SFX trên track âm thanh đầu (#143)
         import audio_bed
-        if op.id not in audio_bed.catalog():
+        song = audio_bed.catalog().get(op.id)
+        if not song:
             raise OpError(f'sfx.add: không có âm thanh {op.id!r} trong catalog')
-        e.audio.sfx = sorted([*e.audio.sfx, Cue(id=op.id, at=op.at, gain_db=op.gain_db)], key=lambda c: c.at)
+        e.sounds.append(Sound(track=track_of(e, '', 'audio', 'sfx.add').id, src=op.id, t0=op.at, volume_db=op.gain_db,
+                              dur=float(song.get('duration_s') or 0), name=sound_name(op.id)))
     elif isinstance(op, SfxRemove):
-        pick(e.audio.sfx, op.index, 'sfx.remove')
-        e.audio.sfx.pop(op.index)
+        cues = cue_sounds(e)
+        pick(cues, op.index, 'sfx.remove')
+        e.sounds.remove(cues[op.index])
     elif isinstance(op, CaptionFromWords):
         import post_analyze
         style = op.style or e.caption_style.get('style', '')
@@ -696,6 +1053,7 @@ def apply(edit: Edit, op: Op) -> Edit:
         cut_ranges(e, op)
     else:
         apply_fx(e, op)
+    settle(e)
     return e
 
 
@@ -784,7 +1142,7 @@ def dump(edit: Edit) -> dict:
     return edit.model_dump(by_alias=True)
 
 
-MIX_VERSION = 1  # tăng khi đổi cách trộn tiếng: bản trộn xem trước cũ không còn trúng cache
+MIX_VERSION = 2  # 2: trộn theo mục tiếng (#143). tăng khi đổi cách trộn tiếng: bản trộn xem trước cũ không còn trúng cache
 KEEP_MIXES = 2  # mỗi bản dựng giữ chừng này bản trộn xem trước mới nhất (bản cũ dùng tạm khi đang trộn bản mới)
 
 
@@ -794,7 +1152,9 @@ def audio_key(edit: Edit, sources: list[Path]) -> str:
     n = len(edit.clips)
     part = {'v': MIX_VERSION, 'clips': [c.model_dump(by_alias=True) for c in edit.clips],
             'joins': [j.model_dump() for j in edit.joins[:max(n - 1, 0)]], 'audio': edit.audio.model_dump(),
-            'overlay': bool(edit.captions or edit.texts or edit.fx or edit.broll),
+            'sounds': [s.model_dump(by_alias=True, exclude={'name'}) for s in edit.sounds],  # #143
+            'tracks': [t.model_dump(exclude={'name', 'locked'}) for t in edit.tracks if t.kind == 'audio'],
+            'overlay': bool(edit.captions or edit.texts or edit.fx or edit.overlays or edit.broll),
             'files': [[str(p), p.stat().st_size, p.stat().st_mtime_ns] for p in sources]}
     return hashlib.sha1(json.dumps(part, sort_keys=True).encode()).hexdigest()[:12]
 
@@ -907,6 +1267,36 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
             import audio_bed
             if op.music not in audio_bed.catalog():  # như /api/post/render: từ chối ngay, không để render hỏng muộn
                 raise OpError(f'audio.set: không có bài nhạc {op.music}')
+        elif isinstance(op, (AudioAdd, AudioUpdate)) and op.src:
+            what = op.op
+            import audio_bed
+            song = audio_bed.catalog().get(op.src)
+            if song:
+                dur, kind, name = float(song.get('duration_s') or 0), 'music' if song.get('category') == 'music' else 'sfx', \
+                    sound_name(op.src)
+            elif re.match(r'^(/|~)', op.src):
+                try:
+                    path = source(op.src)
+                except HTTPException as exc:
+                    raise OpError(f'{what}: {exc.detail}')
+                dur, kind, name = round(probe(path), 3), 'voice', Path(op.src).stem
+                upd_src = str(path)  # /files/... → đường dẫn tuyệt đối cho bộ trộn
+            else:
+                raise OpError(f'{what}: không có âm thanh {op.src!r} trong catalog')
+            upd = {'dur': dur}
+            if not song:
+                upd['src'] = upd_src
+            if isinstance(op, AudioAdd):
+                upd.update(kind=op.kind or kind, name=op.name or name)
+            elif op.name is None:
+                upd['name'] = name
+            op = op.model_copy(update=upd)
+        elif isinstance(op, OverlayAdd):
+            try:
+                path = source(op.src)
+            except HTTPException as exc:
+                raise OpError(f'overlay.add: {exc.detail}')
+            op = op.model_copy(update={'kind': 'video' if path.suffix.lower() in VIDEO_EXT else 'image'})
         return op
 
     @router.post('/edits')
@@ -1215,6 +1605,9 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                 if job is not None:  # #92: clip có hiệu ứng, dựng file phái sinh lần đầu (ffmpeg, vài giây)
                     return FileResponse(await asyncio.to_thread(clip_fx.ensure, *job), media_type='video/mp4')
                 return FileResponse(source(c.src), media_type='video/mp4')
+        for i, o in enumerate(edit.overlays):  # #143: ảnh / video chồng
+            if name == post_hf.overlay_name(i, o.src):
+                return FileResponse(source(o.src))
         for i, b in enumerate(edit.broll):
             if name == post_hf.broll_name(i, b.src):
                 return FileResponse(source(b.src), media_type='video/mp4')

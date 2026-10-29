@@ -186,3 +186,94 @@ test("waiting: còn op agent chờ diễn thì khoá sửa tay; sự kiện củ
   assert.strictEqual(T.waiting([{ rev: 7, by: "user" }, { rev: 8, by: "agent" }]), true);
   assert.strictEqual(T.waiting([{ rev: 8 }]), true, "sự kiện không ghi by là của agent");
 });
+
+// ---------- #143: timeline nhiều track ----------
+const tracked = () => ({
+  ...edit(),
+  tracks: [
+    { id: "text-1", kind: "text", name: "Chữ" },
+    { id: "video", kind: "video", name: "Video" },
+    { id: "audio-1", kind: "audio", name: "Âm thanh" },
+    { id: "overlay-1", kind: "overlay", name: "Video chồng" },
+    { id: "audio-2", kind: "audio", name: "SFX", muted: true },
+    { id: "text-2", kind: "text", name: "Chú thích" },
+  ],
+  sounds: [
+    { track: "audio-1", src: "music-calm-loop", kind: "music", name: "calm loop", t0: 0, in: 0, out: null, dur: 19.4, loop: true, volume_db: 0 },
+    { track: "audio-2", src: "bell-ding", kind: "sfx", name: "bell ding", t0: 3, in: 0, out: null, dur: 0.62, loop: false, volume_db: -6 },
+    { track: "audio-1", src: "whoosh-reverse-1s", kind: "sfx", name: "", t0: 0, in: 0, out: null, dur: 1.1, anchor: "cuts", volume_db: 0 },
+  ],
+  overlays: [{ track: "overlay-1", src: "/m/tui.png", kind: "image", t0: 3, t1: 8.5, x: 0.7, y: 0.3, w: 0.35, opacity: 1 }],
+});
+
+test("rowsOf: hàng timeline theo tracks (chữ, phụ đề, video chồng, video, hiệu ứng, âm thanh); bản dựng trống 5 hàng", () => {
+  assert.deepStrictEqual(T.rowsOf(tracked()).map((r) => r.tid || r.k), ["text-1", "text-2", "cap", "overlay-1", "video", "fx", "audio-1", "audio-2"]);
+  assert.deepStrictEqual(T.rowsOf(null).map((r) => r.k), ["txt", "cap", "vid", "fx", "au"]);
+  assert.strictEqual(T.rowsOf(tracked()).find((r) => r.tid === "audio-2").t.muted, true);
+});
+
+test("layout: lớp chồng kéo dài tổng thời lượng; soundBlocks: nhạc lặp tới hết video, SFX theo độ dài, whoosh ở mỗi chỗ nối", () => {
+  const E = tracked();
+  near(T.layout(E).total, 8.5);
+  const b = T.soundBlocks(E);
+  const music = b.filter((x) => x.i === 0);
+  assert.deepStrictEqual([music.length, music[0].t0, music[0].tid], [1, 0, "audio-1"]);
+  near(music[0].t1, 8.5);
+  const ding = b.find((x) => x.i === 1);
+  near(ding.t1 - ding.t0, 0.62);
+  const whoosh = b.filter((x) => x.i === 2);
+  const clips = T.layout(E).clips;
+  assert.strictEqual(whoosh.length, 2); // 3 clip: 2 chỗ nối
+  near(whoosh[0].t1, clips[1].t0 + 0.25 / 2 + 0.03, 1e-3); // whoosh kết thúc ở chỗ nối (mờ chéo: giữa đoạn chồng)
+  near(whoosh[1].t1, clips[2].t0 + 0.03, 1e-3);
+});
+
+test("manual: khối tiếng → audio.update (dời, cắt mép phải / trái, đổi track, thanh trượt), xoá → audio.remove", () => {
+  const E = tracked();
+  assert.deepStrictEqual(T.manual(E, { track: "au", index: 1, t0: 4, t1: 4.62 }).op, { op: "audio.update", index: 1, t0: 4 });
+  assert.deepStrictEqual(T.manual(E, { track: "au", index: 1, t1: 3.3 }).op, { op: "audio.update", index: 1, out: 0.292 }); // hút khung 1/24
+  const left = T.manual(E, { track: "au", index: 1, t0: 3.25 });
+  assert.deepStrictEqual(left.op, { op: "audio.update", index: 1, t0: 3.25, in: 0.25 });
+  assert.deepStrictEqual(T.manual(E, { track: "au", index: 1, t0: 2 }).op, { op: "audio.update", index: 1, t0: 3, in: 0 }); // không lùi quá đầu file
+  const music = T.manual(E, { track: "au", index: 0, t1: 5 }); // nhạc lặp: cắt mép phải thôi lặp
+  assert.deepStrictEqual(music.op, { op: "audio.update", index: 0, out: 5, loop: false });
+  assert.deepStrictEqual(T.manual(E, { track: "au", index: 1, t0: 3, t1: 3.62, tid: "audio-1" }).op, { op: "audio.update", index: 1, track: "audio-1" });
+  assert.deepStrictEqual(T.manual(E, { track: "au", index: 0, set: { volume_db: -8 } }).op, { op: "audio.update", index: 0, volume_db: -8 });
+  const w = T.manual(E, { track: "au", index: 2, t0: 1, t1: 2.1, base: { t0: 2.03, t1: 3.13 } }); // kéo whoosh bám chỗ nối: thành mốc tay
+  assert.deepStrictEqual(w.op, { op: "audio.update", index: 2, t0: 1 });
+  assert.strictEqual(w.edit.sounds[2].anchor, "");
+  assert.deepStrictEqual(T.manual(E, { track: "au", index: 1, remove: true }).op, { op: "audio.remove", index: 1 });
+  assert.deepStrictEqual(T.manual(E, { track: "ov", index: 0, t1: 6 }).op, { op: "overlay.update", index: 0, t1: 6 });
+  assert.deepStrictEqual(T.manual(E, { track: "ov", index: 0, set: { opacity: 0.5 } }).op, { op: "overlay.update", index: 0, opacity: 0.5 });
+  assert.deepStrictEqual(T.manual(E, { track: "txt", index: 0, t0: 0, t1: 1.5, tid: "text-2" }).op, { op: "text.update", index: 0, track: "text-2" });
+});
+
+test("intent: ops track mới → động tác con trỏ (thả khối tiếng, kéo mép, bấm nhãn track / nút Thêm track)", () => {
+  const a = tracked();
+  const b = clone(a);
+  b.sounds.push({ track: "audio-1", src: "pop-1", kind: "sfx", name: "pop 1", t0: 2, in: 0, out: null, dur: 0.19, volume_db: 0 });
+  const it = T.intent(a, b, { op: "audio.add" });
+  assert.deepStrictEqual([it.track, it.tid, it.index, it.action, it.at], ["au", "audio-1", 3, "drop", 2]);
+  const c = clone(a);
+  c.sounds[1].t0 = 5;
+  assert.deepStrictEqual(T.intent(a, c, { op: "audio.update", index: 1 }), { track: "au", tid: "audio-2", index: 1, action: "move", from: 3, to: 5 });
+  assert.strictEqual(T.intent(a, a, { op: "audio.remove", index: 1 }).action, "remove");
+  assert.deepStrictEqual(T.intent(a, a, { op: "track.add", kind: "audio" }), { track: "btn", btn: "#btnTlAddTrack", index: -1, action: "click" });
+  assert.deepStrictEqual(T.intent(a, a, { op: "track.set", id: "audio-2", muted: false }), { track: "lbl", tid: "audio-2", index: -1, action: "click" });
+  const o = clone(a);
+  o.overlays.push({ track: "overlay-1", src: "/m/b.png", kind: "image", t0: 1, t1: 2 });
+  assert.deepStrictEqual(T.intent(a, o, { op: "overlay.add" }).action, "drop");
+});
+
+test("peakBars: sóng âm thật theo đoạn in–out (lặp thì quấn vòng), mỗi vạch 3 px", () => {
+  const p = { dur: 4, peaks: [0, 0.5, 1, 0.25] };
+  const bars = T.peakBars(p, { in: 1, len: 2, loop: false }, 6);
+  assert.deepStrictEqual(bars, [0.5, 1]);
+  assert.deepStrictEqual(T.peakBars(p, { in: 3, len: 2, loop: true }, 6), [0.25, 0]);
+});
+
+test("#92 B-roll hiện trên hàng video chồng (chưa có track thì hàng B-roll), xoá → broll.remove", () => {
+  const E = { ...edit(), broll: [{ t0: 1, t1: 2, src: "/m/b.mp4", in: 0 }] };
+  assert.deepStrictEqual(T.rowsOf(E).map((r) => r.name), ["Chữ", "Phụ đề", "B-roll", "Video", "Hiệu ứng", "Âm thanh"]);
+  assert.deepStrictEqual(T.manual(E, { track: "br", index: 0, remove: true }).op, { op: "broll.remove", index: 0 });
+});

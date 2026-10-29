@@ -50,6 +50,20 @@ OPS_SPEC = """Thao tác hợp lệ (schema thật của server, mốc giờ tín
 - {"op": "text.update", "index": i, ...} · {"op": "text.remove", "index": i}
 - {"op": "fx.add", "t0": s, "t1": s, "block": "<tên khối motion.md>", "params": {}} · {"op": "fx.update", "index": i, ...} · {"op": "fx.remove", "index": i}
 - {"op": "audio.set", "music": "<id nhạc>", "volume_db": 0, "duck": true, "whoosh": false, "chime": false}
+  (thao tác cũ, vẫn dùng được: sửa mục nhạc đầu tiên / mục whoosh bám chỗ nối / chime bám CTA trong edit.sounds)
+- Track (#143, edit.tracks): {"op": "track.add", "kind": "audio" | "text" | "overlay", "name": "..."}
+  · {"op": "track.set", "id": "audio-1", "muted": true, "locked": false, "volume_db": -3} · {"op": "track.remove", "id": "..."}
+- Mục tiếng trên track âm thanh (edit.sounds, index theo danh sách đó):
+  {"op": "audio.add", "src": "<id trong catalog âm thanh, vd bell-ding, pop-1, whoosh-soft, music-...>", "t0": s,
+   "volume_db": 0, "track": "audio-1"}  (SFX đặt đúng mốc; nhạc nền thêm "kind": "music" — tự lặp, tự hạ khi có thoại)
+  {"op": "audio.update", "index": i, "volume_db": dB, "t0": s, "fade_in": s, "fade_out": s, "duck": true, "out": s}
+  · {"op": "audio.remove", "index": i}. volume_db là mức so với chuẩn (nhạc 18 dB, SFX 12 dB dưới giọng).
+  "nhạc nhỏ lại" = audio.update mục nhạc, volume_db hiện tại −4; "thêm tiếng ting ở chỗ CTA" = audio.add bell-ding,
+  t0 = t0 của chữ CTA
+- Ảnh / video chồng (B-roll, picture-in-picture) trên track video chồng (edit.overlays; chưa có track thì tự thêm):
+  {"op": "overlay.add", "src": "<đường dẫn file ảnh / video trong Thư viện>", "t0": s, "t1": s, "x": 0.5, "y": 0.5,
+   "w": 0.4, "opacity": 1, "fade_in": 0.2, "fade_out": 0.2}  (x, y = tâm, w = bề rộng, theo tỉ lệ khung 0..1;
+   B-roll phủ kín khung: w 1) · {"op": "overlay.update", "index": i, ...} · {"op": "overlay.remove", "index": i}
 - {"op": "sfx.add", "id": "<id SFX catalog>", "at": s} · {"op": "sfx.remove", "index": i}  (thường dùng mục sfx-* của thư viện)
 - {"op": "undo"}  (lùi một thao tác)
 - {"op": "clip.reframe", "index": i, "scale": 1.0..1.15, "x": 0..1, "y": 0..1}  (đổi cỡ tĩnh cả clip, x/y = tâm; không phải zoom)
@@ -330,7 +344,22 @@ def summary(edit) -> dict:
     return {'clips': len(edit.clips), 'music': edit.audio.music, 'caption_style': edit.caption_style,
             'captions': len(edit.captions), 'template': SR.template_of(edit.meta),
             'texts': [{'index': i, 'text': t.text, 'pos': t.pos, 't0': t.t0, 't1': t.t1}
-                      for i, t in enumerate(edit.texts)]}
+                      for i, t in enumerate(edit.texts)],
+            'tracks': [f'{t.id}{" (tắt)" if t.muted else ""}' for t in edit.tracks],  # #143
+            'sounds': [{'index': i, 'src': s.src, 'kind': s.kind, 't0': s.t0, 'volume_db': s.volume_db, 'track': s.track}
+                       for i, s in enumerate(edit.sounds)],
+            'overlays': len(edit.overlays)}
+
+
+OVERLAY_ASK = re.compile(r'b-?roll|ảnh|chồng|lồng hình|picture|pip|hình phụ')
+MEDIA_EXT = ('.jpg', '.jpeg', '.png', '.webp', '.mp4', '.mov')
+
+
+def media_block(library: Path, limit: int = 30) -> str:
+    """Ảnh / video trong Thư viện (mới nhất trước) để agent chọn src cho overlay.add (#143)."""
+    files = sorted((p for p in library.glob('*') if p.suffix.lower() in MEDIA_EXT and p.is_file()),
+                   key=lambda p: p.stat().st_mtime, reverse=True)[:limit] if library.is_dir() else []
+    return '## Ảnh / video trong Thư viện (src cho overlay.add)\n' + ('\n'.join(f'- {p}' for p in files) or '(trống)')
 
 
 def sentences(text: str) -> list[str]:
@@ -582,6 +611,8 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 ctx, sel['ids'] = plan_context(folder, meta, sel['ids'], text)
             else:
                 ctx = context(folder, meta)
+            if OVERLAY_ASK.search(text.lower()):
+                ctx += '\n\n' + media_block(library)
             answer = await run_agent(build_prompt(read_chat(edit_id), feedback, round_, ctx), {}, model)
             try:
                 reply = AI.extract_json(answer)

@@ -916,6 +916,8 @@
                   <button class="icon-btn sm" id="btnTlSplit" title="Tách clip tại đầu phát"><i data-lucide="scissors"></i></button>
                   <button class="icon-btn sm" id="btnTlDel" title="Xóa khối đang chọn (Delete)"><i data-lucide="trash-2"></i></button>
                   <button class="icon-btn sm is-active" id="btnTlMagnet" title="Hút vào mép khối và đầu phát"><i data-lucide="magnet"></i></button>
+                  <span class="tsep"></span>
+                  <button class="btn btn-ghost sm tl-add" id="btnTlAddTrack" type="button" title="Thêm track Video chồng, Chữ hoặc Âm thanh" aria-expanded="false"><i data-lucide="plus"></i><span>Thêm track</span></button>
                   <span class="grow"></span>
                   <span class="mono tl-time" id="paTlTotal" title="Đầu phát / độ dài sau khi dựng"></span>
                   <span class="grow"></span>
@@ -937,9 +939,16 @@
                   <label class="switch"><span>Hiện vệt đường đi</span><input type="checkbox" id="paCurTrailOn" checked /></label>
                   <label class="switch" title="Bấm hoặc kéo chuột giữa lúc agent diễn: thôi diễn, áp ngay phần còn lại"><span>Dừng khi tôi chạm chuột</span><input type="checkbox" id="paCurStopOn" /></label>
                 </div>
+                <div class="hk-pop track-pop hidden" id="paTrackPop" role="menu">
+                  <div class="hd"><i data-lucide="plus"></i>Thêm track</div>
+                  <button class="tp-item" type="button" role="menuitem" data-add-track="overlay"><i data-lucide="layers"></i><span><b>Video chồng</b>Ảnh, B-roll, hình trong hình</span></button>
+                  <button class="tp-item" type="button" role="menuitem" data-add-track="text"><i data-lucide="type"></i><span><b>Chữ</b>Thêm một lớp chữ</span></button>
+                  <button class="tp-item" type="button" role="menuitem" data-add-track="audio"><i data-lucide="audio-lines"></i><span><b>Âm thanh</b>Nhạc, hiệu ứng âm thanh, lồng tiếng</span></button>
+                </div>
                 <div class="tl-lock hidden" id="paTlLock" role="status"><i data-lucide="lock"></i><span>Agent đang dựng · bấm Bỏ qua để sửa ngay</span><span class="grow"></span><button class="btn btn-ghost sm" id="btnTlHurry" type="button" title="Áp ngay mọi thao tác agent còn chờ, rồi sửa tay">Bỏ qua</button></div>
-                <div class="tl-grid">
-                  <div class="tl-labels">
+                <div class="tl-props hidden" id="paTlProps"></div>
+                <div class="tl-grid" id="paTlGrid">
+                  <div class="tl-labels" id="paTlLabels">
                     <div class="rh"></div>
                     <div data-track="txt"><i data-lucide="type"></i>Chữ</div>
                     <div data-track="cap"><i data-lucide="captions"></i>Phụ đề</div>

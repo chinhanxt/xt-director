@@ -99,7 +99,7 @@ def test_six_ops_build_edit_and_two_undos_return_state_after_op_four(api, clips)
     assert (edit['clips'][1]['in'], edit['clips'][1]['out']) == (0.5, 2.5)
     assert edit['joins'] == [{'type': 'fade'}]
     assert edit['captions'][0]['text'] == 'Xin chào' and edit['captions'][0]['words'][1]['w'] == 'chào'
-    assert edit['texts'] == [{'t0': 0, 't1': 2, 'text': 'Giảm 50%', 'style': {}, 'pos': 'top'}]
+    assert edit['texts'] == [{'t0': 0, 't1': 2, 'text': 'Giảm 50%', 'style': {}, 'pos': 'top', 'track': 'text-1'}]  # #143: chữ nằm trên track chữ đầu
 
     folder = server.DATA / 'post' / eid
     assert json.loads((folder / 'edit.json').read_text()) == edit

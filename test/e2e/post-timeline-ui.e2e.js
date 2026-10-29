@@ -245,7 +245,7 @@ async function main() {
       await waitFor(`document.querySelectorAll('#paTlTracks .tc.v').length===3`);
       const s = await ev(`return {tracks:[...document.querySelectorAll('#paTlTracks .track')].map(t=>t.dataset.track), labels:[...document.querySelectorAll('.tl-labels [data-track]')].map(t=>t.textContent.trim()),
         thumbs:[...document.querySelectorAll('#paTlTracks .tc.v video')].map(v=>v.getAttribute('src')), ruler:document.querySelectorAll('#paTlTracks .ruler span').length,
-        head:Boolean(document.querySelector('#paTlHead')), joints:document.querySelectorAll('#paTlTracks .joint-mk').length, waves:document.querySelectorAll('#paTlTracks .tc.au svg.wave').length,
+        head:Boolean(document.querySelector('#paTlHead')), joints:document.querySelectorAll('#paTlTracks .joint-mk').length, waves:document.querySelectorAll('#paTlTracks .tc.v svg.wave').length,
         player:document.querySelectorAll('#paPlayerCard hyperframes-player').length, total:document.querySelector('#paTlTotal').textContent}`);
       assert.deepStrictEqual(s.tracks, ["txt", "cap", "vid", "fx", "au"]);
       assert.deepStrictEqual(s.labels, ["Chữ", "Phụ đề", "Video", "Hiệu ứng", "Âm thanh"]);
@@ -299,7 +299,7 @@ async function main() {
       assert.strictEqual(s.fx, 1);
       assert.deepStrictEqual(s.plans, ["CTA giỏ hàng"], "kế hoạch đã áp thì bỏ viền đứt");
       assert.ok(Math.abs(s.cap1 / s.pps - 1.02) < 0.01, `câu 2 dài ${s.cap1 / s.pps}s`);
-      assert.strictEqual(s.join, "Hòa 0,25 s");
+      assert.strictEqual(s.join, "Mờ chéo"); // tên kiểu nối theo JOIN_NAME (#120)
       if (OUT) {
         await sleep(Math.max(0, 10500 - (Date.now() - recStart)));
         await send("Page.stopScreencast");
