@@ -215,7 +215,7 @@ async def test_jobs_rejects_role_the_template_does_not_use_or_too_many(api):
             {"role": "prod", "path": "/files/uploads/bag.jpg"}, {"role": "prod", "path": "/files/uploads/glasses.jpg"}]})
     assert extra.status_code == 422
     assert extra.json()["detail"] == "Mẫu «Nhiều góc» không dùng ảnh Trang phục, Sản phẩm"
-    assert many.status_code == 422 and many.json()["detail"] == "Mẫu «Infographic tính năng» nhận tối đa 1 ảnh Sản phẩm"
+    assert many.status_code == 422 and many.json()["detail"] == "Mẫu «Thông tin SP» nhận tối đa 1 ảnh Sản phẩm"
     assert calls() == []
 
 
@@ -727,9 +727,9 @@ def test_edit_and_swap_templates_are_short_vietnamese_aidancing_templates():
     sys.path.insert(0, str(ROOT))
     import image_gen as G
     by = {t["id"]: t for t in G.load_templates()}
-    assert by["edit"]["aidancing"] == "EDIT_IMAGE" and by["edit"]["needs"] == ["char"] and by["edit"]["group"] == "video"
+    assert by["edit"]["aidancing"] == "EDIT_IMAGE" and by["edit"]["needs"] == ["char"] and by["edit"]["group"] == "nguoi-mau"
     assert by["swap"]["aidancing"] == "OUTFIT_SWAP" and by["swap"]["needs"] == ["char", "outfit"]
-    assert by["swap"]["max"] == {"char": 1, "outfit": 1} and by["swap"]["group"] == "video"
+    assert by["swap"]["max"] == {"char": 1, "outfit": 1} and by["swap"]["group"] == "nguoi-mau"
     assert not [t for t in by.values() if t.get("aidancing") and t["id"] not in ("edit", "swap")]
     scene = "Thay thế trang phục của nhân vật trong ảnh 1 bằng áo sơ mi trong ảnh 2, giữ nguyên mặt và nền."
     assert G.validate_writer({"scene": scene, "summary_vi": "Đổi áo", "rubric": dict.fromkeys(G.RUBRIC, 1)}, 2, False,
