@@ -13,7 +13,7 @@ async function verify(page, expected) {
   const cookies = await page.context().cookies(URL_STUDIO);
   config.loggedIn ||= cookies.some(cookie => ['SID', '__Secure-1PSID', '__Secure-3PSID'].includes(cookie.name) && cookie.value);
   const account = identity(config);
-  if (!account || account.id !== expected || !page.url().startsWith(URL_STUDIO)) throw new Error('account_identity');
+  if (!account || (expected && account.id !== expected) || !page.url().startsWith(URL_STUDIO)) throw new Error('account_identity');
   return account;
 }
 
