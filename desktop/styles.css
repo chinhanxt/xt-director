@@ -1740,3 +1740,8 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
   .m-agent .caret { animation: none; }
   .op.act.fresh, .sug-panel { animation: none; }
 }
+/* #152: dòng chờ AI viết prompt có nút Dừng / Viết lại bằng AI */
+#view-image .vi-sum > .btn { flex-shrink: 0; margin-top: -3px; }
+#view-image .vi-sum small { color: var(--muted); }
+#view-image .opts { flex-wrap: wrap; row-gap: 8px; }
+#view-image .opts .chk + .chk { margin-left: 0; }
