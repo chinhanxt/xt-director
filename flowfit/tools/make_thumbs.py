@@ -67,10 +67,28 @@ JOIN_A, JOIN_B = 'nguoi-midi', 'sp-tui'  # chuyển cảnh nối hai ảnh nền
 LIEN_A, LIEN_B = 'nguoi-blazer', 'sp-dong-ho'
 STILL = {'fade-through': 2, 'flash': 2}  # khung tĩnh trước lúc phủ kín (khung giữa của hai kiểu này trắng trơn)
 FX_SRC = 'nguoi-somi'
-CLIP_LEN = 4.0
+CLIP_LEN = 6.0
 SHADE = {'H06', 'H08'}  # hook chữ vàng kim / chữ có chân: tối nửa trên ảnh nền pastel cho dễ đọc
 THUMB_CAPTION_SCALE = 1.6  # phụ đề nhỏ phóng to nhất cho phép (post_hf: 0,8–1,6) để đọc được ở cỡ thumb
 BIG_CAPTION = {'K05'}  # kiểu chữ to sẵn: giữ cỡ gốc
+# #141: chữ chèn (không phải hook) theo nhóm, phụ đề, phong cách, âm thanh — ảnh nền đều ở thumb-src/
+TEXT_SRC = {'Nhãn': 'sp-son', 'Nhãn giá': 'sp-giay', 'Chú thích': 'sp-ao-moc', 'Gạch đầu dòng': 'sp-noi-chien',
+            'Tiêu đề chương': 'nguoi-len', 'CTA cuối': 'sp-tui'}
+CAP_SRC = ('nguoi-midi', 'nguoi-somi', 'nguoi-len', 'nguoi-blazer', 'sp-tui', 'sp-dong-ho')
+CAP_LINE = 'vải rủ mát lắm luôn'
+KIEU_SRC = {'kieu-tiktok-nhanh': 'nguoi-len', 'kieu-lookbook': 'nguoi-midi', 'kieu-review': 'nguoi-somi',
+            'kieu-unbox': 'sp-tui', 'kieu-sale-gap': 'sp-giay', 'kieu-vlog': 'nguoi-len', 'kieu-truoc-sau': 'sp-ao-moc',
+            'kieu-tutorial': 'sp-noi-chien', 'kieu-sang-trong': 'sp-dong-ho', 'kieu-vui-tuoi': 'nguoi-blazer',
+            'kieu-ke-chuyen': 'nguoi-midi'}
+KIEU_LINE = {'kieu-tutorial': 'bước một bật máy', 'kieu-sale-gap': 'chỉ hôm nay thôi'}
+AU_SRC = {'Nhạc vui · sale': 'sp-giay', 'Nhạc chill · review': 'nguoi-len', 'Nhạc sang': 'sp-dong-ho',
+          'Nhạc điện ảnh': 'nguoi-midi', 'SFX nối · lộ': 'bg-pho', 'SFX sale': 'sp-tui', 'SFX nhãn · review': 'sp-son',
+          'SFX vui': 'sp-ao-moc', 'SFX điện ảnh': 'nguoi-blazer', 'Kho SFX · lướt, chuyển': 'bg-pho',
+          'Kho SFX · hiện, pop': 'sp-son', 'Kho SFX · click': 'sp-dong-ho', 'Kho SFX · thông báo, ting': 'sp-tui',
+          'Kho SFX · thành công': 'sp-giay', 'Kho SFX · lỗi': 'sp-ao-moc', 'Kho SFX · gõ phím': 'sp-noi-chien',
+          'Kho SFX · va chạm': 'nguoi-blazer', 'Kho SFX · nhạc ngắn': 'nguoi-midi',
+          'Kho SFX · giấy, xu, văn phòng': 'nguoi-somi', 'Kho SFX · không khí': 'nguoi-len'}
+AU = (120, 120)  # ô vuông nhỏ cạnh tên nhạc / SFX
 
 # ─── chung ────────────────────────────────────────────────────────────────────
 
@@ -235,6 +253,36 @@ def mau_edit(it: dict, work: Path) -> post_edit.Edit:
     return e
 
 
+def kieu_edit(it: dict, work: Path) -> post_edit.Edit:
+    """Phong cách (#141): như mẫu Hậu kỳ trên một ảnh nền, phụ đề + hook theo ops của mục (fx toàn video cũng vẽ)."""
+    c = src_clip(KIEU_SRC[it['id']], work, shade=hook_preset_of(it) in SHADE)
+    c.out = 3.0
+    e = post_edit.Edit(id=it['id'], clips=[c])
+    for op in resolve([o for o in it['ops'] if o['op'] != 'join.set'], 5.0):
+        if op['op'] == 'caption.from_words':
+            e.caption_style = {**e.caption_style, 'style': op['style'],
+                               'scale': 1.0 if op['style'] in BIG_CAPTION else THUMB_CAPTION_SCALE}
+            e.captions = [caption(KIEU_LINE.get(it['id'], CAP_LINE), 0.2, 3.0)]
+        elif op['op'] == 'text.add' and op['style'].get('role') == 'hook':
+            e.texts.append(post_edit.Text(t0=op['t0'], t1=op['t1'], text=op['text'], pos=op['pos'], style=op['style']))
+        elif op['op'] == 'fx.add' and op['t0'] < 1.3 < op['t1'] + 3:
+            e.fx.append(post_edit.Fx(t0=min(op['t0'], 1.0), t1=3.0, block=op['block']))
+    return e
+
+
+def audio_thumb(it: dict, out: Path):
+    """Ô âm thanh (#141, không cần trình duyệt): ảnh nền thumb-src tối đi + dạng sóng thật của file CC0."""
+    import audio_bed
+    sid = AU_SRC[it['group']]
+    snd = audio_bed.LIBRARY / audio_bed.catalog()[it['preview']]['file']
+    w, h = AU
+    ffmpeg('-i', str(SRC / f'{sid}.jpg'), '-t', '20', '-i', str(snd), '-filter_complex',
+           f'[0]{cover((w, h), 0.4)},eq=brightness=-0.18:saturation=0.8[bg];'
+           f'[1]aformat=channel_layouts=mono,showwavespic=s={w - 16}x{h // 2}:colors=white[wv];'
+           f'[bg][wv]overlay=8:{h // 4}', '-frames:v', '1', '-q:v', '5', str(out))
+    return sid
+
+
 def hook_preset(it: dict) -> str:
     return it['ops'][0]['style']['preset']
 
@@ -250,10 +298,20 @@ def render_all(only: set[str]):
     for it in items:
         if only and it['id'] not in only:
             continue
+        if it.get('off') or it['tab'] == 'nhanh':
+            continue
         if it['tab'] == 'mau':
             jobs.append((it, 'mau'))
+        elif it['tab'] == 'kieu':
+            jobs.append((it, 'kieu'))
         elif it['tab'] == 'chu' and it.get('group') == 'Hook':
             jobs.append((it, 'hook'))
+        elif it['tab'] == 'chu':
+            jobs.append((it, 'text'))
+        elif it['tab'] == 'phu-de':
+            jobs.append((it, 'caption'))
+        elif it['tab'] == 'am-thanh':
+            jobs.append((it, 'audio'))
         elif it['tab'] == 'chuyen':
             jobs.append((it, 'join'))
         elif it['tab'] == 'hieu-ung':
@@ -281,6 +339,35 @@ def render_one(it: dict, kind: str, work: Path) -> tuple[list[str], list[str]]:
             pngs, tmp = snapshot(e, [1.3])
             save_small(pngs[0], OUT / f'{name}.jpg', CARD)
             return [MAU[name][0]], [f'{name}.jpg']
+        if kind == 'kieu':
+            e = kieu_edit(it, work)
+            pngs, tmp = snapshot(e, [1.3])
+            save_small(pngs[0], OUT / f'{name}.jpg', CARD)
+            return [KIEU_SRC[name]], [f'{name}.jpg']
+        if kind == 'audio':
+            sid = audio_thumb(it, OUT / f'{name}.jpg')
+            return [sid], [f'{name}.jpg']
+        if kind == 'text':
+            sid = TEXT_SRC[it['group']]
+            op = it['ops'][0]
+            e = post_edit.Edit(id=name, clips=[src_clip(sid, work, shade=True)],
+                               texts=[post_edit.Text(t0=0.2, t1=3.0, text=op['text'], pos=op['pos'], style=op['style'])])
+            pngs, tmp = snapshot(e, [1.4])
+            save_small(pngs[0], OUT / f'{name}.jpg', TILE, crop_top=0.72 if op['pos'] == 'bottom' else 0.5)
+            return [sid], [f'{name}.jpg']
+        if kind == 'caption':
+            style = it.get('style') or 'K01'
+            sid = CAP_SRC[int(style[1:]) % len(CAP_SRC)]
+            cs = {'style': style, 'scale': 1.0 if style in BIG_CAPTION else THUMB_CAPTION_SCALE}
+            if style == 'K03':
+                cs['keywords'] = ['mát lắm']
+            cap = caption(CAP_LINE, 0.2, 3.0)
+            if style == 'K12':
+                cap.tr = 'so soft and cool'
+            e = post_edit.Edit(id=name, clips=[src_clip(sid, work, shade=True)], captions=[cap], caption_style=cs)
+            pngs, tmp = snapshot(e, [1.4])
+            save_small(pngs[0], OUT / f'{name}.jpg', TILE, crop_top=0.5 if style == 'K05' else 0.8)
+            return [sid], [f'{name}.jpg']
         if kind == 'hook':
             sid = HOOK_SRC[hook_preset(it)]
             op = it['ops'][0]
@@ -290,8 +377,10 @@ def render_one(it: dict, kind: str, work: Path) -> tuple[list[str], list[str]]:
             save_small(pngs[0], OUT / f'{name}.jpg', TILE, crop_top=0.12)
             return [sid], [f'{name}.jpg']
         if kind == 'fx':
-            e = post_edit.Edit(id=name, clips=[src_clip(FX_SRC, work)],
-                               fx=[post_edit.Fx(t0=0.5, t1=0.5 + it['dur'], block=it['block'])])
+            src = src_clip(FX_SRC, work)
+            src.out = max(CLIP_LEN, 0.5 + it['dur'] + 0.2)
+            src.dur = src.out
+            e = post_edit.Edit(id=name, clips=[src], fx=[post_edit.Fx(t0=0.5, t1=0.5 + it['dur'], block=it['block'])])
             # 9 khung qua khối (đỉnh hiệu ứng ở giữa): ảnh tĩnh = khung giữa, rê chuột = webp động
             times = [0.5 + it['dur'] * k / 8 for k in range(9)]
             pngs, tmp = snapshot(e, times)

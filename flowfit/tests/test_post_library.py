@@ -147,7 +147,7 @@ def test_expand_use_like_dropping_a_tile():
 def test_library_brief_lists_items_in_both_prompts_and_stays_small():
     brief = post_library.brief()
     assert 'chu-hook Hook' in brief and 'K01 Karaoke' in brief and 'mau-thu-do' in brief and 'nhac-cozy-acoustic' in brief
-    assert 'K16' not in brief and len(brief) < 6000  # #141: ~150 mục, mỗi mục id + 1 cách gọi
+    assert 'K16' not in brief and len(brief) < 6500  # #141: ~240 mục, mỗi mục id + 1 cách gọi, kho SFX chỉ nêu họ id
     assert brief in post_agent.build_prompt([{'role': 'user', 'text': 'thêm hook'}], '', 1, '')
     assert brief in skill_router.light_prompt('thêm hook', [], {}, post_agent.OPS_SPEC)
 
@@ -156,13 +156,12 @@ THUMBS = ROOT.parent / 'desktop' / 'assets' / 'thumbs'
 
 
 def test_library_tiles_have_real_small_thumbnails():
-    """#134: Mẫu, Chuyển cảnh, Hiệu ứng, Hook H01–H08 có ảnh mẫu thật (make_thumbs.py), ≤ 80 KB; chuyển cảnh / hiệu
-    ứng thêm webp động khi rê chuột."""
+    """#134, #141: mọi mục hiện trên thư viện (trừ gợi ý nhanh, mục tắt) có ảnh mẫu tự dựng (make_thumbs.py), ≤ 80 KB;
+    chuyển cảnh / hiệu ứng thêm webp động khi rê chuột."""
     def wants(it):
-        return it['tab'] in ('mau', 'chuyen', 'hieu-ung') or (it['tab'] == 'chu' and it.get('group') == 'Hook')
+        return it['tab'] != 'nhanh' and not it.get('off')
     items = [it for it in LIB['items'] if wants(it)]
     assert len([it for it in items if it['tab'] == 'mau']) == 13
-    assert len([it for it in items if it['tab'] == 'chu']) == 8
     for it in items:
         assert it.get('thumb') == f"{it['id']}.jpg", it['id']
         files = [it['thumb']] + ([it['anim']] if it['tab'] in ('chuyen', 'hieu-ung') else [])

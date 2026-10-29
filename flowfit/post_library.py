@@ -138,6 +138,8 @@ def brief() -> str:
     lines = []
     for tab in [t[0] for t in lib['tabs']] + ['nhanh']:
         items = [it for it in lib['items'] if it['tab'] == tab and not it.get('off')]
+        kho = [it for it in items if str(it.get('group') or '').startswith('Kho SFX')]  # 92 SFX còn lại: chỉ nêu họ id
+        items = [it for it in items if it not in kho]
         if not items:
             continue
         styles = [it for it in items if it.get('style')]
@@ -145,6 +147,9 @@ def brief() -> str:
         if styles:
             rest.append('kiểu ' + ', '.join(f"{it['style']} {it['name']}" for it in styles)
                         + ' (chưa có phụ đề thì thả kiểu = tạo phụ đề kiểu đó)')
+        if kho:
+            fams = list(dict.fromkeys(it['preview'].rstrip('0123456789s').rstrip('-').split('-')[0] for it in kho))
+            rest.append(f'kho {len(kho)} SFX CC0: sfx-<id catalog> ({", ".join(f + "-*" for f in fams)})')
         lines.append(f'- {names[tab]}: ' + ' · '.join(rest))
     return ('## Thư viện (ưu tiên `use`; chỉ viết `ops` thô cho việc thư viện không có: cắt, xoá, sửa chữ)\n'
             + '\n'.join(lines)

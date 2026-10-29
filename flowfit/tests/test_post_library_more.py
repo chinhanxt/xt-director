@@ -237,3 +237,15 @@ def test_edit_style_presets_apply_on_one_and_four_clips():
                 if isinstance(op, post_edit.CaptionFromWords):
                     op = op.model_copy(update={'words': words})
                 x = post_edit.apply(x, op)
+
+
+def test_audio_tab_has_every_cc0_sound_with_clear_src_for_143():
+    """chinhan 29/10: tab Âm thanh có đủ 15 nhạc + 113 SFX CC0 trong assets/audio/cc0, mục nào cũng nghe thử được."""
+    sounds = audio_bed.catalog()
+    au = [it for it in post_library.library()['items'] if it['tab'] == 'am-thanh']
+    assert {it['preview'] for it in au} == set(sounds) and len(sounds) == 128
+    for it in au:
+        assert it['src'] == sounds[it['preview']]['file'] and (audio_bed.LIBRARY / it['src']).is_file(), it['id']
+    groups = list(dict.fromkeys(it['group'] for it in au))
+    assert len(groups) == len(set(groups))  # mỗi nhóm liền một khối trên UI
+    assert (audio_bed.LIBRARY / 'LICENSES.md').read_text().count('CC0') > 3

@@ -258,8 +258,9 @@ def self_check(edit, words: bool, text: str = '') -> list[str]:
         if types[i] not in ('cut', 'lien') and types[i] == types[i + 1] == types[i + 2]:
             out.append(f'kiểu nối {types[i]} lặp 3 lần liền (chỗ nối {i}–{i + 2}): đổi chỗ {i + 1} sang kiểu khác')
             break
-    if types.count('zoom') > 1:
-        out.append(f'zoom {types.count("zoom")} lần (tối đa 1): đổi các chỗ zoom sau sang fade / blur / light-leak')
+    for once in ('zoom', 'spin'):
+        if types.count(once) > 1:
+            out.append(f'{once} {types.count(once)} lần (tối đa 1): đổi các chỗ {once} sau sang fade / blur / light-leak')
     return out
 
 
