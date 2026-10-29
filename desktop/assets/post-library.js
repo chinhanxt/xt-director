@@ -226,7 +226,8 @@
     const box = $("#paQuickHien");
     if (!box) return;
     const chips = st.lib?.chips || [];
-    const html = chips.map((c, i) => `<span class="chip" data-chip="${i}" title="Làm ngay, không gọi AI">${esc(c.label)}</span>`).join("");
+    // chip `chat` (#121 "Dựng chuyên nghiệp"): gửi câu cho agent; chip `item`: làm ngay, không gọi AI
+    const html = chips.map((c, i) => `<span class="chip" data-chip="${i}" title="${c.chat ? "Agent dựng trọn video một lượt" : "Làm ngay, không gọi AI"}">${esc(c.label)}</span>`).join("");
     if (box.dataset.html !== html) (box.dataset.html = html), (box.innerHTML = html);
   }
 
@@ -284,6 +285,7 @@
 
   function chip(i) {
     const c = (st.lib?.chips || [])[i];
+    if (c?.chat) return pa()?.sendChat(c.chat);
     if (c) run(c.item, c.at);
   }
 

@@ -1,5 +1,7 @@
 {
-  "_doc": "Luật cứng của bộ chọn skill (skill_router.py tầng 1). when: cut (kind trong analysis.json cuts) + at head|tail|mid|any + min giây; hoặc template (meta.template / meta.skill); hoặc caption_style (caption_style.style); hoặc clips (số clip tối thiểu). recipes: id công thức trong recipes/ hoặc audio/.",
+  "_doc": "Luật cứng của bộ chọn skill (skill_router.py tầng 1). when: cut (kind trong analysis.json cuts) + at head|tail|mid|any + min giây; hoặc template (meta.template / meta.skill); hoặc caption_style (caption_style.style); hoặc clips (số clip tối thiểu). recipes: id công thức trong recipes/ hoặc audio/. pro_pass (#121): tin chat khớp nguyên cụm → lượt dựng chuyên nghiệp (_pro-pass.md); first: chỉ tin đầu của bản dựng, always: lúc nào cũng vậy (nút Dựng chuyên nghiệp).",
+  "pro_pass": {"first": ["dựng", "làm đẹp", "edit", "hoàn thiện", "làm video"],
+               "always": ["dựng chuyên nghiệp", "dựng trọn", "làm đẹp cả", "edit chuyên nghiệp"]},
   "rules": [
     {"id": "still-head", "when": {"cut": "still", "at": "head", "min": 0.4}, "recipes": ["R-cut-dead-air"]},
     {"id": "still-tail", "when": {"cut": "still", "at": "tail", "min": 0.4}, "recipes": ["R-cut-dead-air"]},

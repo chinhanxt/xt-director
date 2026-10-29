@@ -148,7 +148,7 @@ def test_big_request_goes_to_big_model_with_only_selected_recipes(api, fakes):
     fakes['routes'] = [route('plan', ['R-pace-music-cut', 'R-hook-text', 'khong-co-id'], [], 'Dựng lại.')]
     fakes['replies'] = [reply('Thêm hook.', [{'op': 'text.add', 't0': 0, 't1': 1.5, 'text': 'Lookbook', 'pos': 'top'}])]
     fakes['verdicts'] = [{'pass': True, 'issues': ''}]
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng lại cả video kiểu lookbook'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'làm lại cả video kiểu lookbook'})
     evs = wait_agent(server, eid)
 
     assert evs[-1]['event'] == 'done' and len(fakes['agent']) == 1
@@ -259,7 +259,7 @@ def test_wants_light_only_for_short_or_small_edit_messages():
     assert len(long_small) > 80 and SR.wants_light(long_small)
 
 
-LONG = ('Dựng lại cả video theo mẫu lookbook: mở bằng cảnh xoay váy, cắt theo nhịp nhạc, '
+LONG = ('Làm lại cả video theo mẫu lookbook: mở bằng cảnh xoay váy, cắt theo nhịp nhạc, '
         'thêm chữ giá ở giữa và kết bằng lời nhắc bấm giỏ hàng')
 
 
@@ -313,3 +313,11 @@ def test_direct_route_use_library_item_applies_with_item_on_op_event(api, fakes)
     ops = [e['data'] for e in evs if e['event'] == 'op' and e['data']['rev'] > 1]
     assert [(d['op']['op'], d['op']['t1'], d['item'], d['use']) for d in ops] == [('text.add', 2.1, 'chu-hook', 0)]
     assert 'chu-hook Hook' in fakes['light'][0]['prompt']
+
+
+def test_pro_pass_trigger_first_message_or_explicit():
+    assert SR.pro_pass('dựng video bán set bikini này', first=True)
+    assert SR.pro_pass('Làm đẹp giúp mình', first=True) and SR.pro_pass('edit giúp', first=True)
+    assert not SR.pro_pass('thêm hook', first=True) and not SR.pro_pass('bỏ nhạc', first=True)
+    assert not SR.pro_pass('dựng', first=False)  # tin chỉnh sau: đường nhanh như cũ
+    assert SR.pro_pass('Dựng chuyên nghiệp video này', first=False)  # nút gợi ý: lúc nào cũng pro pass

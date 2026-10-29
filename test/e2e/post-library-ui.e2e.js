@@ -407,7 +407,7 @@ async function main() {
       await ev(`document.querySelector('#paLibBody [data-item="nhac-cozy-acoustic"] [data-add]').click()`);
       await waitFor(`${TL}.edit.audio.music==='music-cozy-acoustic'`);
       const chips = await ev(`return [...document.querySelectorAll('#paQuickHien .chip')].map(c=>c.textContent.trim())`);
-      assert.deepStrictEqual(chips, ["Thêm hook", "Chữ to hơn", "Bỏ nhạc", "Tạo phụ đề"]);
+      assert.deepStrictEqual(chips, ["Dựng chuyên nghiệp", "Thêm hook", "Chữ to hơn", "Bỏ nhạc", "Tạo phụ đề"]);
       const n = opsCalls().length;
       await ev(`[...document.querySelectorAll('#paQuickHien .chip')].find(c=>c.textContent.trim()==='Bỏ nhạc').click()`);
       await waitFor(`${TL}.edit.audio.music===''`);
@@ -627,6 +627,17 @@ async function main() {
       await ev(`const c=document.querySelector('#paLibDuck'); c.checked=false; c.dispatchEvent(new Event('change',{bubbles:true}))`);
       await waitFor(`${LT}.edit.audio.duck===false`);
       assert.deepStrictEqual(opsCalls().slice(n), [{ ops: [{ op: "audio.set", duck: false }], by: "user" }]);
+    });
+
+    await check("#121: gợi ý Dựng chuyên nghiệp gửi một tin chat cho agent (router chuyển lượt dựng chuyên nghiệp), không gửi ops", async () => {
+      const n = opsCalls().length;
+      const before = fake.calls.filter((c) => c.kind === "chat").length;
+      await ev(`[...document.querySelectorAll('#paQuickHien .chip')].find(c=>c.textContent.trim()==='Dựng chuyên nghiệp').click()`);
+      for (let i = 0; i < 40 && chatCalls() === before; i++) await sleep(100);
+      const sent = fake.calls.filter((c) => c.kind === "chat").slice(before);
+      assert.strictEqual(sent.length, 1);
+      assert.strictEqual(sent[0].body.text, "Dựng chuyên nghiệp video này");
+      assert.strictEqual(opsCalls().length, n);
     });
 
     await check("#109: không lỗi JS", async () => assert.deepStrictEqual(errors, []));

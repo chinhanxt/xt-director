@@ -63,8 +63,9 @@ def test_library_only_uses_real_blocks_music_styles_and_templates():
     assert tpls == sorted(p.stem for p in (SKILLS / 'templates').glob('*.md')) and len(tpls) == 13
     assert {t[0] for t in LIB['tabs']} == {'nguon', 'chu', 'phu-de', 'hieu-ung', 'chuyen', 'am-thanh', 'mau'}
     by_id = {it['id']: it for it in items}
-    assert [c['label'] for c in LIB['chips']] == ['Thêm hook', 'Chữ to hơn', 'Bỏ nhạc', 'Tạo phụ đề']
-    assert all(c['item'] in by_id for c in LIB['chips'])
+    assert [c['label'] for c in LIB['chips']] == ['Dựng chuyên nghiệp', 'Thêm hook', 'Chữ to hơn', 'Bỏ nhạc', 'Tạo phụ đề']
+    assert all(c.get('item') in by_id or c.get('chat') for c in LIB['chips'])
+    assert LIB['chips'][0]['chat'] == 'Dựng chuyên nghiệp video này'  # #121: gửi chat, router chuyển pro pass
     assert by_id['nhanh-bo-nhac']['ops'] == [{'op': 'audio.set', 'music': ''}]
 
 
