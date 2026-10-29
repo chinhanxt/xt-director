@@ -61,6 +61,7 @@ class Caption(Model):
     t1: float = Field(ge=0)
     text: str
     words: list[Word] = []
+    tr: str = ''  # bản dịch chinhan đưa / duyệt (K12 song ngữ); trống = chỉ dòng tiếng Việt
 
 
 class Text(Model):

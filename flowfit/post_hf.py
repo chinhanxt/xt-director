@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import time
+import unicodedata
 from pathlib import Path
 from typing import Callable
 
@@ -24,9 +25,16 @@ FONTS = ROOT / 'assets' / 'fonts'
 RUNTIME = ROOT / 'vendor' / 'hyperframes' / 'hyperframe.runtime.min.js'  # @hyperframes/core 0.8.212, cho xem trước (#107)
 W, H, FPS = 1080, 1920, 24
 DRAFT_SCALE = 0.5  # bản nháp 540×960
-STYLES = ('K01', 'K02', 'K03', 'K05')  # kiểu phụ đề đã vẽ được (captions.md); kiểu khác rơi về K01
+OLD_STYLES = ('K01', 'K02', 'K03', 'K05')  # 4 kiểu đầu (#80): HTML giữ nguyên từng byte
+NEW_STYLES = ('K04', 'K06', 'K07', 'K08', 'K09', 'K10', 'K11', 'K12', 'K13', 'K14', 'K15')  # #117
+STYLES = OLD_STYLES + NEW_STYLES  # kiểu phụ đề đã vẽ được (captions.md); K16 (chờ mặt nạ) rơi về K01
 ACCENT = '#FFD400'
 WEIGHTS = {900: 'Black', 800: 'ExtraBold', 700: 'Bold', 600: 'SemiBold'}
+EXTRA_FONTS = {'K07': [('Be Vietnam Pro', 500, 'BeVietnamPro-Medium')],  # font riêng, chỉ chép khi kiểu đó dùng
+               'K10': [('Be Vietnam Pro', 400, 'BeVietnamPro-Regular')],
+               'K13': [('Pangolin', 400, 'Pangolin-Regular')]}
+K11_TILT = (-3, 2, -2, 3)  # góc nhãn sticker theo thứ tự nhóm (không ngẫu nhiên: render nào cũng như nhau)
+K14_BAR = '#FF2D55'
 CDN_GSAP = re.compile(r'<script src="https://cdn\.jsdelivr\.net/npm/gsap@[^"]*/gsap\.min\.js"></script>')
 ENV = {'HYPERFRAMES_TELEMETRY': '0', 'DO_NOT_TRACK': '1', 'HYPERFRAMES_SKIP_SKILLS': '1',
        'HYPERFRAMES_NO_UPDATE_CHECK': '1'}
@@ -79,6 +87,8 @@ def caption_parts(edit, warn: Callable[[str], None]) -> tuple[list[str], list[st
         style = 'K01'
     accent = edit.caption_style.get('accent') or ACCENT
     keywords = list(edit.caption_style.get('keywords') or [])
+    if style in NEW_STYLES:
+        return (*new_caption_parts(edit, style, accent, keywords), style)
     base = 'K01' if style == 'K03' else style
     markup, js = [], []
     for i, cap in enumerate(edit.captions):
@@ -120,6 +130,113 @@ def caption_parts(edit, warn: Callable[[str], None]) -> tuple[list[str], list[st
                       f'{num(max(cap.words[j].t0, cap.t0))});')
         js.append(f'tl.to("{sel}", {{opacity: 0, duration: 0.1, ease: "power2.in"}}, {num(max(cap.t0, cap.t1 - 0.1))});')
     return markup, js, style
+
+
+def graphemes(word: str) -> list[str]:
+    """Ký tự hiện được của một chữ (K07): chuẩn hoá NFC, dấu tổ hợp còn sót đi cùng ký tự gốc."""
+    out = []
+    for ch in unicodedata.normalize('NFC', word):
+        if out and unicodedata.combining(ch):
+            out[-1] += ch
+        else:
+            out.append(ch)
+    return out
+
+
+UNDERLINE = ('<svg class="ul" viewBox="0 0 100 10" preserveAspectRatio="none">'
+             '<path pathLength="100" d="M2 6 C 20 2, 40 9, 60 5 S 90 3, 98 6" /></svg>')
+
+
+def new_caption_parts(edit, style: str, accent: str, keywords: list[str]) -> tuple[list[str], list[str]]:
+    """Markup + GSAP cho K04, K06–K15 (#117). Mọi chuyển động trên tl; không lặp vô hạn, không phóng to lặp."""
+    markup, js = [], []
+    for i, cap in enumerate(edit.captions):
+        cid, sel, t0 = f'cap-{i}', f'#cap-{i}-in', cap.t0
+        marks = keyword_marks(cap.words, keywords) if keywords else set()
+        starts = [max(w.t0, t0) for w in cap.words]
+        if cap.words:
+            def word(j: int) -> str:
+                w = cap.words[j].w
+                inner = (''.join(f'<span class="c">{esc(g)}</span>' for g in graphemes(w)) if style == 'K07'
+                         else esc(w)) + (UNDERLINE if style == 'K13' and j in marks else '')
+                data = f' data-t="{esc(w)}"' if style == 'K10' else ''
+                return f'<span id="{cid}-w{j}" class="w{" kw" if j in marks else ""}"{data}>{inner}</span>'
+            body = '<br>'.join(' '.join(word(j) for j in line) for line in caption_lines(cap))
+        else:
+            body = esc(cap.text).replace('\n', '<br>')
+        if style == 'K08':
+            body = f'<span class="ln">{body}</span>'
+        if style == 'K12' and cap.tr.strip():
+            body += f'<span class="tr">{esc(cap.tr.strip())}</span>'
+        markup.append(f'<div id="{cid}" class="clip cap {style.lower()}" data-start="{num(t0)}" '
+                      f'data-duration="{num(max(cap.t1 - t0, 0.05))}" data-track-index="2"><div id="{cid}-in" '
+                      f'class="cap-in">{body}</div></div>')
+        at = num(t0)
+        if style in ('K04', 'K12', 'K10'):  # cả nhóm hiện mờ → nét
+            blur, dur = ('8px', 0.2) if style == 'K10' else ('6px', 0.15)
+            js.append(f'tl.fromTo("{sel}", {{opacity: 0, filter: "blur({blur})"}}, {{opacity: 1, filter: "blur(0px)", '
+                      f'duration: {num(dur)}, ease: "power2.out"}}, {at});')
+        elif style == 'K11':  # nhãn bật vào một lần, dừng ở góc nghiêng
+            js.append(f'tl.fromTo("{sel}", {{opacity: 0, scale: 0.85, rotation: 0}}, {{opacity: 1, scale: 1, '
+                      f'rotation: {K11_TILT[i % len(K11_TILT)]}, duration: 0.25, ease: "back.out(1.4)"}}, {at});')
+        elif style == 'K08':  # hộp quét trái → phải, chữ theo sau 0,05 s
+            js.append(f'tl.set("{sel}", {{opacity: 1}}, {at});')
+            js.append(f'tl.fromTo("{sel}", {{clipPath: "inset(-20% 100% -20% -4%)"}}, {{clipPath: "inset(-20% -4% -20% -4%)", '
+                      f'duration: 0.18, ease: "power2.out"}}, {at});')
+            js.append(f'tl.fromTo("{sel} .w", {{opacity: 0}}, {{opacity: 1, duration: 0.1}}, {num(t0 + 0.05)});')
+        elif style in ('K14', 'K15') or not cap.words:
+            js.append(f'tl.fromTo("{sel}", {{opacity: 0, y: 12}}, {{opacity: 1, y: 0, duration: 0.15, '
+                      f'ease: "power3.out"}}, {at});')
+        else:  # K06, K07, K09, K13: nhóm có sẵn, từng chữ hiện theo start
+            js.append(f'tl.set("{sel}", {{opacity: 1}}, {at});')
+        for j, w in enumerate(cap.words):
+            wsel, ws, we = f'#{cid}-w{j}', starts[j], max(w.t1, starts[j] + 0.04)
+            if style == 'K06':
+                js.append(f'tl.fromTo("{wsel}", {{opacity: 0, scale: 0.6}}, {{opacity: 1, scale: 1, duration: 0.2, '
+                          f'ease: "back.out(1.6)"}}, {num(ws)});')
+                if j not in marks:
+                    js.append(f'tl.set("{wsel}", {{color: "{accent}"}}, {num(ws)});')
+                    js.append(f'tl.set("{wsel}", {{color: "#FFFFFF"}}, {num(we)});')
+            elif style == 'K07':  # gõ đều trong khoảng nói của chữ; con trỏ ở ký tự vừa gõ
+                gs = graphemes(w.w)
+                step = (we - ws) / len(gs)
+                for k in range(len(gs)):
+                    c = f'{wsel} .c:nth-child({k + 1})'
+                    js.append(f'tl.set("{c}", {{opacity: 1, "--cur": 1}}, {num(ws + k * step)});')
+                    if k + 1 < len(gs) or j + 1 < len(cap.words):
+                        js.append(f'tl.set("{c}", {{"--cur": 0}}, {num(ws + (k + 1) * step)});')
+                    else:  # gõ xong: con trỏ nháy nhịp 0,5 s tới khi nhóm tắt (số lần hữu hạn)
+                        n = int((cap.t1 - 0.1 - ws - (k + 1) * step) / 0.25)
+                        for b in range(1, n + 1):
+                            js.append(f'tl.set("{c}", {{"--cur": {b % 2 == 0:d}}}, {num(ws + (k + 1) * step + b * 0.25)});')
+            elif style == 'K09':
+                js.append(f'tl.fromTo("{wsel}", {{clipPath: "inset(-30% 100% -30% -10%)"}}, '
+                          f'{{clipPath: "inset(-30% -10% -30% -10%)", duration: 0.14, ease: "power2.out"}}, {num(ws)});')
+            elif style == 'K10' and j not in marks:  # đậm khi nói (bậc font có file, không nội suy), nhạt lại sau
+                # nhạt bằng màu chữ, không bằng opacity: viền tối giữ đậm nên chữ nhạt vẫn đọc được trên nền sáng
+                js.append(f'tl.set("{wsel}", {{fontWeight: 700}}, {num(ws)});')
+                js.append(f'tl.fromTo("{wsel}", {{color: "rgba(255,255,255,0.8)"}}, {{color: "rgba(255,255,255,1)", '
+                          f'duration: 0.2}}, {num(ws)});')
+                js.append(f'tl.set("{wsel}", {{fontWeight: 400}}, {num(we)});')
+                js.append(f'tl.to("{wsel}", {{color: "rgba(255,255,255,0.8)", duration: 0.2}}, {num(we)});')
+            elif style == 'K13':
+                js.append(f'tl.fromTo("{wsel}", {{opacity: 0}}, {{opacity: 1, duration: 0.08}}, {num(ws)});')
+                if j in marks:  # gạch chân nguệch ngoạc vẽ 0,3 s khi từ khoá được nói
+                    js.append(f'tl.fromTo("{wsel} .ul path", {{strokeDashoffset: 100}}, {{strokeDashoffset: 0, '
+                              f'duration: 0.3, ease: "power1.inOut"}}, {num(ws)});')
+            elif style == 'K14':  # vệt trượt: chữ trước thu về phải, chữ đang nói mở từ trái, 0,08 s
+                if j:
+                    js.append(f'tl.set("#{cid}-w{j - 1}", {{backgroundPosition: "100% 50%"}}, {num(ws)});')
+                    js.append(f'tl.to("#{cid}-w{j - 1}", {{backgroundSize: "0% 100%", duration: 0.08}}, {num(ws)});')
+                js.append(f'tl.fromTo("{wsel}", {{backgroundSize: "0% 100%"}}, {{backgroundSize: "100% 100%", '
+                          f'duration: 0.08}}, {num(ws)});')
+        if style != 'K06':  # K03 lớp nhấn: từ khoá vào 0.9→1 một lần (K06 đã nảy từng chữ)
+            for j in sorted(marks):
+                js.append(f'tl.fromTo("#{cid}-w{j}", {{scale: 0.9}}, {{scale: 1, duration: 0.18, '
+                          f'ease: "back.out(1.4)"}}, {num(starts[j])});')
+        out = 0.12 if style in ('K04', 'K12') else 0.1
+        js.append(f'tl.to("{sel}", {{opacity: 0, duration: {num(out)}, ease: "power2.in"}}, {num(max(t0, cap.t1 - out))});')
+    return markup, js
 
 
 def text_role(t) -> str:
@@ -173,10 +290,10 @@ def fx_parts(edit, width: int, height: int, warn: Callable[[str], None]) -> tupl
     return markup, used
 
 
-def font_faces() -> str:
-    return '\n'.join(f'@font-face {{ font-family: "Be Vietnam Pro"; font-weight: {w}; '
-                     f'src: url("assets/fonts/BeVietnamPro-{name}.ttf") format("truetype"); }}'
-                     for w, name in WEIGHTS.items())
+def font_faces(style: str = '') -> str:
+    faces = [('Be Vietnam Pro', w, f'BeVietnamPro-{name}') for w, name in WEIGHTS.items()] + EXTRA_FONTS.get(style, [])
+    return '\n'.join(f'@font-face {{ font-family: "{family}"; font-weight: {w}; '
+                     f'src: url("assets/fonts/{file}.ttf") format("truetype"); }}' for family, w, file in faces)
 
 
 CSS = """
@@ -212,6 +329,56 @@ html, body { width: %(w)spx; height: %(h)spx; overflow: hidden; background: #000
 """
 
 
+STYLE_CSS = {  # CSS riêng của K04, K06–K15, chỉ gắn khi kiểu đó dùng (K01–K05 giữ nguyên HTML)
+    'K04': """.k04 .cap-in, .k12 .cap-in { font-weight: 600; font-size: calc(56px * var(--cs, 1));
+  -webkit-text-stroke: 4px rgba(17,17,17,.8); paint-order: stroke fill;
+  text-shadow: 0 2px 10px rgba(0,0,0,.55); }""",
+    'K06': """.k06 .cap-in { font-weight: 800; font-size: calc(64px * var(--cs, 1)); -webkit-text-stroke: 8px #000;
+  paint-order: stroke fill; text-shadow: 0 4px 14px rgba(0,0,0,.45); }
+.k06 .w { opacity: 0; }""",
+    'K07': """.k07 .cap-in { background: rgba(17,17,17,.7); border-radius: 20px; padding: 16px 28px; font-weight: 500;
+  font-size: calc(54px * var(--cs, 1)); }
+.k07 .c { opacity: 0; position: relative; }
+.k07 .c::after { content: ""; position: absolute; right: -.07em; top: .14em; bottom: .1em; width: .08em;
+  background: %(accent)s; opacity: var(--cur, 0); }""",
+    'K08': """.k08 .cap-in { font-weight: 700; font-size: calc(58px * var(--cs, 1)); color: #111; line-height: 1.42; }
+.k08 .ln { background: #fff; border-radius: 14px; padding: 4px 20px; -webkit-box-decoration-break: clone;
+  box-decoration-break: clone; }
+.k08 .kw { color: #111; background: %(accent)s; border-radius: 8px; padding: 0 .1em; }""",
+    'K09': """.k09 .cap-in { font-weight: 600; font-size: calc(56px * var(--cs, 1));
+  -webkit-text-stroke: 4px rgba(17,17,17,.8); paint-order: stroke fill;
+  text-shadow: 0 2px 10px rgba(0,0,0,.55); }
+.k09 .w { clip-path: inset(-30%% 100%% -30%% -10%%); }""",
+    'K10': """.k10 .cap-in { font-size: calc(58px * var(--cs, 1)); -webkit-text-stroke: 4px rgba(17,17,17,.8); paint-order: stroke fill;
+  text-shadow: 0 2px 10px rgba(0,0,0,.55); }
+.k10 .w { font-weight: 400; }
+.k10 .w:not(.kw) { color: rgba(255,255,255,.8); }
+.k10 .w::after { content: attr(data-t); display: block; height: 0; overflow: hidden; visibility: hidden; font-weight: 700; }""",
+    'K11': """.k11 .cap-in { background: #FFF8E7; color: #111; border-radius: 12px; padding: 14px 30px; font-weight: 800;
+  font-size: calc(52px * var(--cs, 1)); box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+.k11 .kw { color: #111; background: %(accent)s; border-radius: 8px; padding: 0 .1em; }""",
+    'K13': """.k13 .cap-in { font-family: "Pangolin", "Be Vietnam Pro", sans-serif; font-weight: 400;
+  font-size: calc(66px * var(--cs, 1)); -webkit-text-stroke: 6px #1A1A1A; paint-order: stroke fill;
+  text-shadow: 0 3px 10px rgba(0,0,0,.5); }
+.k13 .w { opacity: 0; }
+.k13 .kw { position: relative; font-weight: 400; }
+.k13 .ul { position: absolute; left: -4%%; bottom: -.12em; width: 108%%; height: .3em; overflow: visible; }
+.k13 .ul path { fill: none; stroke: %(accent)s; stroke-width: 6px; stroke-linecap: round; stroke-dasharray: 100;
+  stroke-dashoffset: 100; vector-effect: non-scaling-stroke; }""",
+    'K14': """.k14 .cap-in { font-weight: 700; font-size: calc(62px * var(--cs, 1)); -webkit-text-stroke: 4px rgba(17,17,17,.8); paint-order: stroke fill;
+  text-shadow: 0 2px 10px rgba(0,0,0,.55); }
+.k14 .w { padding: 0 .1em; margin: 0 -.08em; border-radius: 10px;
+  background: linear-gradient(%(bar)s, %(bar)s) no-repeat 0%% 50%% / 0%% 100%%; }""",
+    'K15': """#capstage { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform: scale(%(s)s);
+  transform-origin: 0 0; z-index: 2; pointer-events: none; mix-blend-mode: difference; }
+.k15 .cap-in { font-weight: 800; font-size: calc(64px * var(--cs, 1)); color: #fff; }
+.k15 .kw { color: #fff; }""",
+}
+STYLE_CSS['K12'] = STYLE_CSS['K04'] + """
+.k12 .tr { display: block; margin-top: 10px; font-weight: 600; font-size: calc(39px * var(--cs, 1));
+  color: rgba(255,255,255,.85); }"""
+
+
 def caption_scale(edit) -> float:
     """Cỡ phụ đề so với kiểu gốc (caption_style.scale, nút "Chữ to hơn" #108): 0,8–1,6 để K01 không dưới sàn 48 px."""
     try:
@@ -225,11 +392,20 @@ def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str],
     """HTML gốc (index.html) và tên các khối hiệu ứng được dùng. media = (markup, lệnh GSAP) thay lớp nền base.mp4
     (xem trước #107: clip + nhạc có tiếng, kèm runtime HyperFrames để player không tải CDN)."""
     width, height = round(W * scale), round(H * scale)
-    caps, cap_js, _ = caption_parts(edit, warn)
+    caps, cap_js, style = caption_parts(edit, warn)
     texts, text_js = text_parts(edit)
     fx, used = fx_parts(edit, width, height, warn)
     accent = edit.caption_style.get('accent') or ACCENT
     css = CSS % {'w': width, 'h': height, 's': num(scale), 'accent': esc(str(accent))}
+    if style in STYLE_CSS:
+        bar = edit.caption_style.get('accent') or K14_BAR
+        css += STYLE_CSS[style] % {'s': num(scale), 'accent': esc(str(accent)), 'bar': esc(str(bar))} + '\n'
+    captions = (f'<div id="captions" data-track-kind="captions" style="--cs: {num(caption_scale(edit))}">\n'
+                f'{chr(10).join(caps)}\n</div>')
+    stage = f'<div id="stage" data-layout-allow-overflow>\n{captions}\n{chr(10).join(texts)}\n</div>'
+    if style == 'K15':  # đảo màu: phụ đề ở lớp riêng trộn difference với video (#stage cô lập nên không trộn được)
+        stage = (f'<div id="capstage" data-layout-allow-overflow>\n{captions}\n</div>\n'
+                 f'<div id="stage" data-layout-allow-overflow>\n{chr(10).join(texts)}\n</div>')
     d = num(duration)
     base = (f'<video id="base" class="clip" data-start="0" data-duration="{d}" data-track-index="0" '
             f'src="assets/base.mp4" muted playsinline></video>')
@@ -244,19 +420,14 @@ def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str],
 <meta name="viewport" content="width={width}, height={height}" />
 <script src="assets/gsap.min.js"></script>{runtime}
 <style>
-{font_faces()}
+{font_faces(style)}
 {css}
 </style>
 </head>
 <body>
 <div id="root" data-composition-id="main" data-start="0" data-duration="{d}" data-width="{width}" data-height="{height}" data-fps="{FPS}">
 {base}
-<div id="stage" data-layout-allow-overflow>
-<div id="captions" data-track-kind="captions" style="--cs: {num(caption_scale(edit))}">
-{chr(10).join(caps)}
-</div>
-{chr(10).join(texts)}
-</div>
+{stage}
 {chr(10).join(fx)}
 </div>
 <script>
@@ -314,7 +485,7 @@ def preview_asset(name: str) -> Path | str | None:
         return GSAP
     if name == 'assets/hyperframe.runtime.js':
         return RUNTIME
-    m = re.fullmatch(r'assets/fonts/(BeVietnamPro-[A-Za-z]+\.ttf)', name)
+    m = re.fullmatch(r'assets/fonts/((?:BeVietnamPro|Pangolin)-[A-Za-z]+\.ttf)', name)
     if m and (FONTS / m[1]).is_file():
         return FONTS / m[1]
     m = re.fullmatch(r'compositions/([\w-]+)\.html', name)
@@ -332,8 +503,9 @@ def build(edit, base: Path, duration: float, out: Path, scale: float = 1.0,
     (out / 'index.html').write_text(doc)
     shutil.copy(HF / 'hyperframes.json', out / 'hyperframes.json')
     shutil.copy(GSAP, out / 'assets' / 'gsap.min.js')
-    for name in WEIGHTS.values():
-        shutil.copy(FONTS / f'BeVietnamPro-{name}.ttf', out / 'assets' / 'fonts')
+    style = str(edit.caption_style.get('style') or 'K01').upper()
+    for name in [f'BeVietnamPro-{n}' for n in WEIGHTS.values()] + [f for _, _, f in EXTRA_FONTS.get(style, [])]:
+        shutil.copy(FONTS / f'{name}.ttf', out / 'assets' / 'fonts')
     target = out / 'assets' / 'base.mp4'
     if target.exists() or target.is_symlink():
         target.unlink()

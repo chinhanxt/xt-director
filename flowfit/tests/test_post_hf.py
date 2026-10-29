@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -88,13 +89,67 @@ def test_sample_edit_builds_composition_that_passes_lint(tmp_path, clips):
 
 def test_unknown_caption_style_falls_back_to_k01_and_missing_block_is_skipped(clips):
     edit = sample_edit(str(clips[0]), str(clips[1])).model_copy(update={
-        'caption_style': {'style': 'K09'},
+        'caption_style': {'style': 'K16'},
         'fx': [post_edit.Fx(t0=0, t1=1, block='khong-co-khoi-nay')]})
     notes = []
     doc, used = post_hf.composition(edit, 4.0, warn=notes.append)
     assert doc.count('class="clip cap k01"') == 3 and used == set()
     assert 'khong-co-khoi-nay' not in doc
-    assert any('K09' in n for n in notes) and any('khong-co-khoi-nay' in n for n in notes)
+    assert any('K16' in n for n in notes) and any('khong-co-khoi-nay' in n for n in notes)
+
+
+# --- Đủ kiểu phụ đề K01–K15 (#117) ---
+
+STYLE_MARKS = {  # dấu riêng của từng kiểu trong HTML: class, cấu trúc hoặc lệnh GSAP
+    'K01': 'color: "#FFD400"', 'K02': '.k02 .w { opacity: 0; }', 'K03': 'class="w kw"', 'K05': 'TÔN',
+    'K04': 'filter: "blur(6px)"', 'K06': 'ease: "back.out(1.6)"', 'K07': 'class="c"', 'K08': 'class="ln"',
+    'K09': 'clipPath: "inset(', 'K10': 'fontWeight: 700', 'K11': 'rotation: ', 'K12': 'filter: "blur(6px)"',
+    'K13': 'class="ul"', 'K14': 'backgroundSize: "100% 100%"', 'K15': 'id="capstage"',
+}
+
+
+@pytest.mark.parametrize('style', sorted(STYLE_MARKS))
+def test_every_caption_style_draws_its_own_look_not_k01(style):
+    edit = sample_edit('a.mp4', 'b.mp4')
+    edit.caption_style = {'style': style, 'keywords': ['tôn dáng'], 'scale': 1.3}
+    notes = []
+    doc, _ = post_hf.composition(edit, 4.0, warn=notes.append)
+    assert notes == [] and doc.count(f'class="clip cap {"k01" if style == "K03" else style.lower()}"') == 3
+    assert STYLE_MARKS[style] in doc and '--cs: 1.3' in doc
+    css = doc[doc.index('<style>'):doc.index('</style>')]
+    if style in post_hf.OLD_STYLES:  # K01–K05: không gắn CSS / font của kiểu mới
+        assert all(f'.{s.lower()} .cap-in' not in css for s in post_hf.NEW_STYLES) and 'Pangolin' not in css
+    else:
+        assert f'.{style.lower()} .cap-in' in css and 'var(--cs, 1)' in css.split(f'.{style.lower()} .cap-in', 1)[1]
+    script = doc[doc.index('<script>\nwindow.__timelines'):]
+    assert 'repeat' not in script and 'yoyo' not in script and 'infinite' not in css and '@keyframes' not in css
+    assert '😀' not in doc and not re.search('[\U0001F300-\U0001FAFF]', doc)  # không emoji
+
+
+@needs_cli
+def test_every_caption_style_passes_hyperframes_lint(tmp_path, clips):
+    for style in sorted(STYLE_MARKS):  # lần lượt, không chạy song song
+        edit = sample_edit(str(clips[0]), str(clips[1]))
+        edit.caption_style = {'style': style, 'keywords': ['tôn dáng']}
+        project = post_hf.build(edit, clips[0], 4.0, tmp_path / style, warn=lambda n: None)
+        report = post_hf.lint(project)
+        assert report['ok'] and report['errorCount'] == 0, (style, report)
+        for src in re.findall(r'url\("(assets/fonts/[^"]+)"\)', (project / 'index.html').read_text()):
+            assert (project / src).is_file() and post_hf.preview_asset(src) is not None, (style, src)
+
+
+def test_k12_shows_translation_only_when_given_and_k07_types_by_grapheme():
+    edit = sample_edit('a.mp4', 'b.mp4')
+    edit.caption_style = {'style': 'K12'}
+    assert 'class="tr"' not in post_hf.composition(edit, 4.0)[0]
+    edit.captions[1].tr = 'easy to wear'
+    doc = post_hf.composition(edit, 4.0)[0]
+    assert doc.count('class="tr"') == 1 and 'easy to wear' in doc
+    edit.caption_style = {'style': 'K07'}
+    edit.captions[0].words[4].w = 'da\u0301ng'  # dấu tổ hợp: đếm theo grapheme sau NFC
+    doc = post_hf.composition(edit, 4.0)[0]
+    word = re.search(r'id="cap-0-w4" class="w">(.*?)</span></span>', doc)[0]
+    assert word.count('class="c"') == 4 and 'dáng' not in word and 'á' in word
 
 
 def test_draft_composition_is_540x960():
@@ -324,6 +379,29 @@ def test_draft_render_has_captions_aac_and_right_duration(api, clips, tmp_path):
             frame_at(out, t, Path(keep) / name)
     renders = [e['data'] for e in events_of(server, eid) if e['event'] == 'render']
     assert any(r.get('frame') for r in renders) and any(0 < r['progress'] < 1 for r in renders)
+
+
+@pytest.mark.slow
+@needs_cli
+@pytest.mark.parametrize('style', ['K07', 'K14'])
+def test_draft_render_k07_and_k14_has_captions_audio_and_right_duration(api, clips, tmp_path, style):
+    client, server = api
+    eid = make_edit(client, clips)
+    assert client.post(f'/api/post/edits/{eid}/ops', json={'ops': [
+        {'op': 'caption.style', 'style': {'style': style}}]}).status_code == 200
+    job_id = client.post(f'/api/post/edits/{eid}/render', json={'draft': True}).json()['id']
+    job = wait_jobs(client, [job_id])[job_id]
+    assert job['status'] == 'done', job
+    out = server.absf(job['file'])
+    assert stream_info(out)['audio']['codec_name'] == 'aac'
+    assert abs(server.probe_duration(out) - 4.0) <= 0.1
+    w, h = 540, 960
+    band = slice(int(h * 0.62) * w, int(h * 0.74) * w)
+    with_cap = frame_at(out, 2.2, tmp_path / 'cap.png')
+    without = frame_at(out, 2.5, tmp_path / 'nocap.png')
+    diff = sum(abs(a - b) for a, b in zip(with_cap[band], without[band])) / (band.stop - band.start)
+    assert diff > 3, (style, diff)
+    assert not any('chưa vẽ được' in e['data'].get('text', '') for e in events_of(server, eid) if e['event'] == 'step')
 
 
 def test_render_flags_gpu_default_and_cpu_switch(monkeypatch):
