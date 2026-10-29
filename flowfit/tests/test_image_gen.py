@@ -2,6 +2,7 @@
 import asyncio
 import importlib.util
 import json
+import os
 import re
 import stat
 import subprocess
@@ -18,7 +19,7 @@ MOCKUP_IDS = {"combo", "sheet", "look", "thumb", "frame", "bg", "psheet", "studi
 # agy giả: lệnh generate_image thì chép ảnh mẫu thành result.png trong cwd; lệnh viết prompt / tự kiểm thì trả
 # lần lượt từng câu trong writer.json / check.json.
 FAKE_AGY = f"""#!{sys.executable}
-import json, os, shutil, sys
+import json, os, shutil, sys, time
 folder = os.environ["FAKE_AGY_DIR"]
 prompt = sys.argv[sys.argv.index("-p") + 1]
 kind = "gen" if "IMAGE PROMPT:" in prompt else "check" if "TỰ KIỂM" in prompt else "writer"
@@ -27,8 +28,9 @@ seen = [json.loads(l) for l in open(calls)] if os.path.exists(calls) else []
 n = sum(1 for c in seen if c["kind"] == kind)
 with open(calls, "a") as f:
     f.write(json.dumps({{"kind": kind, "model": sys.argv[sys.argv.index("--model") + 1], "prompt": prompt,
-                        "files": sorted(os.listdir("."))}}) + "\\n")
+                        "files": sorted(os.listdir(".")), "pid": os.getpid()}}) + "\\n")
 if kind == "gen":
+    time.sleep(float(os.environ.get("FAKE_AGY_SLOW") or 0))
     shutil.copy(os.environ["FAKE_IMG"], "result.png")
     print(json.dumps({{"status": "SUCCESS", "response": "done"}}))
     sys.exit(0)
@@ -109,7 +111,7 @@ async def wait_job(module, jid: str, timeout: float = 30) -> list[dict]:
     for _ in range(int(timeout * 20)):
         if path.exists():
             events = [json.loads(line) for line in path.read_text().splitlines()]
-            if any(e["event"] == "done" or (e["event"] == "error" and "i" not in e["data"]) for e in events):
+            if any(e["event"] in ("done", "cancelled") or (e["event"] == "error" and "i" not in e["data"]) for e in events):
                 return events
         await asyncio.sleep(0.05)
     raise AssertionError("job chưa xong")
@@ -253,3 +255,38 @@ async def test_library_delete_to_kol_and_import(api):
         assert (await client.delete(f"/api/images/{entry['id']}")).status_code == 404
         assert (await client.get("/api/images/jobs/0123456789/events")).status_code == 404
     assert not (module.DATA / "images" / f"{entry['id']}.png").exists()
+
+
+@pytest.mark.asyncio
+async def test_cancel_job_kills_agy_and_emits_cancelled(api, monkeypatch):
+    module, client, respond, calls = api
+    monkeypatch.setenv("FAKE_AGY_SLOW", "30")
+    async with client:
+        r = await client.post("/api/images/jobs", json={"inputs": FOUR_ROLES[:1], "prompt": "Character sheet.", "count": 2})
+        jid = r.json()["job"]["id"]
+        for _ in range(200):
+            if len(calls("gen")) == 2:
+                break
+            await asyncio.sleep(0.05)
+        pids = [c["pid"] for c in calls("gen")]
+        assert len(pids) == 2
+        stop = await client.delete(f"/api/images/jobs/{jid}")
+        assert stop.status_code == 200, stop.text
+        assert stop.json() == {"ok": True, "status": "cancelled"}
+        events = await wait_job(module, jid, timeout=5)
+        again = await client.delete(f"/api/images/jobs/{jid}")
+        missing = await client.delete("/api/images/jobs/0123456789")
+    assert events[-1]["event"] == "cancelled" and events[-1]["data"]["images"] == []
+    assert again.status_code == 200 and again.json()["status"] == "cancelled"
+    assert missing.status_code == 404
+    for pid in pids:
+        for _ in range(40):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            await asyncio.sleep(0.05)
+        else:
+            raise AssertionError(f"agy {pid} vẫn chạy")
+    index = module.DATA / "images" / "index.json"
+    assert not index.exists() or json.loads(index.read_text()) == []

@@ -17,9 +17,9 @@ test("sidebar có 4 nhóm theo đúng thứ tự", () => {
   assert.deepStrictEqual(groups, ["Tạo", "Tài nguyên", "Phát hành", "Hệ thống"]);
 });
 
-test("sidebar có đủ 10 mục, 6 mục cũ giữ nguyên tên view", () => {
+test("sidebar có đủ 11 mục, 6 mục cũ giữ nguyên tên view", () => {
   assert.deepStrictEqual(navViews, [
-    "batch", "chat", "post",
+    "batch", "chat", "image", "post",
     "media", "kol", "ref",
     "publish",
     "accounts", "tasks", "api",

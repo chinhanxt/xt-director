@@ -468,7 +468,12 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
                            'retried': len(attempts) > 1})
         return entry
 
-    results = await asyncio.gather(*(one(k) for k in range(job['count'])), return_exceptions=True)
+    try:
+        results = await asyncio.gather(*(one(k) for k in range(job['count'])), return_exceptions=True)
+    except asyncio.CancelledError:  # DELETE /jobs/{id}: lệnh agy đang chạy bị giết (exec_agy killpg), giữ ảnh đã xong
+        job.update(status='cancelled', finished=time.time())
+        log.emit('cancelled', {'job': jid, 'images': job['images']})
+        return
     errors = [r for r in results if isinstance(r, BaseException)]
     for k, r in enumerate(results):
         if isinstance(r, BaseException):
@@ -491,7 +496,7 @@ def create_router(data: Path, add_kol: Callable[[Path, str], dict]) -> APIRouter
     jobs_dir = lib.dir / 'jobs'
     jobs: dict[str, dict] = {}
     logs: dict[str, Events] = {}
-    tasks: set[asyncio.Task] = set()
+    tasks: dict[str, asyncio.Task] = {}
 
     @router.get('/templates')
     async def templates():
@@ -518,9 +523,24 @@ def create_router(data: Path, add_kol: Callable[[Path, str], dict]) -> APIRouter
         jobs[jid] = job
         logs[jid] = Events(jobs_dir / f'{jid}.jsonl')
         task = asyncio.get_running_loop().create_task(run_job(job, lib, logs[jid], tpl, inputs, body))
-        tasks.add(task)
-        task.add_done_callback(tasks.discard)
+        tasks[jid] = task
+        task.add_done_callback(lambda _t: tasks.pop(jid, None))
         return {'job': job}
+
+    @router.delete('/jobs/{jid}')
+    async def cancel_job(jid: str):
+        """Dừng: huỷ task, exec_agy giết nhóm tiến trình agy đang chạy; ảnh đã vào kho giữ nguyên."""
+        job = jobs.get(jid)
+        if job is None:
+            raise HTTPException(404, 'Không có lượt tạo ảnh này')
+        task = tasks.get(jid)
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.wait({task}, timeout=10)
+        if job['status'] == 'running':  # huỷ lúc đang viết prompt: run_job chưa kịp ghi
+            job.update(status='cancelled', finished=time.time())
+            logs[jid].emit('cancelled', {'job': jid, 'images': job['images']})
+        return {'ok': True, 'status': job['status']}
 
     @router.get('/jobs/{jid}/events')
     async def events(jid: str, last_event_id: Optional[str] = Header(None)):

@@ -1,0 +1,555 @@
+// e2e #124: tab Tạo ảnh theo mockup 10–10f. App thật (server + Chrome headless, CDP) với FlowFit giả theo hợp đồng
+// flowfit/image_gen.py: /api/images/templates (đọc 13 mẫu thật), /prompt, /jobs + SSE /events, kho ảnh, /uploads, /kols.
+// Không gọi agy, không Muse. Chạy: node test/e2e/image-gen-ui.e2e.js [thư-mục-ảnh]   (có thư mục: chụp 124-*.png)
+const assert = require("node:assert");
+const fs = require("fs");
+const http = require("http");
+const os = require("os");
+const path = require("path");
+const { spawn, execFileSync } = require("child_process");
+const { Store } = require("../../src/store");
+const { MuseServer } = require("../../src/server");
+
+const ROOT = path.join(__dirname, "..", "..");
+const outArg = process.argv.slice(2).find((a) => !a.startsWith("--"));
+const OUT = outArg ? path.resolve(outArg) : null;
+const W = 1920;
+const H = 1200;
+const CHROME = process.env.CHROME_BIN || "google-chrome";
+const REF = path.join(ROOT, "docs/super-board/runs/ref-sheet-1029");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// 13 mẫu thật từ flowfit/skills/image (front matter như image_gen._parse)
+function templates() {
+  const dir = path.join(ROOT, "flowfit/skills/image");
+  return fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith(".md") && !f.startsWith("_") && f !== "README.md")
+    .sort()
+    .map((f) => {
+      const head = fs.readFileSync(path.join(dir, f), "utf8").match(/^---\n([\s\S]*?)\n---/)[1];
+      const meta = Object.fromEntries(head.split("\n").filter((l) => l.includes(":")).map((l) => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()]));
+      return { id: meta.id, name: meta.name, group: meta.group, aspect: meta.aspect, needs: meta.needs.split(",").map((x) => x.trim()), desc: meta.desc };
+    });
+}
+
+const TAKE = { char: "giữ mặt, tóc, màu da, dáng người", outfit: "lấy đúng thiết kế, màu, chất liệu", "outfit.worn": "người khác mặc: chỉ lấy đồ, bỏ mặt và dáng người đó", prod: "giữ form, logo, màu; cầm rõ", acc: "đeo đủ", bg: "bối cảnh, ánh sáng" };
+
+function fakeFlowfit(dir) {
+  const TPL = templates();
+  const calls = [];
+  const files = new Map(); // /files/... → đường dẫn file thật
+  const lib = [];
+  const jobs = new Map(); // id → { events, streams, body }
+  const kols = [{ id: "k1", name: "Linh", image: "/files/uploads/kol_linh.jpg", created: 0 }];
+  files.set("/files/uploads/kol_linh.jpg", path.join(REF, "model.jpg"));
+  let seq = 0;
+  const now = () => Date.now() / 1000;
+  const addLib = (src, fields) => {
+    const id = `img${String(++seq).padStart(7, "0")}`;
+    files.set(`/files/images/${id}.png`, src);
+    const entry = { id, file: `/files/images/${id}.png`, template: null, prompt: "", summary_vi: "", inputs: [], checks: [], aspect: null, size: [0, 0], created: now(), account: null, job: null, ...fields };
+    lib.unshift(entry);
+    return entry;
+  };
+  const frame = (ev) => `id: ${ev.id}\nevent: ${ev.event}\ndata: ${JSON.stringify(ev.data)}\n\n`;
+  const push = (jid, event, data) => {
+    const j = jobs.get(jid);
+    const ev = { id: j.events.length + 1, event, data: { job: jid, ...data } };
+    j.events.push(ev);
+    for (const s of j.streams) s.write(frame(ev));
+  };
+  const roles = (inputs) =>
+    inputs.map((x, i) => ({ n: i + 1, role: x.role, ...(x.mode ? { mode: x.mode } : {}), take: TAKE[x.role === "outfit" && x.mode === "worn" ? "outfit.worn" : x.role] }));
+  const pickTpl = (body) => {
+    if (body.template) return body.template;
+    const r = new Set(body.inputs.map((x) => x.role));
+    return r.size >= 2 && r.has("char") ? "combo" : r.has("char") ? "sheet" : "studio";
+  };
+  const writeOut = (body) => {
+    const tpl = TPL.find((t) => t.id === pickTpl(body));
+    const lines = body.inputs.map((x, i) => `Reference image ${i + 1} = ${x.role}${x.mode === "worn" ? " worn by another person (take only the clothes; ignore the wearer's face)" : ""}.`);
+    return {
+      template: tpl.id,
+      summary_vi: tpl.id === "sheet" ? "Giữ mặt, tóc, dáng của ảnh 1. Ra 5 góc toàn thân, 3 góc mặt, 4 chi tiết đồ; nền xám trơn." : `Giữ mặt ảnh 1 · ${body.inputs.length} ảnh tham chiếu theo đúng vai trò.`,
+      roles: roles(body.inputs),
+      prompt: `${lines.join("\n")}\nCharacter design reference sheet of this same woman, photorealistic, plain light grey seamless background, soft even studio light.\nAspect ratio ${body.aspect || tpl.aspect}.`,
+      aspect: body.aspect || tpl.aspect,
+    };
+  };
+  // multipart tối giản: mỗi phần "file" → { filename, bytes }
+  const parts = (raw, type) => {
+    const boundary = "--" + type.match(/boundary=(.+)$/)[1];
+    const out = [];
+    let i = raw.indexOf(boundary);
+    while (i !== -1) {
+      const next = raw.indexOf(boundary, i + boundary.length);
+      if (next === -1) break;
+      const part = raw.subarray(i + boundary.length + 2, next - 2);
+      const sep = part.indexOf("\r\n\r\n");
+      const head = part.subarray(0, sep).toString();
+      const name = (head.match(/filename="([^"]*)"/) || [])[1];
+      if (name !== undefined) out.push({ filename: name, bytes: part.subarray(sep + 4) });
+      i = next;
+    }
+    return out;
+  };
+
+  const srv = http.createServer((req, res) => {
+    const send = (code, body) => {
+      res.writeHead(code, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks);
+      const url = req.url.split("?")[0];
+      const ctype = req.headers["content-type"] || "";
+      const body = ctype.includes("json") && raw.length ? JSON.parse(raw.toString()) : null;
+      if (url.startsWith("/files/")) {
+        const f = files.get(decodeURIComponent(url));
+        if (!f) return send(404, { detail: "Not Found" });
+        res.writeHead(200, { "Content-Type": f.endsWith(".jpg") ? "image/jpeg" : "image/png" });
+        return fs.createReadStream(f).pipe(res);
+      }
+      if (url === "/api/kols") return send(200, kols);
+      if (url === "/api/uploads" && req.method === "POST") {
+        const [p] = parts(raw, ctype);
+        const name = `img_${++seq}${path.extname(p.filename) || ".png"}`;
+        const dst = path.join(dir, name);
+        fs.writeFileSync(dst, p.bytes);
+        files.set(`/files/uploads/${name}`, dst);
+        calls.push({ kind: "upload", filename: p.filename });
+        return send(200, { image: `/files/uploads/${name}` });
+      }
+      if (url === "/api/images/templates") return send(200, TPL);
+      if (url === "/api/images" && req.method === "GET") return send(200, lib);
+      if (url === "/api/images/prompt" && req.method === "POST") {
+        calls.push({ kind: "prompt", body });
+        return setTimeout(() => send(200, writeOut(body)), 120);
+      }
+      if (url === "/api/images/jobs" && req.method === "POST") {
+        calls.push({ kind: "job", body });
+        const jid = `job${String(++seq).padStart(7, "0")}`.slice(0, 10);
+        jobs.set(jid, { events: [], streams: new Set(), body, status: "running" });
+        const tpl = pickTpl(body);
+        setTimeout(() => {
+          for (let i = 0; i < Math.min(3, body.count); i++) push(jid, "step", { i, text: `Đang tạo ảnh ${i + 1}/${body.count}` });
+        }, 150);
+        return send(200, { job: { id: jid, status: "running", template: tpl, count: body.count, aspect: body.aspect || TPL.find((t) => t.id === tpl).aspect, prompt: body.prompt || "", images: [] } });
+      }
+      const ev = url.match(/^\/api\/images\/jobs\/(\w+)\/events$/);
+      if (ev) {
+        const j = jobs.get(ev[1]);
+        if (!j) return send(404, { detail: "Không có lượt tạo ảnh này" });
+        res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+        const last = Number(req.headers["last-event-id"] || 0);
+        for (const e of j.events.filter((e) => e.id > last)) res.write(frame(e));
+        j.streams.add(res);
+        res.on("close", () => j.streams.delete(res));
+        return;
+      }
+      const cj = url.match(/^\/api\/images\/jobs\/(\w+)$/);
+      if (cj && req.method === "DELETE") {
+        const j = jobs.get(cj[1]);
+        if (!j) return send(404, { detail: "Không có lượt tạo ảnh này" });
+        calls.push({ kind: "cancel", id: cj[1] });
+        j.status = "cancelled";
+        push(cj[1], "cancelled", { images: [] });
+        return send(200, { ok: true, status: "cancelled" });
+      }
+      const kol = url.match(/^\/api\/images\/(\w+)\/to-kol$/);
+      if (kol && req.method === "POST") {
+        calls.push({ kind: "to-kol", id: kol[1], body });
+        const k = { id: `k${++seq}`, name: body?.name || "KOL", image: lib.find((x) => x.id === kol[1])?.file, created: now() };
+        kols.unshift(k);
+        return send(200, k);
+      }
+      const del = url.match(/^\/api\/images\/(\w+)$/);
+      if (del && req.method === "DELETE") {
+        calls.push({ kind: "delete", id: del[1] });
+        const i = lib.findIndex((x) => x.id === del[1]);
+        if (i < 0) return send(404, { detail: "Không có ảnh này trong kho" });
+        lib.splice(i, 1);
+        return send(200, { ok: true });
+      }
+      send(404, { detail: "Not Found" });
+    });
+  });
+  // agy giả xong ảnh k của lượt jid: thêm vào kho + phát sự kiện image (checks đủ vai trò như _check.md)
+  const finishImage = (jid, k, src, size, pass = true) => {
+    const j = jobs.get(jid);
+    const inputs = j.body.inputs.map((x, i) => ({ n: i + 1, role: x.role, ...(x.mode ? { mode: x.mode } : {}), path: x.path }));
+    const checks = [{ n: 0, role: "chung", ok: pass, note: "khớp" }, ...inputs.map((x) => ({ n: x.n, role: x.role, ok: true, note: "khớp" }))];
+    const entry = addLib(src, { template: pickTpl(j.body), prompt: j.body.prompt, summary_vi: pickTpl(j.body) === "combo" ? "Linh · áo len, túi, bông tai" : "Linh · bảng nhân vật", inputs, checks, pass, aspect: j.body.aspect || "16:9", size, job: jid, model: "gemini-3-pro-image", seconds: 58 + k * 7, attempts: 1 });
+    push(jid, "step", { i: k, text: `Tự kiểm ảnh ${k + 1}`, seconds: 58 });
+    push(jid, "image", { i: k, image: entry, checks, pass, retried: false });
+    return entry;
+  };
+  const done = (jid) => push(jid, "done", { images: lib.filter((x) => x.job === jid).map((x) => x.id), failed: 0 });
+  return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, calls, lib, jobs, addLib, finishImage, done, port: srv.address().port })));
+}
+
+async function freePort() {
+  const net = require("net");
+  return new Promise((r) => {
+    const s = net.createServer();
+    s.listen(0, () => {
+      const p = s.address().port;
+      s.close(() => r(p));
+    });
+  });
+}
+
+async function cdpConnect(port) {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const list = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json());
+      const page = list.find((t) => t.type === "page");
+      if (page) {
+        const ws = new WebSocket(page.webSocketDebuggerUrl);
+        await new Promise((res, rej) => ((ws.onopen = res), (ws.onerror = rej)));
+        let id = 0;
+        const pending = new Map();
+        const listeners = [];
+        ws.onmessage = (ev) => {
+          const msg = JSON.parse(ev.data);
+          if (msg.id && pending.has(msg.id)) {
+            const { resolve, reject } = pending.get(msg.id);
+            pending.delete(msg.id);
+            msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
+          } else if (msg.method) listeners.forEach((fn) => fn(msg));
+        };
+        const send = (method, params = {}) =>
+          new Promise((resolve, reject) => {
+            const n = ++id;
+            pending.set(n, { resolve, reject });
+            ws.send(JSON.stringify({ id: n, method, params }));
+          });
+        return { ws, send, on: (fn) => listeners.push(fn) };
+      }
+    } catch {}
+    await sleep(250);
+  }
+  throw new Error("không nối được Chrome CDP");
+}
+
+async function main() {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "e2e124-"));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "e2e124-chrome-"));
+  const imgDir = path.join(dataDir, "ff");
+  fs.mkdirSync(imgDir);
+  // ảnh kho có sẵn: cắt từ bảng nhân vật thật (docs/super-board/runs/ref-sheet-1029) như mockup
+  const crop = (name, x, y, w, h) => {
+    const f = path.join(imgDir, `${name}.png`);
+    execFileSync("ffmpeg", ["-y", "-v", "error", "-i", path.join(REF, "sheet.png"), "-vf", `crop=${w}:${h}:${x}:${y}`, f]);
+    return { f, size: [w, h] };
+  };
+  const sheetPng = path.join(REF, "sheet.png");
+  const store = new Store(dataDir);
+  store.saveBatchRows([
+    { id: "r1", selected: true, mode: "video", stepOrder: 1, streamIndex: 1, streamId: "stream_vid_1_r1", streamLabel: "Luồng Video #1", prompt: "Video thử đồ", aspectRatio: "9:16", duration: "20s", quality: "4K", characterImage: null, productImage: null, referenceImage: null, accountId: "", status: "idle", error: "", mediaUrl: "", filename: "" },
+  ]);
+  const engine = { keepaliveTimer: null, keepaliveRunning: false, activeCount: 0, cdpPort: 0, chromeBin: "", startKeepaliveLoop() {}, getLogs: () => [], isChromeAlive: async () => false, log() {} };
+  const server = new MuseServer({ rootDir: ROOT, dataDir, port: 0, engine, store });
+  const fake = await fakeFlowfit(imgDir);
+  const yesterday = Date.now() / 1000 - 86400;
+  const seed = [
+    ["Linh · dáng nghiêng", "look", crop("p1", 250, 100, 260, 390), "2:3"],
+    ["Linh · cận mặt thẳng", "sheet", crop("p2", 1095, 20, 255, 170), "3:2"],
+    ["Áo cúp hoa · chi tiết", "detail", crop("p3", 1095, 572, 255, 170), "3:2"],
+    ["Linh · dáng sau", "look", crop("p4", 800, 100, 260, 390), "2:3"],
+    ["Linh · nghiêng", "sheet", crop("p5", 1095, 390, 255, 170), "3:2"],
+    ["Linh · dáng ba phần tư", "look", crop("p6", 520, 100, 280, 420), "2:3"],
+    ["Linh · khung đầu clip", "frame", { f: path.join(REF, "model.jpg"), size: [720, 1280] }, "9:16"],
+    ["Linh · cận mặt", "sheet", crop("p7", 1095, 205, 255, 170), "3:2"],
+    ["Linh · bảng nhân vật", "sheet", { f: sheetPng, size: [1376, 768] }, "16:9"],
+  ];
+  seed.forEach(([summary_vi, template, { f, size }, aspect], i) =>
+    fake.addLib(f, { summary_vi, template, size, aspect, created: (i < 3 ? yesterday : Date.now() / 1000) - (seed.length - i) * 60, prompt: "Reference image 1 = the character.", pass: true })
+  );
+  server.flowfit = { status: () => ({ running: true, port: fake.port }), start: async () => true, stop: async () => {} };
+  const base = await server.start();
+
+  const cdpPort = await freePort();
+  const chrome = spawn(CHROME, ["--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${profile}`, `--window-size=${W},${H}`, "about:blank"], { stdio: "ignore" });
+  const { ws, send, on } = await cdpConnect(cdpPort);
+  const errors = [];
+  const results = [];
+  const failed = [];
+  const check = async (name, fn) => {
+    try {
+      await fn();
+      results.push(name);
+      console.log(`ok - ${name}`);
+    } catch (err) {
+      failed.push(name);
+      console.log(`not ok - ${name}\n  ${String(err.stack || err.message).split("\n").slice(0, 6).join("\n  ")}`);
+    }
+  };
+  try {
+    await send("Runtime.enable");
+    on((m) => m.method === "Runtime.exceptionThrown" && errors.push(m.params.exceptionDetails.exception?.description || "exception"));
+    await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+    await send("Page.enable");
+    const ev = async (expr) => {
+      const r = await send("Runtime.evaluate", { expression: `(async()=>{${expr}})()`, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+      return r.result.value;
+    };
+    const waitFor = async (expr, ms = 10000) => {
+      const t = Date.now();
+      while (Date.now() - t < ms) {
+        if (await ev(`return Boolean(${expr})`).catch(() => false)) return;
+        await sleep(50);
+      }
+      throw new Error(`hết giờ chờ: ${expr}`);
+    };
+    const shot = async (name) => {
+      if (!OUT) return;
+      await sleep(500);
+      const { data } = await send("Page.captureScreenshot", { format: "png" });
+      fs.writeFileSync(path.join(OUT, name), Buffer.from(data, "base64"));
+    };
+    if (OUT) fs.mkdirSync(OUT, { recursive: true });
+    const rect = (sel) => ev(`const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return {l:r.left,t:r.top,r:r.right,b:r.bottom,w:r.width,h:r.height,x:r.left+r.width/2,y:r.top+r.height/2}`);
+    const calls = (kind) => fake.calls.filter((c) => c.kind === kind);
+    const open = async () => {
+      await send("Page.navigate", { url: `${base}/` });
+      await waitFor(`document.readyState==='complete' && window.ImageGen && window.EmBongUI`);
+      await ev(`document.documentElement.dataset.theme='dark'`);
+      await ev(`document.querySelector('.nav-item[data-view="image"]').click()`);
+      await waitFor(`document.querySelectorAll('#igTpl .tcard, #igTpl .tchip').length && document.querySelectorAll('#igLibGrid .gi').length`);
+    };
+    // thả file thật (DataTransfer) vào ô vai trò, như kéo từ máy
+    const dropFile = (role, url, name) =>
+      ev(`const b=await (await fetch(${JSON.stringify(url)})).blob(); const dt=new DataTransfer(); dt.items.add(new File([b], ${JSON.stringify(name)}, {type:b.type}));
+        const z=document.querySelector('#igZones [data-zone="${role}"]'); z.dispatchEvent(new DragEvent('dragover',{dataTransfer:dt,bubbles:true,cancelable:true})); z.dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}))`);
+
+    await ev(`localStorage.clear()`).catch(() => {});
+    await send("Page.navigate", { url: `${base}/` });
+    await waitFor(`document.readyState==='complete'`);
+    await ev(`localStorage.clear()`);
+
+    await check("sidebar: Tạo ảnh giữa Kịch bản AI và Hậu kỳ; mở tab: 5 ô vai trò, 13 mẫu chia 3 nhóm, kho có ảnh", async () => {
+      await open();
+      const s = await ev(`return {nav:[...document.querySelectorAll('.side-nav .nav-item')].slice(0,4).map(b=>b.querySelector('.nav-label').textContent),
+        zones:[...document.querySelectorAll('#igZones .zone')].map(z=>z.dataset.zone+':'+z.querySelector('.zc').textContent),
+        tabs:[...document.querySelectorAll('#igTpl [data-tpl-tab]')].map(b=>b.textContent), all:document.querySelector('#igTpl [data-open-picker]').textContent.trim(),
+        gi:document.querySelectorAll('#igLibGrid .gi').length, total:document.querySelector('#igStTotal').textContent, active:document.querySelector('#view-image').classList.contains('active')}`);
+      assert.deepStrictEqual(s.nav, ["Sản xuất", "Kịch bản AI", "Tạo ảnh", "Hậu kỳ"]);
+      assert.deepStrictEqual(s.zones, ["char:0/1", "outfit:0/3", "prod:0/2", "acc:0/4", "bg:0/2"]);
+      assert.deepStrictEqual(s.tabs, ["Cho video", "Sản phẩm", "Quảng cáo"]);
+      assert.strictEqual(s.all, "Tất cả 13");
+      assert.strictEqual(s.gi, 9);
+      assert.strictEqual(s.total, "9");
+      assert.ok(s.active);
+    });
+
+    await check("KOL: chọn chân dung Linh vào ô Nhân vật → mẫu Bảng nhân vật, /prompt gửi 1 ảnh char, bảng vai trò Ảnh 1 · Nhân vật (10)", async () => {
+      await ev(`document.querySelector('.sec-hd [data-src="kol"]').click()`);
+      await waitFor(`document.querySelector('#igOverlay [data-pick="k:k1"]')`);
+      await ev(`document.querySelector('#igOverlay [data-pick="k:k1"]').click()`);
+      await waitFor(`!document.querySelector('#igOverlay .pick-modal') && document.querySelectorAll('#igZones [data-zone="char"] .th').length===1`);
+      await waitFor(`document.querySelectorAll('#igAipBody .mrow').length===1`);
+      const [p] = calls("prompt").slice(-1);
+      assert.deepStrictEqual(p.body, { template: "sheet", inputs: [{ role: "char", path: "/files/uploads/kol_linh.jpg" }], note: "", count: 1 });
+      const s = await ev(`return {on:document.querySelector('#igTpl .tcard.on').dataset.tpl, row:[...document.querySelector('#igAipBody .mrow').children].map(x=>x.textContent.trim()).join(' '),
+        txt:document.querySelector('#igPromptTxt').value, ratio:document.querySelector('#igRatio .is-active').textContent}`);
+      assert.strictEqual(s.on, "sheet");
+      assert.match(s.row, /^Ảnh 1 Nhân vật giữ mặt/);
+      assert.match(s.txt, /^Reference image 1 = char/);
+      assert.strictEqual(s.ratio, "16:9");
+      await ev(`document.querySelector('#igNum [data-count="4"]').click()`);
+      await shot("124-app-10.png");
+    });
+
+    await check("Tạo ảnh 4 bản: POST /jobs dùng prompt đã viết; 4 thẻ tiến độ (3 đang vẽ, 1 chờ), vòng tiến độ ở sidebar, nút Dừng (10b)", async () => {
+      await ev(`document.querySelector('#igGo').click()`);
+      await waitFor(`document.querySelectorAll('#igRunLib .pc').length===4 && document.querySelectorAll('#igRunLib .face.gen:not(.wait)').length===3`);
+      const [j] = calls("job").slice(-1);
+      assert.strictEqual(j.body.count, 4);
+      assert.strictEqual(j.body.template, "sheet");
+      assert.match(j.body.prompt, /^Reference image 1 = char/);
+      const s = await ev(`return {nav:document.querySelector('.nav-item[data-view="image"] .nav-prog')?.textContent.trim(), ring:Boolean(document.querySelector('.nav-item[data-view="image"] .nav-prog svg.ring')),
+        stop:!document.querySelector('#igStop').classList.contains('hidden'), go:document.querySelector('#igGo').textContent.trim(), wait:document.querySelectorAll('#igRunLib .face.wait').length}`);
+      assert.deepStrictEqual(s, { nav: "0/4", ring: true, stop: true, go: "Đang tạo 0/4", wait: 1 });
+      const jid = [...fake.jobs.keys()].at(-1);
+      fake.finishImage(jid, 0, sheetPng, [1376, 768]);
+      await waitFor(`document.querySelector('.nav-item[data-view="image"] .nav-prog')?.textContent.trim()==='1/4'`);
+      await shot("124-app-10b.png");
+      for (let k = 1; k < 4; k++) fake.finishImage(jid, k, sheetPng, [1376, 768]);
+      fake.done(jid);
+      await waitFor(`/Vừa tạo/.test(document.querySelector('#igRunLib .run-hd')?.textContent||'') && !document.querySelector('.nav-item[data-view="image"] .nav-prog')`);
+      const d = await ev(`return {cards:document.querySelectorAll('#igRunLib .pc .face img').length, badges:[...document.querySelectorAll('#igRunLib .badge')].map(b=>b.textContent.trim()),
+        kept:document.querySelector('#igRunLib .kept').textContent.trim(), gi:document.querySelectorAll('#igLibGrid .gi').length, fresh:document.querySelectorAll('#igLibGrid .gi.new').length,
+        use:document.querySelector('#igRunLib [data-use-run]').textContent.trim(), stop:document.querySelector('#igStop').classList.contains('hidden')}`);
+      assert.deepStrictEqual(d, { cards: 4, badges: ["Bản 1", "Bản 2", "Bản 3", "Bản 4"], kept: "Nhân vật 1", gi: 13, fresh: 4, use: "Dùng cả 4 cho Sản xuất", stop: true });
+      // rê chuột lên ảnh khung đầu: hiện Xem, Lưu vào KOL, Tạo lại tương tự, Tải về, Xóa, Dùng cho Sản xuất (10c)
+      const sel = `#igLibGrid .gi[data-gi="${fake.lib.find((x) => x.template === "frame").id}"] .face`;
+      await ev(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({block:'center'})`);
+      const r = await rect(sel);
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: r.x, y: r.y });
+      await sleep(200);
+      const hov = await ev(`return [...document.querySelector(${JSON.stringify(sel)}).querySelectorAll('.hov [title]')].filter(b=>b.offsetParent).map(b=>b.title)`);
+      assert.deepStrictEqual(hov, ["Xem", "Lưu vào KOL", "Tạo lại tương tự", "Tải về", "Xóa", "Dùng làm ảnh tham chiếu cho dòng Sản xuất"]);
+      await ev(`document.querySelector('#igLibGrid').closest('.lib-body').scrollTop=0`);
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: r.x, y: await ev(`return document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect().top+40`) });
+      await shot("124-app-10c.png");
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+    });
+
+    await check("ngăn chi tiết (10d) và bảng chọn mẫu mở rộng (10e)", async () => {
+      const id = fake.lib[0].id;
+      await ev(`document.querySelector('#igLibGrid .gi[data-gi="${id}"] [data-act="view"]').click()`);
+      await waitFor(`document.querySelector('#igOverlay .drawer-r')`);
+      const s = await ev(`const d=document.querySelector('#igOverlay .drawer-r'); return {acts:[...d.querySelectorAll('.dacts [title]')].map(b=>b.title), kv:[...d.querySelectorAll('.kv dt')].map(x=>x.textContent), pre:Boolean(d.querySelector('pre'))}`);
+      assert.deepStrictEqual(s.acts, ["Dùng làm ảnh tham chiếu cho dòng Sản xuất", "Lưu vào thư viện KOL", "Mở lại bảng tạo với cùng đầu vào và prompt", "Tải PNG về máy", "Xóa khỏi Kho ảnh"]);
+      assert.deepStrictEqual(s.kv, ["Mẫu", "Ảnh đầu vào", "Tạo lúc", "Model", "Kích thước", "Tự kiểm"]);
+      assert.ok(s.pre);
+      await shot("124-app-10d.png");
+      await ev(`document.querySelector('#igOverlay [data-close-drawer]').click()`);
+      await ev(`document.querySelector('#igTpl [data-open-picker]').click()`);
+      await waitFor(`document.querySelectorAll('#igOverlay .tbig').length===13`);
+      const p = await ev(`return {cats:[...document.querySelectorAll('#igOverlay .tp-cats button')].map(b=>b.querySelector('span').textContent+' '+b.querySelector('small').textContent),
+        miss:document.querySelector('#igOverlay [data-pick-tpl="look"] .need').textContent}`);
+      assert.deepStrictEqual(p.cats, ["Tất cả 13", "Cho video 6", "Sản phẩm 4", "Quảng cáo 3"]);
+      assert.match(p.miss, /Trang phục · chưa có/);
+      await shot("124-app-10e.png");
+      await ev(`document.querySelector('#igOverlay .tp-foot .btn-ghost').click()`);
+    });
+
+    await check("thả 4 ảnh vào 4 ô → /prompt gửi inputs đúng vai trò + thứ tự; mẫu tự thành Kết hợp kèm Đổi mẫu; bảng vai trò đúng (10f)", async () => {
+      await ev(`document.querySelector('#igZones [data-rm="char"]').click()`);
+      await ev(`document.querySelector('#igNum [data-count="2"]').click()`);
+      const n0 = calls("upload").length;
+      await dropFile("acc", "/flowfit/files/images/" + fake.lib.find((x) => x.summary_vi === "Áo cúp hoa · chi tiết").id + ".png", "bong-tai.png");
+      await dropFile("prod", "/flowfit/files/images/" + fake.lib.find((x) => x.summary_vi === "Linh · cận mặt").id + ".png", "tui.png");
+      await dropFile("outfit", "/flowfit/files/images/" + fake.lib.find((x) => x.summary_vi === "Linh · dáng sau").id + ".png", "quan.png");
+      await dropFile("char", "/flowfit/files/uploads/kol_linh.jpg", "linh.jpg");
+      await waitFor(`document.querySelectorAll('#igZones .th').length===4`);
+      assert.strictEqual(calls("upload").length - n0, 4);
+      await ev(`document.querySelector('#igZones [data-omode="worn"]').click()`);
+      await waitFor(`document.querySelectorAll('#igAipBody .mrow').length===4`);
+      const [p] = calls("prompt").slice(-1);
+      assert.strictEqual(p.body.template, "combo");
+      assert.deepStrictEqual(p.body.inputs.map((x) => [x.role, x.mode || ""]), [["char", ""], ["outfit", "worn"], ["prod", ""], ["acc", ""]]);
+      assert.deepStrictEqual(p.body.inputs.map((x) => x.path.startsWith("/files/uploads/")), [true, true, true, true]);
+      assert.strictEqual(p.body.count, 2);
+      const s = await ev(`return {chip:document.querySelector('#igTpl .tchip')?.textContent.trim(), change:document.querySelector('#igTpl [data-open-picker]').textContent.trim(),
+        nums:[...document.querySelectorAll('#igZones .th .no')].map(x=>x.textContent).join(','), rows:[...document.querySelectorAll('#igAipBody .mrow')].map(r=>r.querySelector('.mn').textContent+' '+r.querySelector('.role').textContent),
+        worn:document.querySelectorAll('#igAipBody .mrow')[1].querySelector('.mw').textContent, hint:document.querySelector('#igHint').textContent, ratio:document.querySelector('#igRatio .is-active').textContent}`);
+      assert.strictEqual(s.chip, "Kết hợp nhiều ảnh");
+      assert.strictEqual(s.change, "Đổi mẫu");
+      assert.strictEqual(s.nums, "1,2,3,4");
+      assert.deepStrictEqual(s.rows, ["Ảnh 1 Nhân vật", "Ảnh 2 Trang phục", "Ảnh 3 Sản phẩm", "Ảnh 4 Phụ kiện"]);
+      assert.match(s.worn, /chỉ lấy đồ/);
+      assert.match(s.hint, /Có 4 ô đã điền/);
+      assert.strictEqual(s.ratio, "9:16");
+    });
+
+    await check("Tạo ảnh 2 bản → 2 thẻ tiến độ → 2 ảnh vào kho, mỗi ảnh có dấu kiểm từng vai trò", async () => {
+      await ev(`document.querySelector('#igRunLib [data-run-hide]')?.click(); document.querySelector('#igGo').click()`);
+      await waitFor(`document.querySelectorAll('#igRunLib .pc').length===2 && document.querySelectorAll('#igRunLib .face.gen').length===2`);
+      const [j] = calls("job").slice(-1);
+      assert.strictEqual(j.body.count, 2);
+      assert.strictEqual(j.body.inputs.length, 4);
+      const jid = [...fake.jobs.keys()].at(-1);
+      const before = fake.lib.length;
+      fake.finishImage(jid, 0, path.join(REF, "model.jpg"), [720, 1280]);
+      fake.finishImage(jid, 1, path.join(REF, "model.jpg"), [720, 1280]);
+      fake.done(jid);
+      await waitFor(`/Vừa tạo/.test(document.querySelector('#igRunLib .run-hd')?.textContent||'')`);
+      assert.strictEqual(fake.lib.length, before + 2);
+      const s = await ev(`return {cards:document.querySelectorAll('#igRunLib .combo-row .pc .face img').length, ins:document.querySelectorAll('#igRunLib .cins .ci').length,
+        kept:[...document.querySelectorAll('#igRunLib .pc')].map(c=>[...c.querySelectorAll('.kept .role')].map(x=>x.textContent.trim()).join(' | ')),
+        checks:document.querySelectorAll('#igRunLib .kept .role svg.lucide-check').length, gi:document.querySelectorAll('#igLibGrid .gi').length}`);
+      assert.strictEqual(s.cards, 2);
+      assert.strictEqual(s.ins, 4);
+      assert.deepStrictEqual(s.kept, ["Nhân vật 1 | Trang phục 2 | Sản phẩm 3 | Phụ kiện 4", "Nhân vật 1 | Trang phục 2 | Sản phẩm 3 | Phụ kiện 4"]);
+      assert.strictEqual(s.checks, 8);
+      assert.strictEqual(s.gi, 15);
+      await ev(`document.querySelector('#igBody').scrollTop=0`);
+      await shot("124-app-10f.png");
+    });
+
+    await check("Lưu vào KOL và Xóa gọi đúng API; Dừng gọi DELETE /jobs/{id}", async () => {
+      const [a, b] = fake.lib;
+      await ev(`document.querySelector('#igLibGrid .gi[data-gi="${a.id}"] [data-act="kol"]').click()`);
+      const t = Date.now();
+      while (!calls("to-kol").length && Date.now() - t < 5000) await sleep(50);
+      assert.deepStrictEqual(calls("to-kol").map((c) => c.id), [a.id]);
+      assert.ok(calls("to-kol")[0].body.name);
+      await ev(`document.querySelector('#igLibGrid .gi[data-gi="${b.id}"] [data-act="del"]').click()`);
+      await waitFor(`!document.querySelector('#igLibGrid .gi[data-gi="${b.id}"]')`);
+      assert.deepStrictEqual(calls("delete").map((c) => c.id), [b.id]);
+      assert.ok(!fake.lib.some((x) => x.id === b.id));
+      await ev(`document.querySelector('#igRunLib [data-run-hide]')?.click(); document.querySelector('#igGo').click()`);
+      await waitFor(`!document.querySelector('#igStop').classList.contains('hidden')`);
+      await ev(`document.querySelector('#igStop').click()`);
+      await waitFor(`/Đã dừng/.test(document.querySelector('#igRunLib .run-hd')?.textContent||'') && document.querySelector('#igStop').classList.contains('hidden')`);
+      assert.strictEqual(calls("cancel").length, 1);
+      assert.strictEqual(calls("cancel")[0].id, [...fake.jobs.keys()].at(-1));
+    });
+
+    await check("Kho ảnh thu gọn: phần tạo ảnh rộng ra, nhớ sau khi tải lại; mở lại từ dải bên cạnh", async () => {
+      const w0 = (await rect("#igTa > .mk-card")).w;
+      await ev(`document.querySelector('#igLibClose').click()`);
+      await waitFor(`document.querySelector('#igTa').classList.contains('lib-closed')`);
+      const w1 = (await rect("#igTa > .mk-card")).w;
+      assert.ok(w1 > w0 + 500, `rộng ra: ${w0} → ${w1}`);
+      assert.strictEqual(await ev(`return getComputedStyle(document.querySelector('#igTa > .lib-card')).display`), "none");
+      assert.strictEqual(await ev(`return document.querySelector('#igLibToggle').textContent.trim()`), "Mở Kho ảnh");
+      await open();
+      assert.ok(await ev(`return document.querySelector('#igTa').classList.contains('lib-closed') && document.querySelector('#igRail').offsetParent!==null`), "thu gọn sau khi tải lại");
+      assert.strictEqual(await ev(`return document.querySelector('#igRailCount').textContent`), String(fake.lib.length));
+      await shot("124-app-kho-thu-gon.png");
+      await ev(`document.querySelector('#igRail').click()`);
+      await waitFor(`!document.querySelector('#igTa').classList.contains('lib-closed')`);
+      await open();
+      assert.ok(await ev(`return !document.querySelector('#igTa').classList.contains('lib-closed')`), "mở sau khi tải lại");
+      assert.ok(Math.abs((await rect("#igTa > .mk-card")).w - w0) < 2);
+    });
+
+    await check(`"Dùng cho Sản xuất" chuyển sang tab Sản xuất với ảnh đã gắn vào luồng đang chọn`, async () => {
+      const e = fake.lib.find((x) => x.template === "sheet");
+      await ev(`document.querySelector('#igLibGrid .gi[data-gi="${e.id}"] [data-act="use"]').click()`);
+      await waitFor(`document.querySelector('#view-batch').classList.contains('active')`);
+      const r = await ev(`const rows=window.EmBongUI.getRows(); return rows.map(r=>({id:r.id, ch:r.characterImage?.name||'', b64:(r.characterImage?.b64||'').length>1000, thumb:Boolean(document.querySelector('#batchTableBody img.ref-thumb[data-row-action="preview-character"][data-id="'+r.id+'"]'))}))`);
+      assert.deepStrictEqual(r, [{ id: "r1", ch: `kho-anh-${e.id}.png`, b64: true, thumb: true }]);
+      const t = Date.now();
+      while (Date.now() - t < 5000 && store.getBatchRows()[0]?.characterImage?.name !== `kho-anh-${e.id}.png`) await sleep(100);
+      const saved = JSON.parse(fs.readFileSync(store.batchRowsFile, "utf8"));
+      assert.strictEqual(saved[0].characterImage.name, `kho-anh-${e.id}.png`, "đã lưu bảng luồng");
+      await shot("124-app-san-xuat.png");
+    });
+
+    await check("theme sáng dùng token của app", async () => {
+      await ev(`document.documentElement.dataset.theme='light'; document.querySelector('.nav-item[data-view="image"]').click()`);
+      await waitFor(`document.querySelector('#view-image').classList.contains('active')`);
+      assert.strictEqual(await ev(`return getComputedStyle(document.querySelector('#igTa > .lib-card')).backgroundColor`), "rgb(255, 255, 255)");
+      await shot("124-app-sang.png");
+    });
+
+    await check("không lỗi JS trên trang", async () => {
+      assert.deepStrictEqual(errors, []);
+    });
+  } finally {
+    try { ws.close(); } catch {}
+    chrome.kill("SIGTERM");
+    for (const j of fake.jobs.values()) for (const s of j.streams) s.destroy();
+    await server.stop();
+    fake.srv.close();
+    await sleep(300);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(profile, { recursive: true, force: true });
+  }
+  console.log(`# pass ${results.length} · fail ${failed.length}`);
+  if (failed.length) process.exitCode = 1;
+}
+
+main().catch((err) => {
+  console.error(`not ok - ${err.stack || err.message}`);
+  process.exit(1);
+});

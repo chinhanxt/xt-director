@@ -25,6 +25,9 @@
           <button class="nav-item" data-view="chat" title="Chat Muse-Spark &amp; viết kịch bản AI">
             <i data-lucide="sparkles"></i><span class="nav-label">Kịch bản AI</span>
           </button>
+          <button class="nav-item" data-view="image" title="Tạo ảnh bằng tài khoản agy, lưu vào Kho ảnh">
+            <i data-lucide="image-plus"></i><span class="nav-label">Tạo ảnh</span><span class="new-pill">Mới</span>
+          </button>
           <button class="nav-item" data-view="post" title="Ghép clip, nhạc, khóa giọng, xuất MP4">
             <i data-lucide="scissors"></i><span class="nav-label">Hậu kỳ</span><span class="new-pill">Mới</span>
           </button>
@@ -750,6 +753,94 @@
           <div class="media-grid" id="mediaGalleryGrid"></div>
         </section>
 
+        <!-- VIEW: TẠO ẢNH (#124, mockup docs/mockups/tao-anh.html) -->
+        <section class="view-panel" id="view-image">
+          <header class="topbar ta-top">
+            <div class="topbar-left">
+              <h1 class="view-title">Tạo ảnh</h1>
+              <div class="stat-inline">
+                <span title="Ảnh trong Kho ảnh"><i data-lucide="images"></i>Kho <strong id="igStTotal">0</strong> ảnh</span>
+                <span title="Ảnh tạo hôm nay">Hôm nay <strong id="igStToday">0</strong></span>
+                <span class="hidden" id="igStAgy" title="Tài khoản agy sẵn sàng tạo ảnh"><i data-lucide="bot"></i>agy sẵn sàng <strong>0/0</strong> tài khoản</span>
+              </div>
+            </div>
+            <div class="topbar-actions">
+              <button class="btn" id="igLibToggle" title="Thu gọn Kho ảnh"></button>
+              <button class="btn" id="igImport" title="Thêm ảnh từ máy vào Kho ảnh (không tạo bằng AI)"><i data-lucide="upload"></i><span>Nhập ảnh vào kho</span></button>
+              <input type="file" id="igImportInput" accept="image/png,image/jpeg,image/webp" multiple hidden />
+              <input type="file" id="igFileInput" accept="image/png,image/jpeg,image/webp" multiple hidden />
+            </div>
+          </header>
+
+          <div class="ta" id="igTa">
+            <div class="card mk-card">
+              <div class="mk-body" id="igBody">
+                <div id="igRunMk"></div>
+                <div class="sec">
+                  <div class="sec-hd">
+                    <span class="stepn">1</span>Ảnh đầu vào<small id="igInCount">0 ảnh</small>
+                    <span class="grow"></span>
+                    <small>Lấy từ</small>
+                    <button class="btn xs btn-dark-soft" data-src="kol" title="Chọn chân dung trong thư viện KOL"><i data-lucide="contact-round"></i>KOL</button>
+                    <button class="btn xs btn-dark-soft" data-src="lib" title="Chọn từ Thư viện / Kho ảnh"><i data-lucide="images"></i>Thư viện</button>
+                    <button class="btn xs btn-dark-soft" data-src="pc" title="Chọn file trên máy"><i data-lucide="upload"></i>Máy</button>
+                  </div>
+                  <div class="zones" id="igZones"></div>
+                  <div class="hint-line" id="igHint"></div>
+                </div>
+
+                <div class="sec" id="igTpl"></div>
+
+                <div class="sec">
+                  <div class="sec-hd"><span class="stepn">3</span>Mô tả thêm<small>(không bắt buộc)</small></div>
+                  <textarea class="textarea desc" id="igDesc" placeholder="Ví dụ: nền xám trơn, tóc buộc thấp, thêm góc cận giày…"></textarea>
+                  <div class="prow">
+                    <label class="switch" title="AI dịch và mở rộng mô tả thành prompt tiếng Anh theo mẫu đã chọn · tắt thì gửi nguyên Mô tả thêm làm prompt"><input type="checkbox" id="igAiOn" checked />AI viết prompt</label>
+                    <small>Viết theo mẫu và vai trò từng ảnh, sửa được trước khi tạo</small>
+                  </div>
+                  <details class="aip" id="igAip" open>
+                    <summary><i data-lucide="wand-sparkles"></i><span class="lab">Prompt AI viết</span><span class="dx-sub" id="igAipSub"></span><i data-lucide="chevron-down" class="chev"></i></summary>
+                    <div id="igAipBody"></div>
+                  </details>
+                </div>
+              </div>
+
+              <div class="mk-foot">
+                <div class="opts">
+                  <div class="field"><span class="field-label">Tỉ lệ</span><div class="seg" id="igRatio"></div></div>
+                  <div class="field"><span class="field-label">Số ảnh</span><div class="seg" id="igNum"></div></div>
+                  <label class="chk" title="Giống Đạo diễn AI: cho phép nội dung người lớn (đồ bơi, nội y…); prompt viết theo luật nhóm sản phẩm"><input type="checkbox" id="igSens" />Chế độ nhạy cảm (18+)<i data-lucide="info"></i></label>
+                </div>
+                <div class="cost" id="igCost"></div>
+                <span class="grow"></span>
+                <button class="btn btn-danger-soft hidden" id="igStop" title="Dừng các ảnh chưa xong, giữ ảnh đã xong"><i data-lucide="circle-stop"></i>Dừng</button>
+                <button class="btn btn-primary" id="igGo"></button>
+              </div>
+            </div>
+
+            <div class="card lib-card">
+              <div class="lib-head">
+                <div class="row">
+                  <span class="card-title"><i data-lucide="images"></i>Kho ảnh</span>
+                  <span class="muted-badge" id="igLibCount">0 ảnh</span>
+                  <span class="grow"></span>
+                  <label class="search"><i data-lucide="search"></i><input class="input" id="igSearch" placeholder="Tìm theo tóm tắt, mẫu, prompt…" /></label>
+                  <select class="select" id="igSort" title="Sắp xếp"><option value="new">Mới nhất</option><option value="old">Cũ nhất</option></select>
+                  <button class="icon-btn sm" id="igLibClose" title="Thu gọn Kho ảnh"><i data-lucide="panel-right-close"></i></button>
+                </div>
+                <div class="fchips" id="igChips"></div>
+              </div>
+              <div class="lib-body">
+                <div id="igRunLib"></div>
+                <div id="igLibGrid"></div>
+              </div>
+            </div>
+            <button class="lib-rail" id="igRail" title="Mở Kho ảnh"><i data-lucide="panel-right-open"></i><i data-lucide="images"></i><strong id="igRailCount">0</strong><span>Kho ảnh</span></button>
+          </div>
+
+          <div id="igOverlay"></div>
+        </section>
+
         <!-- VIEW: HẬU KỲ -->
         <section class="view-panel" id="view-post">
           <div class="pa" id="postAgent" data-mode="hien">
@@ -1239,5 +1330,6 @@
     <script src="/assets/director.js"></script>
     <script src="/assets/clips.js"></script>
     <script src="/assets/script-ai.js"></script>
+    <script src="/assets/image-gen.js"></script>
   </body>
 </html>
