@@ -9,29 +9,55 @@ desc: Khung hình đầu tiên đúng bố cục cảnh, dùng làm ảnh tham c
 ---
 # Khung đầu cho clip (ảnh mở cảnh gửi Muse)
 
-Ảnh này là **khung số 0** của clip: Muse sẽ làm chuyển động từ đây. Nó phải giống ảnh chụp từ điện thoại, đúng bố cục cảnh, để clip nối mượt.
+## Mục đích
 
-## Cách viết cảnh
+Ảnh này là **khung số 0** của clip: Muse làm chuyển động từ đây. Phải giống ảnh chụp từ điện thoại, đúng bố cục cảnh, tả **khoảnh khắc ngay trước hành động** để clip nối mượt.
 
-- Tả đúng **khoảnh khắc trước hành động**: người đã vào vị trí, tay sẵn sàng (cầm sản phẩm ngang ngực, chuẩn bị mở hộp, chuẩn bị bước). Không chụp giữa cú nhảy, không mờ chuyển động.
-- Bố cục 9:16: người ở giữa hoặc lệch 1/3, **chừa chỗ cho chuyển động** (hướng người sẽ đi, chỗ sản phẩm sẽ đưa lên).
-- Mặt rõ, mắt mở, tay đủ ngón và không che mặt / sản phẩm.
-- Kiểu ảnh điện thoại thật: `smartphone photo look, natural daylight, realistic skin texture`, không ánh sáng sân khấu, không ống kính tele quá mờ nền.
-- Không chữ, không phụ đề, không logo lạ. Không người thứ hai.
-- Mô tả của người dùng là nội dung cảnh (ví dụ "đứng ở bếp, cầm nồi chiên, sắp mở nắp").
+## Bố cục và khung (9:16)
 
-## Prompt mẫu
+- Người ở giữa hoặc lệch 1/3, **chừa chỗ cho chuyển động** (hướng người sẽ đi, chỗ sản phẩm sẽ đưa lên).
+- `medium shot` (đầu đến eo) cho cảnh cầm / mở sản phẩm, `full body` cho cảnh đi; máy ngang ngực, `26mm smartphone main camera` feel, không tele mờ nền quá.
+- Người đã vào vị trí, tay sẵn sàng; không chụp giữa cú nhảy, không mờ chuyển động.
+
+## Ánh sáng
+
+- `natural daylight from a window / the sun at [direction]`, mềm, như quay điện thoại thật. Không ánh sáng sân khấu.
+
+## Chất liệu bề mặt
+
+- Da thật, vải đúng chất, bề mặt bối cảnh cụ thể (`white tiled kitchen counter`, `light oak floor`).
+
+## Màu và tông
+
+- Tự nhiên, cân bằng trắng trung tính, không filter mạnh; tông hợp bối cảnh người dùng tả.
+
+## Vai trò từng ảnh tham chiếu
+
+- Nhân vật: mặt, tóc, màu da, vóc dáng; người duy nhất.
+- Trang phục / sản phẩm (nếu có): mặc / cầm đúng thiết kế, logo hướng máy.
+- Bối cảnh (nếu có): nơi chốn, ánh sáng, tông; bỏ người và chữ.
+
+## Câu chống lỗi
+
+`sharp, no motion blur, eyes open, hands natural with five fingers and not covering the face or the product, no text, no subtitles, no other people`.
+
+## Khung prompt
 
 ```text
 Vertical 9:16 opening frame for a short video, photorealistic smartphone photo look.
-The person from reference image 1 [where: in a bright kitchen / on a sunny street], [shot size: medium shot / full body], [position in frame].
-The moment just before the action: [she holds the product at chest height, about to open it / she is about to step toward the camera].
+The person from reference image 1 [where], [shot size], [position in frame], the only person.
+The moment just before the action: [she holds the product at chest height, about to open it / about to step toward the camera].
 Leave room in the frame for the coming movement toward [direction].
 Natural daylight from [direction], realistic skin texture, eyes open, hands natural and not covering the face or the product.
-Sharp, no motion blur, no text, no other people.
+26mm smartphone camera feel at chest height. Sharp, no motion blur, no text, no other people.
 ```
 
-## Lỗi hay gặp
+## Ví dụ prompt hay (học cách viết, không chép)
 
-- Ảnh đẹp như poster nhưng không nối được clip (người đứng sát mép, tay đã giơ lên hết).
-- Chuyển động mờ, mắt nhắm.
+```text
+Vertical 9:16 opening frame for a short video, photorealistic smartphone photo look. The woman from reference image 1, keeping her face and long dark hair, wearing her lilac knit sweater, stands in a bright studio corner with a pale oak stool and a potted green plant, medium shot, slightly left of center, the only person. The moment just before the action: she holds a matte white ceramic mug in both hands at chest height, weight on her back foot, about to step toward the camera. Empty space on the right side of the frame for the coming movement. Soft daylight from a large window on the left, realistic skin texture, eyes open, natural hands. 26mm smartphone camera feel at chest height. Sharp, no motion blur, no text, no other people.
+```
+
+```text
+Vertical 9:16 first frame, smartphone photo look. The man from reference image 1 at a white tiled kitchen counter, medium shot, centered, the black air fryer from reference image 2 in front of him, one hand on its handle about to pull the basket out. Room above the fryer for the basket to rise. Morning daylight from a window behind the camera, true colors, sharp, no text, no other people.
+```

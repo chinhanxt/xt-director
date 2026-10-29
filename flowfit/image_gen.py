@@ -4,18 +4,22 @@
 - Dòng `Reference image N = …` do code viết từ khối `roles` của `_base.md`; AI chỉ viết phần cảnh + tóm tắt.
 - Mỗi ảnh một lệnh agy trong workspace tạm có `ref-1.jpg`…; tối đa PARALLEL lệnh cùng lúc (không giữ `director._lock`).
 - Sau mỗi ảnh, model xem ảnh kết quả + ảnh đầu vào, trả `checks`; trượt thì tạo lại đúng 1 lần với ghi chú sửa.
-- #142: viết prompt + tự kiểm qua phiên agy giữ sẵn (`agy_session.ask_files`, mở sẵn khi mở tab, POST /warm);
-  viết prompt quá WRITER_DEADLINE giây thì dùng prompt dựng sẵn từ mẫu + vai trò. Không có ảnh: phân loại từ chối /
-  lỗi công cụ / quá giờ, kèm trích câu agy trả. Bị từ chối (18+: cả khi không trả file) thì lùi thang FALLBACK_STEPS.
+- #142: tự kiểm qua phiên agy giữ sẵn (`agy_session.ask_files`). Không có ảnh: phân loại từ chối / lỗi công cụ /
+  quá giờ, kèm trích câu agy trả. Bị từ chối (18+: cả khi không trả file) thì lùi thang FALLBACK_STEPS.
+- #152: luôn là AI viết prompt (không prompt dựng sẵn). Thả ảnh là mô tả ở nền (POST /describe, cache theo băm ảnh +
+  vai trò); viết prompt chỉ gửi chữ (mô tả + skill mẫu + rubric `_check.md`) qua phiên `writer` giữ sẵn.
+  POST /prompt/stream trả NDJSON tiến độ (xem ảnh / viết), ngắt kết nối = Dừng.
 - Kho: `<data>/images/<id>.png` + `index.json`.
 """
 import asyncio
 import functools
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import traceback
@@ -42,7 +46,7 @@ IMAGE_EXT = ('.png', '.jpg', '.jpeg', '.webp')
 PARALLEL = int(os.environ.get('FLOWFIT_IMAGE_PARALLEL', '3'))
 # model nhẹ nhất: đo thật 29/10 (#142) qua phiên giữ sẵn ~9 s/lượt; flash-medium 13–16 s; lệnh agy lạnh ~42 s
 WRITER_MODEL = os.environ.get('FLOWFIT_IMAGE_WRITER_MODEL', 'gemini-3.8-flash-low')
-WRITER_DEADLINE = float(os.environ.get('FLOWFIT_IMAGE_WRITER_DEADLINE', '20'))  # quá thì dùng prompt dựng sẵn
+DESCRIBE_MODEL = os.environ.get('FLOWFIT_IMAGE_DESCRIBE_MODEL', WRITER_MODEL)
 IMAGE_MODEL = os.environ.get('FLOWFIT_IMAGE_MODEL', AI.AGY_MODELS[0])
 # chạy thật 29/10: flash-medium kiểm 1 ảnh 64 s; flash-high 360–616 s và có lần không trả JSON
 CHECK_MODEL = os.environ.get('FLOWFIT_IMAGE_CHECK_MODEL', AI.AGY_MODELS[-1])
@@ -148,8 +152,13 @@ class PromptIn(BaseModel):
     sensitive: bool = False
 
 
+class DescribeIn(BaseModel):
+    inputs: list[ImageInput] = Field(default_factory=list, max_length=12)
+
+
 class JobIn(PromptIn):
     prompt: Optional[str] = Field(None, max_length=8000)
+    skip_check: bool = False  # công tắc "Bỏ tự kiểm" (#152): không cho model xem lại ảnh sau khi tạo
 
 
 class ToKolIn(BaseModel):
@@ -227,50 +236,176 @@ def compose(lines: list[str], scene: str, aspect: str, sensitive: bool) -> str:
     return '\n'.join(parts)
 
 
-WRITER_SPEC = """{"items": [{"n": 1, "en": "...", "vi": "..."}], "scene": "...", "summary_vi": "..."}"""
+# ─── Mô tả ảnh tham chiếu (#152) ──────────────────────────────────────────────
+# Thả ảnh vào ô là AI xem ảnh ngay ở nền (POST /describe), theo vai trò (khối `describe` của _base.md).
+# Kết quả lưu `<data>/images/describe/<băm ảnh>-<vai trò>.json`; bước viết prompt chỉ đọc chữ, không gửi lại ảnh.
+
+DESCRIBE_SPEC = '{"en": "short English noun phrase, 3-8 words", "vi": "tên ngắn tiếng Việt", "details": "40-90 English words"}'
+_described: dict[str, asyncio.Task] = {}
+
+
+def describe_key(i: dict) -> str:
+    return f"{hashlib.sha256(i['path'].read_bytes()).hexdigest()[:24]}-{role_key(i)}"
+
+
+def describe_prompt(i: dict, name: str) -> str:
+    return f"""# MÔ TẢ ẢNH THAM CHIẾU
+
+Ảnh `{name}` là ảnh vai trò «{ROLE_VI[i['role']]}» ({role_key(i)}) cho bước tạo ảnh. Xem ảnh, rồi mô tả bằng tiếng Anh
+những gì nhìn thấy, cụ thể, đo được (màu gọi tên chính xác, chất liệu, hình dáng, chữ in nguyên văn), không đoán,
+không khen: {block_map('describe')[role_key(i)]}
+
+Trả duy nhất một khối ```json:
+{DESCRIBE_SPEC}"""
+
+
+def validate_describe(d: dict) -> list[str]:
+    problems = [f'{k} phải là chuỗi không rỗng' for k in ('en', 'vi', 'details')
+                if not isinstance(d.get(k), str) or not d[k].strip()]
+    if not problems and len(d['details'].split()) < 12:
+        problems.append('details phải tả ít nhất 12 từ tiếng Anh')
+    return problems
+
+
+def cached_description(cache: Path, i: dict) -> dict | None:
+    path = cache / f'{describe_key(i)}.json'
+    return json.loads(path.read_text()) if path.is_file() else None
+
+
+def describe(cache: Path, i: dict) -> asyncio.Task:
+    """Task mô tả một ảnh (cùng ảnh + vai trò đang chạy thì dùng chung task). Lỗi: task báo DirectorError, lần sau chạy lại."""
+    key = describe_key(i)
+    task = _described.get(key)
+    if task is not None:
+        return task
+
+    async def run() -> dict:
+        path = cache / f'{key}.json'
+        if path.is_file():
+            return json.loads(path.read_text())
+        started = time.time()
+        name = 'ref' + ('.jpg' if i['path'].suffix.lower() == '.jpeg' else i['path'].suffix.lower())
+        d = await AI.ask_json(describe_prompt(i, name), {name: i['path']}, validate_describe, attempts=2,
+                              models=[DESCRIBE_MODEL], runner=functools.partial(S.ask_files, agent='describe'))
+        out = {'en': d['en'].strip(), 'vi': d['vi'].strip(), 'details': ' '.join(d['details'].split()),
+               'role': role_key(i), 'seconds': round(time.time() - started, 1)}
+        cache.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix('.tmp')
+        tmp.write_text(json.dumps(out, ensure_ascii=False))
+        tmp.replace(path)
+        return out
+
+    task = asyncio.get_running_loop().create_task(run())
+    _described[key] = task
+
+    def done(t: asyncio.Task):
+        _described.pop(key, None)
+        if not t.cancelled() and t.exception() is not None:  # lỗi được báo khi viết prompt; ở nền thì chỉ ghi log
+            print(f'Không mô tả được ảnh {i["url"]}: {t.exception()}', file=sys.stderr)
+    task.add_done_callback(done)
+    return task
+
+
+async def describe_all(cache: Path, inputs: list[dict], progress: Callable[[dict], None] | None = None) -> dict[int, dict]:
+    """Chờ mô tả mọi ảnh (đã cache thì lấy ngay). Hủy lượt viết prompt không hủy việc mô tả ở nền (shield)."""
+    out = {i['n']: d for i in inputs if (d := cached_description(cache, i)) is not None}
+    todo = [i for i in inputs if i['n'] not in out]
+    total = len(inputs)
+    if progress and todo:
+        progress({'phase': 'view', 'done': len(out), 'total': total, 'text': f'AI đang xem ảnh ({len(out)}/{total})'})
+
+    async def one(i: dict):
+        try:
+            out[i['n']] = await asyncio.shield(describe(cache, i))
+        except AI.DirectorError as exc:
+            raise AI.DirectorError(f"không xem được ảnh {i['n']} ({ROLE_VI[i['role']]}): {exc}") from exc
+        if progress:
+            progress({'phase': 'view', 'done': len(out), 'total': total, 'text': f'AI đang xem ảnh ({len(out)}/{total})'})
+    await asyncio.gather(*(one(i) for i in todo))
+    return out
+
+
+# ─── Viết prompt (chỉ chữ, #152) ──────────────────────────────────────────────
+
+RUBRIC = ('roles', 'composition', 'lighting', 'frame', 'consistency', 'template')
+WRITER_SPEC = ('{"scene": "...", "summary_vi": "...", "rubric": {'
+               + ', '.join(f'"{k}": 2' for k in RUBRIC) + '}, "fixed": "điểm đã tự sửa, rỗng nếu không"}')
 SENSITIVE_WRITER_SPEC = ('{"sensitive_group": "nhóm sản phẩm theo luật Chế độ nhạy cảm: ' + ' | '.join(AI.SENSITIVE_GROUPS)
-                         + '", "items": [{"n": 1, "en": "...", "vi": "..."}], "scene": "...", "summary_vi": "..."}')
+                         + '", ' + WRITER_SPEC[1:])
 
 
-def writer_prompt(tpl: dict, inputs: list[dict], files: list[str], note: str, aspect: str, count: int,
+def check_text() -> str:
+    return (SKILLS / '_check.md').read_text()
+
+
+def rubric_text() -> str:
+    """Rubric tự chấm prompt: khối ```rubric của _check.md (bước kiểm ảnh không đọc khối này)."""
+    m = re.search(r'```rubric\n(.*?)\n```', check_text(), re.S)
+    if not m:
+        raise AI.DirectorError('_check.md thiếu khối rubric')
+    return m.group(1).strip()
+
+
+WRITER_SKIP = ('roles-vi', 'describe', 'fallback-who', 'fallback-model', 'fallback-mannequin')
+
+
+def writer_base(sensitive: bool) -> str:
+    """_base.md cho bước viết prompt: bỏ các khối chỉ code dùng (câu tiếng Việt, lời dặn mô tả, thang lùi) cho nhanh."""
+    skip = WRITER_SKIP + (() if sensitive else ('rules-sensitive',))
+    return re.sub(r'```(' + '|'.join(map(re.escape, skip)) + r')\n.*?\n```\n?', '', base_text(), flags=re.S)
+
+
+def writer_prompt(tpl: dict, inputs: list[dict], described: dict[int, dict], note: str, aspect: str, count: int,
                   sensitive: bool) -> str:
     listing = '\n'.join(
-        f"- `{name}` = reference image {i['n']}: {ROLE_VI[i['role']]}"
+        f"- reference image {i['n']} · {ROLE_VI[i['role']]}"
         + (' (ảnh sản phẩm)' if i['mode'] == 'product' else ' (người khác đang mặc, chỉ lấy đồ)' if i['mode'] == 'worn' else '')
-        for name, i in zip(files, inputs))
+        + f": {described[i['n']]['en']} — {described[i['n']]['details']}"
+        for i in inputs)
     sens = f"\n\n---\n\n{AI.sensitive_handbook()}" if sensitive else ''
-    return f"""{base_text()}{sens}
+    return f"""{writer_base(sensitive)}{sens}
 
 # MẪU ĐÃ CHỌN: {tpl['name']} (`{tpl['id']}`)
 
 {tpl['body']}
 
+# RUBRIC TỰ CHẤM PROMPT
+
+{rubric_text()}
+
 # NHIỆM VỤ
 
-Mở và xem kỹ từng ảnh đầu vào:
+Ảnh đầu vào (AI khác đã xem tận mắt và mô tả; bạn không có ảnh, tin đúng mô tả này, không thêm chi tiết trái với nó):
 {listing}
 
 Mô tả thêm của người dùng: «{note.strip() or '(không có)'}»
 Tỉ lệ khung: {aspect} · số ảnh sẽ tạo: {count} (cùng một prompt).
 
-Viết `items` (đủ {len(inputs)} ảnh), `scene` theo prompt mẫu ở trên, `summary_vi`{', `sensitive_group`' if sensitive else ''}. Trả duy nhất một khối ```json:
+Viết `scene` theo skill của mẫu ở trên, `summary_vi`{', `sensitive_group`' if sensitive else ''}. Chấm bản nháp theo rubric;
+tiêu chí nào dưới 2 thì sửa `scene` rồi chấm lại, trả bản đã sửa và điểm của bản đó. Trả duy nhất một khối ```json:
 {SENSITIVE_WRITER_SPEC if sensitive else WRITER_SPEC}"""
 
 
-def validate_writer(d: dict, n: int, sensitive: bool) -> list[str]:
+def validate_writer(d: dict, n: int, sensitive: bool, strict: bool = False) -> list[str]:
+    """`strict` (lượt đầu): rubric tự chấm còn tiêu chí dưới 2 thì bắt viết lại một lượt."""
     problems = []
-    items = d.get('items')
-    if not isinstance(items, list) or sorted(x.get('n') for x in items if isinstance(x, dict)) != list(range(1, n + 1)):
-        problems.append(f'items phải có đúng {n} phần tử, n từ 1 đến {n}')
-    elif any(not isinstance(x.get('en'), str) or not x['en'].strip() for x in items):
-        problems.append('mỗi item cần en (tiếng Anh, không rỗng)')
     scene = d.get('scene')
     if not isinstance(scene, str) or len(scene.split()) < 15:
         problems.append('scene phải là đoạn prompt tiếng Anh ít nhất 15 từ')
     elif re.search(r'^\s*reference image \d+\s*=', scene, re.I | re.M):
         problems.append('scene không được viết lại dòng "Reference image N = …" (code đã viết)')
+    else:
+        missing = [k for k in range(1, n + 1) if not re.search(rf'reference images? (\d+(, | and | or ))*{k}\b', scene, re.I)]
+        if missing:
+            problems.append(f"rubric roles: scene chưa gọi {', '.join(f'reference image {k}' for k in missing)}"
+                            ' (mỗi ảnh phải được gọi đúng số, nói giữ / lấy gì)')
     if not isinstance(d.get('summary_vi'), str) or not d['summary_vi'].strip():
         problems.append('summary_vi phải là một câu tiếng Việt')
+    rubric = d.get('rubric')
+    if not isinstance(rubric, dict) or any(rubric.get(k) not in (0, 1, 2) for k in RUBRIC):
+        problems.append(f"rubric phải có đủ {', '.join(RUBRIC)}, mỗi tiêu chí 0, 1 hoặc 2")
+    elif strict and (low := [k for k in RUBRIC if rubric[k] < 2]):
+        problems.append(f"rubric còn dưới 2 ở {', '.join(low)}: sửa scene cho đạt rồi chấm lại")
     group = d.get('sensitive_group')
     if sensitive and group not in AI.SENSITIVE_GROUPS:
         problems.append(f"sensitive_group phải là một trong: {', '.join(AI.SENSITIVE_GROUPS)}")
@@ -279,54 +414,40 @@ def validate_writer(d: dict, n: int, sensitive: bool) -> list[str]:
     return problems
 
 
-def template_scene(tpl: dict, note: str) -> str:
-    """Prompt mẫu ```text của mẫu, không AI: `[a / b]` lấy a, `[mô tả …]` thành "as shown in the reference images"."""
-    m = re.search(r'```text\n(.*?)\n```', tpl['body'], re.S)
-    text = m.group(1) if m else ''
-
-    def fill(match: re.Match) -> str:
-        options = [o.strip() for o in match.group(1).split(' / ')]
-        return options[0] if len(options) > 1 else 'as shown in the reference images'
-    scene = re.sub(r'\[([^\]]*)\]', fill, text)
-    return scene + (f'\nExtra request from the user (Vietnamese): {note.strip()}' if note.strip() else '')
-
-
-def template_prompt(tpl: dict, inputs: list[dict], note: str, aspect: str, sensitive: bool, reason: str) -> dict:
-    lines, roles = role_lines(inputs, {})
-    return {'template': tpl['id'], 'roles': roles, 'aspect': aspect, 'fallback': True,
-            'summary_vi': f"Prompt dựng sẵn từ mẫu «{tpl['name']}» + vai trò từng ảnh (không AI)",
-            'notice': f'AI viết prompt {reason}: dùng prompt dựng sẵn từ mẫu + vai trò (không AI).',
-            'prompt': compose(lines, template_scene(tpl, note), aspect, sensitive)}
-
-
 _background: set[asyncio.Task] = set()
 
 
 def prewarm():
-    """Mở sẵn phiên agy xem ảnh cho bước viết prompt (mở tab Tạo ảnh, sau khi viết prompt bị cắt giờ). Chạy nền."""
-    task = asyncio.get_running_loop().create_task(S.warm([WRITER_MODEL], 'viewer'))
+    """Mở sẵn phiên mô tả ảnh + phiên viết prompt (mở tab Tạo ảnh, POST /warm). Chạy nền."""
+    async def both():
+        await asyncio.gather(S.warm([DESCRIBE_MODEL], 'describe'), S.warm([WRITER_MODEL], 'writer'))
+    task = asyncio.get_running_loop().create_task(both())
     _background.add(task)
     task.add_done_callback(_background.discard)
 
 
-async def write_prompt(tpl: dict, inputs: list[dict], note: str, aspect: str, count: int, sensitive: bool) -> dict:
-    """AI viết prompt qua phiên giữ sẵn; quá WRITER_DEADLINE giây thì trả prompt dựng sẵn (`fallback`, `notice`)."""
-    refs = ref_files(inputs)
-    prompt = writer_prompt(tpl, inputs, list(refs), note, aspect, count, sensitive)
+async def write_prompt(tpl: dict, inputs: list[dict], note: str, aspect: str, count: int, sensitive: bool,
+                       cache: Path, progress: Callable[[dict], None] | None = None) -> dict:
+    """Luôn là AI viết (#152, không prompt dựng sẵn): chờ mô tả ảnh (cache), rồi viết prompt chỉ bằng chữ qua phiên
+    `writer`. Lỗi: DirectorError (UI báo + "Viết lại bằng AI"). `progress(d)` nhận {phase: view | write, text, …}."""
     started = time.time()
-    try:
-        d = await asyncio.wait_for(
-            AI.ask_json(prompt, refs, lambda d: validate_writer(d, len(inputs), sensitive), attempts=2,
-                        models=[WRITER_MODEL], runner=S.ask_files), WRITER_DEADLINE)
-    except asyncio.TimeoutError:
-        prewarm()  # lượt bị cắt giờ đã đóng phiên: mở phiên mới cho lần sau
-        out = template_prompt(tpl, inputs, note, aspect, sensitive, f'quá {WRITER_DEADLINE:g} giây')
-        return {**out, 'seconds': round(time.time() - started, 1)}
-    items = {x['n']: x for x in d['items']}
-    lines, roles = role_lines(inputs, items)
+    described = await describe_all(cache, inputs, progress)
+    viewed = round(time.time() - started, 1)
+    if progress:
+        progress({'phase': 'write', 'text': 'AI đang viết prompt theo skill của mẫu'})
+    attempt = {'n': 0}
+
+    def check(d: dict) -> list[str]:
+        attempt['n'] += 1
+        return validate_writer(d, len(inputs), sensitive, strict=attempt['n'] == 1)
+    prompt = writer_prompt(tpl, inputs, described, note, aspect, count, sensitive)
+    d = await AI.ask_json(prompt, {}, check, attempts=2, models=[WRITER_MODEL], runner=S.ask_text)
+    lines, roles = role_lines(inputs, described)
     return {'template': tpl['id'], 'summary_vi': d['summary_vi'].strip(), 'roles': roles,
             'prompt': compose(lines, d['scene'], aspect, sensitive), 'aspect': aspect,
-            'seconds': round(time.time() - started, 1),
+            'rubric': {k: d['rubric'][k] for k in RUBRIC}, 'attempts': attempt['n'],
+            'seconds': round(time.time() - started, 1), 'view_seconds': viewed,
+            'write_seconds': round(time.time() - started - viewed, 1),
             **({'sensitive_group': d['sensitive_group']} if sensitive else {})}
 
 
@@ -463,7 +584,8 @@ def check_prompt(tpl: dict, inputs: list[dict], files: list[str], prompt: str) -
         f"- `{name}` = ảnh {i['n']}, vai trò `{i['role']}`"
         + (' (ảnh sản phẩm)' if i['mode'] == 'product' else ' (người khác đang mặc: chỉ lấy đồ)' if i['mode'] == 'worn' else '')
         for name, i in zip(files, inputs))
-    return f"""{(SKILLS / '_check.md').read_text()}
+    image_part = re.sub(r'\n## [^\n]*prompt[^\n]*\n.*?```rubric\n.*?\n```\n?', '\n', check_text(), flags=re.S | re.I)
+    return f"""{image_part.strip()}
 
 # NHIỆM VỤ
 
@@ -516,6 +638,7 @@ class Library:
         self.dir = data / 'images'
         self.dir.mkdir(parents=True, exist_ok=True)
         self.index = self.dir / 'index.json'
+        self.describe_dir = self.dir / 'describe'
 
     def load(self) -> list[dict]:
         return json.loads(self.index.read_text()) if self.index.exists() else []
@@ -557,12 +680,12 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
     try:
         if not job['prompt']:
             log.emit('step', {'job': jid, 'phase': 'write', 'text': 'AI đang viết prompt theo mẫu và ảnh đầu vào'})
-            written = await write_prompt(tpl, inputs, body.note, job['aspect'], job['count'], body.sensitive)
+            written = await write_prompt(tpl, inputs, body.note, job['aspect'], job['count'], body.sensitive,
+                                         lib.describe_dir, lambda d: log.emit('step', {'job': jid, **d}))
             job.update(prompt=written['prompt'], summary_vi=written['summary_vi'], roles=written['roles'])
             log.emit('step', {'job': jid, 'phase': 'write', 'prompt': job['prompt'], 'summary_vi': job['summary_vi'],
-                              'roles': job['roles'], 'seconds': written['seconds'],
-                              'text': written.get('notice') or f"Đã viết prompt ({written['seconds']:g} giây)",
-                              **({'fallback': True} if written.get('fallback') else {})})
+                              'roles': job['roles'], 'seconds': written['seconds'], 'rubric': written['rubric'],
+                              'text': f"Đã viết prompt ({written['seconds']:g} giây)"})
     except Exception as exc:  # noqa: BLE001 — báo rõ cho UI
         job.update(status='failed', error=f'agy lỗi khi viết prompt: {exc}')
         log.emit('error', {'job': jid, 'error': job['error']})
@@ -603,10 +726,12 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
                 out = Path(tmp) / 'result.png'
                 seconds, step, prompt, used = await draw(k, out)
                 refs = ref_files(used)
-                log.emit('step', {'job': jid, 'i': k, 'phase': 'check', 'text': f'Tự kiểm ảnh {k + 1}',
-                                  'seconds': seconds, **({'fallback': step} if step else {})})
+                if not body.skip_check:
+                    log.emit('step', {'job': jid, 'i': k, 'phase': 'check', 'text': f'Tự kiểm ảnh {k + 1}',
+                                      'seconds': seconds, **({'fallback': step} if step else {})})
                 checked = time.time()
-                check = await self_check(out, refs, tpl, used, prompt)
+                check = ({'checks': [], 'pass': None, 'fix': '', 'skipped': True} if body.skip_check
+                         else await self_check(out, refs, tpl, used, prompt))
                 attempts = [{'seconds': seconds, 'check_seconds': round(time.time() - checked, 1), 'pass': check['pass'],
                              'checks': check['checks']}]
                 if check['pass'] is False:
@@ -632,6 +757,7 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
                                 seconds=round(sum(a['seconds'] for a in attempts), 1), attempts=len(attempts),
                                 check_seconds=round(sum(a['check_seconds'] for a in attempts), 1),
                                 **({'fallback': step} if step else {}),
+                                **({'check_skipped': True} if check.get('skipped') else {}),
                                 **({'check_error': check['error']} if check.get('error') else {}))
         job['images'].append(entry['id'])
         log.emit('image', {'job': jid, 'i': k, 'image': entry, 'checks': check['checks'], 'pass': check['pass'],
@@ -679,13 +805,57 @@ def create_router(data: Path, add_kol: Callable[[Path, str], dict]) -> APIRouter
         prewarm()
         return {'ok': True}
 
+    @router.post('/describe')
+    async def describe_inputs(body: DescribeIn):
+        """Thả ảnh vào ô (#152): AI mô tả từng ảnh ở nền theo vai trò, trả ngay trạng thái (done = đã có cache)."""
+        inputs = resolve_inputs(data, body.inputs)
+        out = []
+        for i in inputs:
+            done = cached_description(lib.describe_dir, i) is not None
+            if not done:
+                describe(lib.describe_dir, i)
+            out.append({'n': i['n'], 'status': 'done' if done else 'pending'})
+        return out
+
     @router.post('/prompt')
     async def prompt(body: PromptIn):
         tpl, inputs, aspect = plan(data, body)
         try:
-            return await write_prompt(tpl, inputs, body.note, aspect, body.count, body.sensitive)
+            return await write_prompt(tpl, inputs, body.note, aspect, body.count, body.sensitive, lib.describe_dir)
         except AI.DirectorError as exc:
             raise HTTPException(502, f'agy lỗi khi viết prompt: {exc}')
+
+    @router.post('/prompt/stream')
+    async def prompt_stream(body: PromptIn):
+        """Như /prompt, trả NDJSON: các dòng tiến độ {phase, text} rồi một dòng {result} hoặc {error}.
+        Client ngắt kết nối (nút Dừng) thì Starlette hủy generator: lượt viết bị hủy, phiên writer đóng."""
+        tpl, inputs, aspect = plan(data, body)
+        queue: asyncio.Queue = asyncio.Queue()
+
+        async def work():
+            try:
+                out = await write_prompt(tpl, inputs, body.note, aspect, body.count, body.sensitive, lib.describe_dir,
+                                         queue.put_nowait)
+                queue.put_nowait({'result': out})
+            except Exception as exc:  # noqa: BLE001 — mọi lỗi đều phải tới UI, kẻo client chờ mãi
+                traceback.print_exception(exc)
+                queue.put_nowait({'error': f'agy lỗi khi viết prompt: {exc}'})
+
+        async def lines():
+            task = asyncio.get_running_loop().create_task(work())
+            try:
+                while True:
+                    item = await queue.get()
+                    yield json.dumps(item, ensure_ascii=False) + '\n'
+                    if 'result' in item or 'error' in item:
+                        return
+            finally:
+                if not task.done():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                    prewarm()  # lượt bị hủy đã đóng phiên writer: mở phiên mới cho lần sau
+        return StreamingResponse(lines(), media_type='application/x-ndjson',
+                                 headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
     @router.post('/jobs')
     async def create_job(body: JobIn):

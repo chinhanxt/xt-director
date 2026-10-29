@@ -146,6 +146,7 @@
   const fileUrl = (p) => (String(p || "").startsWith("/files/") ? `/flowfit${p}` : p);
   const LIB_KEY = "embong_img_lib_open";
   const RUN_KEY = "embong_img_run";
+  const SKIP_CHECK_KEY = "embong_img_skip_check"; // #152: công tắc "Bỏ tự kiểm", nhớ lựa chọn
   const EST_SEC = 90; // chạy thật 29/10: 88–235 s một ảnh; ước lượng cho thanh tiến độ
 
   const st = {
@@ -166,6 +167,10 @@
     aspect: "",
     count: 1,
     sensitive: false,
+    skipCheck: localStorage.getItem(SKIP_CHECK_KEY) === "1",
+    writeStage: "", // #152: tiến độ AI viết prompt (đang xem ảnh / đang viết)
+    writeStarted: 0,
+    writeStopped: false,
     lib: [],
     filter: "all",
     q: "",
@@ -182,6 +187,8 @@
     ff: true,
   };
   let writeTimer = 0;
+  let writeCtl = null; // AbortController của lượt AI viết prompt đang chạy (nút Dừng)
+  let writeClock = 0;
   let tick = 0;
   let es = null;
 
@@ -294,7 +301,14 @@
     return true;
   }
 
+  // #152: thả ảnh là AI mô tả ảnh ở nền (FlowFit cache theo băm ảnh + vai trò); lỗi thì bước viết prompt sẽ báo
+  function describeInputs() {
+    const inputs = orderInputs(st.zones);
+    if (inputs.length) api(`${API}/describe`, { method: "POST", body: { inputs } }).catch(() => {});
+  }
+
   function inputsChanged() {
+    describeInputs();
     renderZones();
     renderTpl();
     renderOpts();
@@ -427,22 +441,74 @@
     renderPrompt();
   }
 
+  // Đọc NDJSON của /prompt/stream: dòng tiến độ {phase, text} rồi {result} hoặc {error}
+  async function readPromptStream(body, signal, onStep) {
+    const res = await fetch(`${API}/prompt/stream`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      const d = data.detail;
+      const err = new Error(data.error?.message || (typeof d === "string" ? d : Array.isArray(d) ? d.map((x) => x.msg).join("; ") : "") || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      buf += dec.decode(value || new Uint8Array(), { stream: !done });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        const d = JSON.parse(line);
+        if (d.result) return d.result;
+        if (d.error) throw new Error(d.error);
+        onStep(d);
+      }
+      if (done) throw new Error("FlowFit ngắt giữa chừng khi AI đang viết prompt");
+    }
+  }
+
+  function stopWrite() {
+    writeCtl?.abort();
+    writeCtl = null;
+    st.writeSeq++;
+    st.writing = false;
+    st.writeStopped = true;
+    clearInterval(writeClock);
+    renderPrompt();
+  }
+
   async function writePrompt() {
     const seq = ++st.writeSeq;
-    st.writing = true;
-    st.writeErr = "";
+    writeCtl?.abort();
+    const ctl = (writeCtl = new AbortController());
+    Object.assign(st, { writing: true, writeErr: "", writeStopped: false, writeStage: "AI đang chuẩn bị…", writeStarted: Date.now() });
+    clearInterval(writeClock);
+    writeClock = setInterval(() => {
+      const el = $("#igWriteSec");
+      if (el && st.writing) el.textContent = `${Math.round((Date.now() - st.writeStarted) / 1000)} giây`;
+    }, 1000);
     renderPrompt();
     try {
-      const out = await api(`${API}/prompt`, { method: "POST", body: promptBody({ ...st, count: st.count }) });
+      const out = await readPromptStream(promptBody({ ...st, count: st.count }), ctl.signal, (d) => {
+        if (seq !== st.writeSeq) return;
+        st.writeStage = d.text || st.writeStage;
+        renderPrompt();
+      });
       if (seq !== st.writeSeq) return;
       st.written = out;
       st.promptText = out.prompt || "";
     } catch (err) {
-      if (seq !== st.writeSeq) return;
+      if (seq !== st.writeSeq || err.name === "AbortError") return;
       st.writeErr = err.status === 503 ? "Tạo ảnh cần dịch vụ FlowFit, hiện chưa chạy." : err.message;
     } finally {
       if (seq === st.writeSeq) {
         st.writing = false;
+        writeCtl = null;
+        clearInterval(writeClock);
         renderPrompt();
       }
     }
@@ -458,11 +524,17 @@
     $("#igAipSub").textContent = t ? `${t.name} · ${n} ảnh tham chiếu · ${curAspect()}` : "Chọn ảnh và mẫu để AI viết";
     const body = $("#igAipBody");
     if (st.writing) {
-      body.innerHTML = `<div class="vi-sum wait">${ic("loader-circle", "spin")}<span>AI đang viết prompt theo mẫu và vai trò từng ảnh… (quá 20 giây thì dùng prompt dựng sẵn)</span></div>`;
+      const sec = Math.round((Date.now() - st.writeStarted) / 1000);
+      body.innerHTML = `<div class="vi-sum wait" data-write-wait>${ic("loader-circle", "spin")}<span>${esc(st.writeStage)} · <b id="igWriteSec">${sec} giây</b><br><small>AI viết theo skill của mẫu và mô tả từng ảnh; AI chậm thì vẫn chờ.</small></span><button class="btn btn-ghost btn-sm" data-write-stop title="Dừng AI viết prompt">${ic("circle-stop")}Dừng</button></div>`;
       return;
     }
+    const again = `<button class="btn btn-ghost btn-sm" data-rewrite title="AI viết lại theo mẫu và ảnh hiện tại">${ic("refresh-cw")}Viết lại bằng AI</button>`;
     if (st.writeErr) {
-      body.innerHTML = `<div class="vi-sum err">${ic("circle-alert")}<span>${esc(st.writeErr)}</span><button class="icon-btn xs" data-rewrite title="Viết lại">${ic("refresh-cw")}</button></div>`;
+      body.innerHTML = `<div class="vi-sum err" data-write-err>${ic("circle-alert")}<span>${esc(st.writeErr)}</span>${again}</div>`;
+      return;
+    }
+    if (st.writeStopped && !st.promptText) {
+      body.innerHTML = `<div class="vi-sum" data-write-stopped>${ic("circle-stop")}<span>Đã dừng AI viết prompt.</span>${again}</div>`;
       return;
     }
     const w = st.written;
@@ -473,8 +545,7 @@
       return;
     }
     const rows = roleRows(w?.roles || []);
-    body.innerHTML = `${w?.notice ? `<div class="vi-sum" data-write-notice>${ic("timer")}<span>${esc(w.notice)}</span></div>` : ""}
-      <div class="vi-sum">${ic("text-quote")}<span><b>Tóm tắt:</b> ${esc(w?.summary_vi || "Prompt đã sửa tay")}</span>
+    body.innerHTML = `<div class="vi-sum">${ic("text-quote")}<span><b>Tóm tắt:</b> ${esc(w?.summary_vi || "Prompt đã sửa tay")}</span>
         <button class="icon-btn xs" data-rewrite title="AI viết lại theo mẫu và ảnh hiện tại">${ic("refresh-cw")}</button><button class="icon-btn xs" data-copy-prompt title="Sao chép prompt">${ic("copy")}</button></div>
       <div class="imap">${rows
         .map((r) => `<div class="mrow"><span class="mn">Ảnh ${r.label}</span><span class="role ${R[r.role]?.cls || ""}">${ic(R[r.role]?.ic || "image")}${R[r.role]?.short || r.role}</span><span class="mw" title="${esc(r.take)}">${esc(r.take)}</span></div>`)
@@ -524,6 +595,7 @@
     const body = promptBody(st);
     const prompt = st.ai ? (st.promptText || "").trim() : st.note.trim();
     if (prompt && !st.writing) body.prompt = prompt;
+    if (st.skipCheck) body.skip_check = true; // #152: bỏ bước model xem lại ảnh sau khi tạo
     let res;
     try {
       res = await api(`${API}/jobs`, { method: "POST", body });
@@ -575,7 +647,7 @@
       });
     on("step", (d) => {
       if (d.prompt && !st.promptEdited) {
-        st.written = { template: run.tpl, summary_vi: d.summary_vi, roles: d.roles, prompt: d.prompt, ...(d.fallback ? { notice: d.text } : {}) };
+        st.written = { template: run.tpl, summary_vi: d.summary_vi, roles: d.roles, prompt: d.prompt };
         st.promptText = d.prompt;
         renderPrompt();
       }
@@ -1116,6 +1188,7 @@
         const it = st.zones.outfit[Number(el.dataset.idx)];
         if (it) it.mode = el.dataset.omode;
         st.promptEdited = false;
+        describeInputs();
         renderZones();
         return queueWrite();
       }
@@ -1153,6 +1226,7 @@
         st.count = Number(el.dataset.count);
         return renderOpts();
       }
+      if (q("[data-write-stop]")) return stopWrite();
       if (q("[data-rewrite]")) {
         st.promptEdited = false;
         return queueWrite(true);
@@ -1240,6 +1314,11 @@
         renderOpts();
         return queueWrite(true);
       }
+      if (t.id === "igSkipCheck") {
+        st.skipCheck = t.checked;
+        localStorage.setItem(SKIP_CHECK_KEY, t.checked ? "1" : "0");
+        return;
+      }
       if (t.id === "igSens") {
         st.sensitive = t.checked;
         st.promptEdited = false;
@@ -1316,6 +1395,7 @@
     if (!$("#view-image")) return;
     bind();
     applyLib();
+    if ($("#igSkipCheck")) $("#igSkipCheck").checked = st.skipCheck;
     renderAll();
     // tải lại trang khi đang tạo: nối lại SSE, FlowFit phát lại sự kiện từ đầu
     try {

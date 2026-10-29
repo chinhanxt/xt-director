@@ -4,9 +4,11 @@ Dùng cho dịch vụ tạo ảnh bằng agy (`flowfit/image_gen.py`, API `/api/
 
 | File | Vai trò |
 |---|---|
-| `_base.md` | luật chung, câu gọi vai trò (`roles`, `roles-vi`), luật cuối prompt (`rules`), chế độ nhạy cảm, định dạng AI trả |
-| `_check.md` | tiêu chí tự kiểm sau mỗi ảnh |
-| 13 file mẫu | front matter `id, name, group, aspect, needs, optional, desc` + cách viết cảnh + prompt mẫu tiếng Anh + lỗi hay gặp |
+| `_base.md` | luật chung, câu gọi vai trò (`roles`, `roles-vi`), lời dặn mô tả ảnh theo vai trò (`describe`), luật cuối prompt (`rules`), chế độ nhạy cảm, định dạng AI trả |
+| `_check.md` | tiêu chí tự kiểm sau mỗi ảnh + khối `rubric` AI tự chấm prompt trước khi trả (#152) |
+| 13 file mẫu | front matter `id, name, group, aspect, needs, optional, desc` + cấu trúc chung (#152): Mục đích · Bố cục và khung · Ánh sáng · Chất liệu bề mặt · Màu và tông · Vai trò từng ảnh tham chiếu · Câu chống lỗi · Khung prompt (```text) · Ví dụ prompt hay |
+
+Luồng (#152): thả ảnh vào ô là AI xem ảnh ngay ở nền và mô tả theo vai trò (cache theo băm ảnh + vai trò); bấm viết / tạo thì AI viết prompt **chỉ bằng chữ** (mô tả + skill mẫu + rubric) qua phiên agy giữ sẵn. Luôn là AI viết, không có prompt dựng sẵn.
 
 ## 13 mẫu
 

@@ -8,6 +8,8 @@ Lệnh agy mới mỗi tin tốn ~10 s khởi tạo; phiên giữ sẵn trả m�
 - Hủy lượt / tắt app: kill cả nhóm tiến trình của phiên.
 - Phiên `viewer` (#142, Tạo ảnh): lượt kèm ảnh, ảnh mở bằng view_file theo đường dẫn tuyệt đối (không chép vào phiên);
   ít lượt hơn (VIEWER_TURNS) để ảnh của job trước không lẫn vào job sau. Hỏng thì `exec_agy` như cũ.
+- #152 Tạo ảnh: phiên `describe` (mô tả một ảnh tham chiếu khi thả vào ô) và phiên `writer` (viết prompt chỉ bằng chữ,
+  không công cụ, `ask_text`). Mỗi tin là một việc mới; DESCRIBE_TURNS / WRITER_TURNS lượt thì mở phiên mới.
 Tắt hẳn: FLOWFIT_AGY_SESSION=0.
 """
 import asyncio
@@ -41,7 +43,18 @@ inheritCustomizations: false
 Chỉ dùng công cụ view_file để xem ảnh theo đường dẫn tuyệt đối được ghi trong tin. Không tạo, sửa, xoá file, không chạy lệnh,
 không dùng công cụ khác. Mỗi tin là một việc mới: bỏ qua ảnh và yêu cầu của các tin trước.
 """
-AGENTS = {'router': ROUTER, 'viewer': VIEWER}
+WRITER = """---
+name: writer
+description: Viết prompt ảnh chỉ từ chữ trong tin, trả JSON, không dùng công cụ.
+tools: []
+inheritCustomizations: false
+---
+Bạn viết đúng yêu cầu trong tin, chỉ bằng chữ. Không dùng công cụ, không đọc file. Mỗi tin là một việc mới: bỏ qua mẫu,
+ảnh và yêu cầu của các tin trước.
+"""
+DESCRIBE_TURNS = int(os.environ.get('FLOWFIT_AGY_DESCRIBE_TURNS', '6'))
+WRITER_TURNS = int(os.environ.get('FLOWFIT_AGY_WRITER_TURNS', '8'))
+AGENTS = {'router': ROUTER, 'viewer': VIEWER, 'describe': VIEWER.replace('name: viewer', 'name: describe', 1), 'writer': WRITER}
 
 
 def enabled() -> bool:
@@ -52,7 +65,7 @@ class Session:
     def __init__(self, model: str, agent: str = 'router'):
         self.model = model
         self.agent = agent
-        self.max_turns = VIEWER_TURNS if agent == 'viewer' else MAX_TURNS
+        self.max_turns = {'viewer': VIEWER_TURNS, 'describe': DESCRIBE_TURNS, 'writer': WRITER_TURNS}.get(agent, MAX_TURNS)
         self.lock = asyncio.Lock()
         self.proc = None
         self.turns = 0
@@ -69,7 +82,7 @@ class Session:
         agents = work / '.agents' / 'agents'
         agents.mkdir(parents=True)
         (agents / f'{self.agent}.md').write_text(AGENTS[self.agent])
-        effort = ['--effort', VIEWER_EFFORT] if self.agent == 'viewer' and VIEWER_EFFORT else []
+        effort = ['--effort', VIEWER_EFFORT] if self.agent in ('viewer', 'describe') and VIEWER_EFFORT else []
         self.proc = await asyncio.create_subprocess_exec(
             AI.AGY_BIN, '--gemini_dir', str(gemini), '--app_data_dir', 'antigravity-cli', '--print=',
             '--agent', self.agent, '--input-format', 'stream-json', '--output-format', 'stream-json',
@@ -187,8 +200,22 @@ async def ask(prompt: str, model: str, timeout: float) -> str:
     return await AI.run_agy(prompt, {}, model, timeout=timeout)
 
 
-async def ask_files(prompt: str, files: dict, model: str, timeout: float | None = None) -> str:
-    """Lượt kèm ảnh (`files` tên → đường dẫn) qua phiên `viewer`; phiên hỏng thì `exec_agy` một lần như cũ.
+async def ask_text(prompt: str, files: dict, model: str, timeout: float | None = None) -> str:
+    """Lượt chỉ chữ qua phiên `writer` (#152); phiên hỏng thì `exec_agy` không file một lần. Runner của `ask_json`
+    (`files` phải rỗng: bước viết prompt không gửi ảnh)."""
+    if files:
+        raise ValueError('ask_text không gửi file')
+    if enabled():
+        try:
+            return await session(model, 'writer').ask(prompt, timeout or AI.AGY_TIMEOUT)
+        except AI.DirectorError as exc:
+            print(f'Phiên agy writer {model} hỏng, chạy lệnh agy riêng: {exc}', file=sys.stderr)
+    return await AI.exec_agy(prompt, {}, model, timeout=timeout)
+
+
+async def ask_files(prompt: str, files: dict, model: str, timeout: float | None = None, agent: str = 'viewer') -> str:
+    """Lượt kèm ảnh (`files` tên → đường dẫn) qua phiên `agent` (`viewer` / `describe`); phiên hỏng thì `exec_agy`
+    một lần như cũ.
 
     Cùng chữ ký runner của `director.ask_json`. Không giữ `director._lock` (dịch vụ ảnh tự giới hạn)."""
     if enabled():
@@ -197,9 +224,9 @@ async def ask_files(prompt: str, files: dict, model: str, timeout: float | None 
         text = (f'{prompt}\n\n# ĐƯỜNG DẪN ẢNH\n\nGọi view_file cho TẤT CẢ ảnh dưới đây trong cùng một bước (gọi song song, '
                 f'không xem lần lượt), rồi trả lời ngay, không gọi công cụ nào khác:\n{listing}')
         try:
-            return await session(model, 'viewer').ask(text, timeout or AI.AGY_TIMEOUT)
+            return await session(model, agent).ask(text, timeout or AI.AGY_TIMEOUT)
         except AI.DirectorError as exc:
-            print(f'Phiên agy viewer {model} hỏng, chạy lệnh agy riêng: {exc}', file=sys.stderr)
+            print(f'Phiên agy {agent} {model} hỏng, chạy lệnh agy riêng: {exc}', file=sys.stderr)
     return await AI.exec_agy(prompt, files, model, timeout=timeout)
 
 

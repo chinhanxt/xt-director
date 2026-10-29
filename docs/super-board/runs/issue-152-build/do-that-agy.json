@@ -1,0 +1,608 @@
+[
+ {
+  "tpl": "studio",
+  "set": 0,
+  "kind": "phiên lạnh (mở phiên trong lượt)",
+  "view_seconds": 14.1,
+  "write_seconds": 12.3,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  }
+ },
+ {
+  "tpl": "thumb",
+  "set": 0,
+  "writer_turn": 2,
+  "kind": "cache mô tả + phiên ấm",
+  "inputs": [
+   "char:nguoi-somi",
+   "prod:sp-tui"
+  ],
+  "note": "Cô ấy cầm túi da ngang ngực, cười tươi, chừa trên trống để thêm chữ ở Hậu kỳ. Không có chữ.",
+  "describe_seconds": 15.9,
+  "write_seconds": 6.2,
+  "total_seconds": 6.2,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "summary_vi": "Giữ gương mặt và mái tóc của cô gái ảnh 1, cầm túi xách da màu caramel từ ảnh 2 ngang ngực, cười tươi trên nền kem mờ chừa trống phần trên.",
+  "prompt": "Reference image 1 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (East Asian woman in formal business attire); this is the only person in the result.\nReference image 2 = main product: keep the caramel leather top-handle structured handbag exactly — shape, logo, label, colors, material and real-world size relative to the person; clearly visible and in sharp focus.\nVertical 9:16 social video cover photo, photorealistic, candid moment. The East Asian woman from reference image 1, keeping her exact face, fair skin, and shoulder-length wavy black hair, smiling widely showing teeth with a joyful energetic expression, looking straight into the camera, this is the only person in the frame. Medium close-up, subject filling the lower two thirds of the 9:16 vertical frame. She holds the caramel tan structured handbag from reference image 2 by its rigid top handle at chest height toward the camera, slightly closer to the lens, showing its matte finely grained leather and polished gold oval push-lock clasp sharp and clearly visible. Plain soft warm cream backdrop, smoothly blurred, offering pleasant contrast. Top quarter left as clean empty space for text, bottom fifth kept clear of important details. Bright key light from front-left, soft fill, crisp rim light separating her hair and the bag contour, catchlights in her eyes, punchy readable contrast. 35mm lens at eye level, f/2.8. Natural skin texture with pores, natural hands with five fingers not obscuring the bag clasp, no text, no watermark, no stickers.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 9:16.",
+  "descriptions": [
+   {
+    "en": "East Asian woman in formal business attire",
+    "vi": "người phụ nữ mặc áo sơ mi công sở",
+    "details": "An East Asian woman appearing in her mid-20s to early 30s with an oval face, fair skin tone, dark brown eyes, soft arched dark eyebrows, a straight nose bridge, and a wide smiling mouth showing teeth with natural pink lips. She has shoulder-length, center-parted wavy black hair, without glasses or facial hair, and possesses a slim, upright build. She wears a cream satin collared shirt tucked into beige tailored trousers.",
+    "role": "char",
+    "seconds": 7.4
+   },
+   {
+    "en": "caramel leather top-handle structured handbag",
+    "vi": "túi xách da quai cầm màu nâu caramel",
+    "details": "A structured trapezoidal top-handle handbag, measuring approximately 20 to 24 cm in width and 16 to 18 cm in height excluding the handle. Made of matte-finish, finely grained leather in a uniform caramel tan shade with matching edge stitching. It features a rigid arched top handle, a front flap closure, and a center oval-shaped push-lock metal clasp in polished gold finish. No visible logo or label text is present on the exterior.",
+    "role": "prod",
+    "seconds": 15.9
+   }
+  ]
+ },
+ {
+  "tpl": "thumb",
+  "set": 1,
+  "writer_turn": 3,
+  "kind": "cache mô tả + phiên ấm",
+  "inputs": [
+   "char:nguoi-len",
+   "prod:sp-son"
+  ],
+  "note": "Tiêu đề \"SON MỚI SIÊU XINH\", ngạc nhiên thích thú.",
+  "describe_seconds": 15.3,
+  "write_seconds": 4.8,
+  "total_seconds": 4.8,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "summary_vi": "Giữ gương mặt cô gái ảnh 1 với biểu cảm ngạc nhiên thích thú, cầm thỏi son vàng khía rãnh ảnh 2 ngang ngực, tiêu đề \"SON MỚI SIÊU XINH\" ở phía trên.",
+  "prompt": "Reference image 1 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (East Asian woman holding a mug); this is the only person in the result.\nReference image 2 = main product: keep the gold ribbed case bullet lipstick exactly — shape, logo, label, colors, material and real-world size relative to the person; clearly visible and in sharp focus.\nVertical 9:16 social video cover photo, photorealistic, candid moment. The East Asian woman from reference image 1, keeping her exact face, medium-light skin tone, and long dark hair falling past her shoulders, wide-eyed with an expression of genuine happy surprise and delight, mouth slightly open in excitement, looking straight into the camera, this is the only person in the frame. Medium close-up, subject filling the lower two thirds of the 9:16 vertical frame. She holds the gold ribbed bullet lipstick from reference image 2 toward the camera at chest height, slightly closer to the lens, displaying its polished glossy gold fluted metal casing and exposed angled bullet of matte dusty-rose pink lipstick in sharp focus. Plain soft dusty-teal seamless backdrop, softly blurred, creating punchy contrast with the warm gold lipstick. Bold sans-serif title \"SON MỚI SIÊU XINH\" cleanly placed in the top quarter, spelled exactly; bottom fifth kept free of important details. Bright key light from front-left, soft fill, crisp rim light tracing her hair and the gold casing, vivid catchlights in her eyes. 35mm lens at eye level, f/2.8. Natural skin texture with pores, natural hands with five fingers, no extra text, no watermark, no stickers.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 9:16.",
+  "descriptions": [
+   {
+    "en": "East Asian woman holding a mug",
+    "vi": "người phụ nữ mặc áo len tím",
+    "details": "An East Asian woman appearing in her mid-20s with an oval-to-round face, medium-light skin tone, dark brown eyes, arched dark eyebrows, a straight nose bridge, and a wide smiling mouth displaying teeth. She has long, dark brown-to-black hair parted off-center falling past her shoulders, with no glasses or facial hair, standing in a slim-to-average proportions build. She wears an oversized lavender ribbed knit sweater, light-blue jeans, and white sneakers.",
+    "role": "char",
+    "seconds": 7.8
+   },
+   {
+    "en": "gold ribbed case bullet lipstick",
+    "vi": "thỏi son vỏ kim loại vàng",
+    "details": "A cylindrical bullet lipstick with a separate standing cap, measuring roughly 7 to 8 cm in height and 2 cm in diameter. The outer casing features a polished, glossy gold metallic finish with vertical ribbed fluting along the base and cap exterior. The internal swivel barrel is smooth polished gold metal holding an exposed angled bullet of matte dusty-rose pink lipstick. There is no visible brand name, logo, or printed text.",
+    "role": "prod",
+    "seconds": 15.2
+   }
+  ]
+ },
+ {
+  "tpl": "look",
+  "set": 0,
+  "writer_turn": 1,
+  "kind": "cache mô tả + phiên ấm",
+  "inputs": [
+   "char:nguoi-somi",
+   "outfit:nguoi-somi"
+  ],
+  "note": "Studio nền đào nhạt.",
+  "describe_seconds": 9.5,
+  "write_seconds": 6.0,
+  "total_seconds": 6.0,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "summary_vi": "Giữ mặt và dáng người phụ nữ ảnh 1, mặc bộ sơ mi satin kem và quần tây be lấy từ ảnh 2, thể hiện lookbook 3 ô đứng - đi - ngồi trên nền studio đào nhạt.",
+  "prompt": "Reference image 1 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (East Asian woman in formal business attire); this is the only person in the result.\nReference image 2 = outfit worn by another person: take only the clothes (silk shirt and beige tailored trousers), ignore the wearer's face, hair, skin and body; that person must not appear in the result.\nFashion lookbook triptych, three equal vertical panels side by side with thin white borders, photorealistic editorial photography, 4:5 overall framing. The East Asian woman from reference image 1—retaining her exact oval face, fair skin tone, dark brown eyes, soft arched dark eyebrows, natural smile, shoulder-length center-parted wavy black hair, and slim build as the only person in the frame—wears the exact same outfit from reference image 2 across all three panels, taking only the garments: the long-sleeved cream satin button-up shirt with pointed collar, front placket, cuffed sleeves, and subtle lustrous sheen, tucked cleanly into the beige high-waisted tailored straight-leg woven trousers with belt loops and sharp pressed center creases. Panel 1: standing straight, front view, full body, arms relaxed at her sides. Panel 2: walking mid-stride toward camera-left, three-quarter view, fluid trousers swinging softly around ankles. Panel 3: seated on a low pale wooden stool, three-quarter view, satin fabric draping naturally at waist and trousers creasing cleanly at the knees. Seamless pale peach studio background, identical across every panel with continuous floor line. Large soft key light from the left, subtle rim light highlighting hair and shoulders, soft floor shadows. Full-body shot, 50mm lens at waist height. Realistic satin sheen and woven fabric textures, natural hands with five fingers, same face and the exact same outfit in all three panels, no garment changes between panels, no text, no logos.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 4:5.",
+  "descriptions": [
+   {
+    "en": "East Asian woman in formal business attire",
+    "vi": "người phụ nữ mặc áo sơ mi công sở",
+    "details": "An East Asian woman appearing in her mid-20s to early 30s with an oval face, fair skin tone, dark brown eyes, soft arched dark eyebrows, a straight nose bridge, and a wide smiling mouth showing teeth with natural pink lips. She has shoulder-length, center-parted wavy black hair, without glasses or facial hair, and possesses a slim, upright build. She wears a cream satin collared shirt tucked into beige tailored trousers.",
+    "role": "char",
+    "seconds": 7.4
+   },
+   {
+    "en": "silk shirt and beige tailored trousers",
+    "vi": "áo sơ mi lụa và quần âu màu be",
+    "details": "A long-sleeved cream satin button-up shirt paired with beige high-waisted tailored trousers. The shirt features a pointed collar, front placket with small tonal buttons, cuffed sleeves, and a subtle lustrous sheen. It is tucked into straight-leg woven trousers with belt loops, front zip fly closure, side slant pockets, and sharp pressed center creases running down full-length legs.",
+    "role": "outfit.worn",
+    "seconds": 9.5
+   }
+  ]
+ },
+ {
+  "tpl": "look",
+  "set": 1,
+  "writer_turn": 2,
+  "kind": "cache mô tả + phiên ấm",
+  "inputs": [
+   "char:nguoi-midi",
+   "outfit:sp-ao-moc"
+  ],
+  "note": "",
+  "describe_seconds": 16.1,
+  "write_seconds": 6.8,
+  "total_seconds": 6.8,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "summary_vi": "Giữ mặt và kiểu tóc búi thấp của người phụ nữ ảnh 1, mặc áo sơ mi oxford cotton xanh nhạt từ ảnh 2, thể hiện lookbook 3 ô đứng - đi - ngồi trên nền studio be ấm.",
+  "prompt": "Reference image 1 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (East Asian woman in midi dress); this is the only person in the result.\nReference image 2 = outfit, product photo: copy the light blue button-down oxford shirt exactly — design, cut, color, fabric, pattern, trims and stitching; she or he wears it naturally with real fabric folds.\nFashion lookbook triptych, three equal vertical panels side by side with thin white borders, photorealistic editorial photography, 4:5 overall framing. The East Asian woman from reference image 1—retaining her exact oval face, fair skin, straight arched dark eyebrows, almond-shaped dark eyes, gentle smile, jet-black hair parted in the middle and pulled into a low bun, and slim build as the only person in the frame—wears the exact same outfit from reference image 2 across all three panels: the solid light blue long-sleeved button-down oxford shirt made of crisp woven cotton with a matte texture, classic pointed button-down collar with small white buttons, central button placket with white round buttons, single left chest patch pocket, buttoned cuffs, and curved shirttail hem, worn untucked naturally over plain neutral slim trousers. Panel 1: standing straight, front view, full body, arms relaxed at sides. Panel 2: walking mid-stride toward camera-left, three-quarter view, shirt hem moving slightly with motion. Panel 3: seated on a low light grey concrete cube stool, three-quarter view, showing how the crisp cotton fabric drapes and folds naturally across the torso when sitting. Seamless warm beige studio background, identical in every panel with a consistent floor line. Large soft key light from the left, subtle rim light on the hair and shoulders, soft floor shadows. Full-body shot, 50mm lens at waist height. Realistic crisp cotton fabric folds and visible topstitching, natural hands with five fingers, same face and the exact same outfit in all three panels, no garment changes between panels, no text, no logos.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 4:5.",
+  "descriptions": [
+   {
+    "en": "East Asian woman in midi dress",
+    "vi": "người phụ nữ Đông Á mặc váy midi",
+    "details": "An East Asian woman in her late 20s to early 30s with a slim build and medium height impression. She has an oval face, fair skin, straight arched dark eyebrows, almond-shaped dark eyes, a straight nose, and a wide gentle smile showing upper teeth. Her jet-black hair is parted in the middle and pulled back sleekly into a low bun. She wears a sage-green long-sleeved midi dress.",
+    "role": "char",
+    "seconds": 8.4
+   },
+   {
+    "en": "light blue button-down oxford shirt",
+    "vi": "áo sơ mi oxford màu xanh nhạt",
+    "details": "A solid light blue long-sleeved button-down shirt made of woven cotton oxford fabric with a matte texture. Features a classic button-down pointed collar secured by small white buttons, a central button placket with white round buttons, and a single patch pocket on the left chest. Tailored in a regular straight cut with long sleeves, buttoned barrel cuffs, visible edge topstitching, and a curved shirttail hem.",
+    "role": "outfit.product",
+    "seconds": 16.1
+   }
+  ]
+ },
+ {
+  "tpl": "combo",
+  "set": 0,
+  "writer_turn": 3,
+  "kind": "cache mô tả + phiên ấm",
+  "inputs": [
+   "char:nguoi-blazer",
+   "prod:sp-tui",
+   "acc:sp-dong-ho"
+  ],
+  "note": "Anh cầm túi da ở tay phải ngang hông, đeo đồng hồ ở cổ tay trái, nền studio xanh nhạt.",
+  "describe_seconds": 16.2,
+  "write_seconds": 5.9,
+  "total_seconds": 5.9,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "summary_vi": "Giữ mặt, dáng và trang phục của người nam ảnh 1, tay phải cầm túi da caramel ảnh 2 ngang hông, tay trái đeo đồng hồ dây da ảnh 3, đứng toàn thân trên nền studio xanh nhạt.",
+  "prompt": "Reference image 1 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (East Asian man in blazer); this is the only person in the result.\nReference image 2 = main product: keep the caramel leather top-handle structured handbag exactly — shape, logo, label, colors, material and real-world size relative to the person; clearly visible and in sharp focus.\nReference image 3 = accessory: the minimalist wristwatch with tan leather strap, worn or held the way it is meant to be used, correct size and placement on the body, same color and material; include every accessory listed.\nOne photorealistic full-body photo of the East Asian man from reference image 1, the only person in the frame, retaining his exact oval face, fair skin, straight black eyebrows, dark almond-shaped eyes, broad smiling expression, short neatly swept-back black hair, and athletic slim build. He wears his own navy blazer over a white t-shirt and grey trousers from reference image 1, fitted naturally with realistic fabric folds. He holds the structured caramel tan leather top-handle handbag from reference image 2 by its rigid arched handle in his right hand at hip height, showing its fine grained matte leather texture and front flap with the polished gold oval push-lock clasp facing forward in sharp focus, kept at its true compact size. On his left wrist, he wears the minimalist wristwatch from reference image 3 with its circular brushed stainless steel case, clean off-white dial, and caramel-tan leather strap clearly visible below the blazer cuff. Setting: seamless pale sky-blue studio background, large softbox key light from the left, subtle fill light, soft ground shadow beneath his feet. Pose: relaxed confident standing stance centered in the 9:16 frame, head leaving 8% margin at the top, feet grounded on the floor, friendly gaze toward the camera. Camera: 50mm lens at chest height, f/2.8, face, handbag, and watch all in sharp focus. Natural hands with five fingers, metal clasp not covered by fingers, watch at true size, no extra text or logos.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 9:16.",
+  "descriptions": [
+   {
+    "en": "East Asian man in blazer",
+    "vi": "người đàn ông Đông Á mặc áo blazer",
+    "details": "An East Asian man in his late 20s to early 30s with an athletic, slim build and tall impression. He has an oval face, fair skin, straight black eyebrows, dark almond-shaped eyes, a straight nose bridge, and a broad smile displaying straight white upper teeth. His short black hair is styled up and neatly swept back. He has no facial hair and wears a navy blazer over a white t-shirt and grey trousers.",
+    "role": "char",
+    "seconds": 8.6
+   },
+   {
+    "en": "caramel leather top-handle structured handbag",
+    "vi": "túi xách da quai cầm màu nâu caramel",
+    "details": "A structured trapezoidal top-handle handbag, measuring approximately 20 to 24 cm in width and 16 to 18 cm in height excluding the handle. Made of matte-finish, finely grained leather in a uniform caramel tan shade with matching edge stitching. It features a rigid arched top handle, a front flap closure, and a center oval-shaped push-lock metal clasp in polished gold finish. No visible logo or label text is present on the exterior.",
+    "role": "prod",
+    "seconds": 15.9
+   },
+   {
+    "en": "minimalist wristwatch with tan leather strap",
+    "vi": "đồng hồ đeo tay dây da màu nâu bò",
+    "details": "A single minimalist analog wristwatch intended to be worn on the wrist. It features a circular brushed stainless steel case with a fluted side crown, a flat round bezel, and a clean off-white dial with thin silver index hour and minute markers without numbers. It has slender silver hour, minute, and second hands, and attaches to a smooth caramel-tan leather strap with subtle edge stitching.",
+    "role": "acc",
+    "seconds": 16.1
+   }
+  ]
+ },
+ {
+  "tpl": "combo",
+  "set": 1,
+  "writer_turn": 1,
+  "kind": "cache mô tả + phiên ấm",
+  "inputs": [
+   "char:nguoi-len",
+   "outfit:sp-ao-moc",
+   "acc:sp-giay",
+   "bg:bg-pho"
+  ],
+  "note": "Đi dạo trên phố buổi sáng.",
+  "describe_seconds": 15.3,
+  "write_seconds": 3.2,
+  "total_seconds": 3.2,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "summary_vi": "Giữ mặt và dáng người phụ nữ ảnh 1, mặc áo sơ mi oxford xanh nhạt ảnh 2 và mang giày sneaker trắng ảnh 3, đi dạo trên con phố châu Âu buổi sáng của ảnh 4.",
+  "prompt": "Reference image 1 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (East Asian woman holding a mug); this is the only person in the result.\nReference image 2 = outfit, product photo: copy the light blue button-down oxford shirt exactly — design, cut, color, fabric, pattern, trims and stitching; she or he wears it naturally with real fabric folds.\nReference image 3 = accessory: the white leather low-top sneakers, worn or held the way it is meant to be used, correct size and placement on the body, same color and material; include every accessory listed.\nReference image 4 = setting and style only: use the location, lighting, color palette and mood of the European street with limestone sidewalk; ignore any people, text or logos in it.\nOne photorealistic full-body photo of the East Asian woman from reference image 1, the only person in the frame, keeping her exact facial features, long dark brown hair, and slim build. She wears the light blue woven cotton oxford shirt from reference image 2 with visible button placket and barrel cuffs, paired with her light-blue jeans from reference image 1, showing natural fabric folds. On both feet, she wears the smooth white leather low-top sneakers with light blue heel tabs from reference image 3. Setting: urban European street from reference image 4 (location, light and palette only) with beige stucco building and limestone pavement. Soft, warm morning sunlight from the upper left casting long diagonal shadows on the ground. Pose: mid-stride walking naturally along the sidewalk, looking forward with a cheerful open smile. Centered 9:16 vertical composition, feet on the ground with head breathing room. 35mm lens at chest height, f/2.8, sharp face and outfit. Natural hands with five fingers, complete shoe pair, no extra people, no readable text or logos.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 9:16.",
+  "descriptions": [
+   {
+    "en": "East Asian woman holding a mug",
+    "vi": "người phụ nữ mặc áo len tím",
+    "details": "An East Asian woman appearing in her mid-20s with an oval-to-round face, medium-light skin tone, dark brown eyes, arched dark eyebrows, a straight nose bridge, and a wide smiling mouth displaying teeth. She has long, dark brown-to-black hair parted off-center falling past her shoulders, with no glasses or facial hair, standing in a slim-to-average proportions build. She wears an oversized lavender ribbed knit sweater, light-blue jeans, and white sneakers.",
+    "role": "char",
+    "seconds": 7.8
+   },
+   {
+    "en": "light blue button-down oxford shirt",
+    "vi": "áo sơ mi oxford màu xanh nhạt",
+    "details": "A solid light blue long-sleeved button-down shirt made of woven cotton oxford fabric with a matte texture. Features a classic button-down pointed collar secured by small white buttons, a central button placket with white round buttons, and a single patch pocket on the left chest. Tailored in a regular straight cut with long sleeves, buttoned barrel cuffs, visible edge topstitching, and a curved shirttail hem.",
+    "role": "outfit.product",
+    "seconds": 16.1
+   },
+   {
+    "en": "white leather low-top sneakers",
+    "vi": "giày sneaker da cổ thấp màu trắng",
+    "details": "A pair of low-top lace-up sneakers, sized for human feet and worn on both feet. The uppers are crafted from smooth white leather with tonal topstitching and light blue leather heel tabs. Each shoe features matching flat white laces through seven pairs of eyelets, set on a flat, textured white rubber cupsole with perimeter stitched detailing. No visible branding, metal hardware, or printed text is present.",
+    "role": "acc",
+    "seconds": 6.2
+   },
+   {
+    "en": "European street with limestone sidewalk",
+    "vi": "phố châu Âu với vỉa hè lát đá",
+    "details": "An outdoor urban European street scene beside a pale beige stucco building. The ground features smooth, light beige limestone paving tiles bordered by a cobblestone roadway. Surfaces include light-toned wood window frames, a wooden slatted bench, potted olive trees in ceramic planters, and a black metal wall sconce. Direct, warm natural sunlight casts long diagonal shadows from the upper left during morning or late afternoon. The camera is positioned at eye-level.",
+    "role": "bg",
+    "seconds": 15.3
+   }
+  ]
+ },
+ {
+  "tpl": "studio",
+  "set": 0,
+  "writer_turn": 2,
+  "kind": "cache mô tả + phiên ấm",
+  "inputs": [
+   "prod:sp-son"
+  ],
+  "note": "Nền kem ấm, bóng mềm.",
+  "describe_seconds": 0.0,
+  "write_seconds": 5.3,
+  "total_seconds": 5.3,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "summary_vi": "Giữ đúng thỏi son vỏ kim loại vàng có rãnh dọc và chất son hồng đất lì từ ảnh 1, chụp góc 3/4 trên nền kem ấm với bóng đổ mềm.",
+  "prompt": "Reference image 1 = main product: keep the gold ribbed case bullet lipstick exactly — shape, logo, label, colors, material and real-world size relative to the person; clearly visible and in sharp focus.\nPremium e-commerce studio photo of the bullet lipstick from reference image 1, standing upright on its fluted base with the separate matching cap resting beside it, three-quarter front view slightly above eye level, centered and filling about 75% of the square frame. Glossy polished gold casing with vertical ribbed fluting, smooth gold inner barrel, and an exposed crisp angled bullet of matte dusty-rose pink lipstick, exactly matching the reference with no brand name or logo. Resting on a smooth warm cream matte acrylic surface against a seamless warm cream backdrop with a subtle soft gradient. Large softbox key light from upper left creating controlled long highlight strips along the polished gold ribbed exterior, white bounce fill from the right, thin rim light along the contours, and a soft natural contact shadow on the surface. 100mm macro lens, f/8, sharp across the entire product. No extra text, no price, no icons, no hands.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 1:1.",
+  "descriptions": [
+   {
+    "en": "gold ribbed case bullet lipstick",
+    "vi": "thỏi son vỏ kim loại vàng",
+    "details": "A cylindrical bullet lipstick with a separate standing cap, measuring roughly 7 to 8 cm in height and 2 cm in diameter. The outer casing features a polished, glossy gold metallic finish with vertical ribbed fluting along the base and cap exterior. The internal swivel barrel is smooth polished gold metal holding an exposed angled bullet of matte dusty-rose pink lipstick. There is no visible brand name, logo, or printed text.",
+    "role": "prod",
+    "seconds": 15.2
+   }
+  ]
+ },
+ {
+  "tpl": "studio",
+  "set": 1,
+  "writer_turn": 3,
+  "kind": "cache mô tả + phiên ấm",
+  "inputs": [
+   "prod:sp-dong-ho"
+  ],
+  "note": "",
+  "describe_seconds": 7.0,
+  "write_seconds": 3.4,
+  "total_seconds": 3.4,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "summary_vi": "Giữ đúng đồng hồ vỏ thép bạc xước, mặt kem tối giản và dây da nâu sáng từ ảnh 1, chụp góc nghiêng 3/4 trên mặt đá travertine và nền kem ấm.",
+  "prompt": "Reference image 1 = main product: keep the minimalist wristwatch with tan leather strap exactly — shape, logo, label, colors, material and real-world size relative to the person; clearly visible and in sharp focus.\nPremium e-commerce studio photo of the minimalist wristwatch from reference image 1, positioned in a three-quarter view with the circular dial tilted approximately 20 degrees toward the camera and the smooth light tan leather strap curving naturally behind it, centered and filling about 75% of the square frame. Features the brushed silver stainless steel case, clean cream-colored dial with slender silver baton indices and thin hands, single fluted crown at three o'clock, and light tan strap with tonal stitching, keeping the dial completely free of logos and text as in the reference. Resting on a flat light beige travertine stone slab against a seamless warm cream backdrop with a subtle gradient. Large softbox key light from upper left, white bounce card fill from the right, a thin rim light tracing the brushed steel bezel edge, and a soft natural contact shadow on the stone surface. 100mm macro lens, f/8, sharp focus across the entire watch and strap. No extra text, no price, no icons, no hands.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 1:1.",
+  "descriptions": [
+   {
+    "en": "minimalist wristwatch with tan leather strap",
+    "vi": "đồng hồ đeo tay tối giản dây da nâu vàng",
+    "details": "A minimalist analog wristwatch with a circular brushed silver stainless steel case measuring approximately 38-40 mm in diameter. It features a flat cream-colored dial with slender silver-toned baton indices, fine black minute tick marks, thin silver hour, minute, and second hands, and a single fluted crown at three o'clock. The dial is completely free of logos, text, or date windows. It is fitted with a smooth, light tan leather strap with tonal perimeter stitching.",
+    "role": "prod",
+    "seconds": 7.0
+   }
+  ]
+ },
+ {
+  "tpl": "poster",
+  "set": 0,
+  "writer_turn": 1,
+  "kind": "cache mô tả + phiên ấm",
+  "inputs": [
+   "prod:sp-noi-chien"
+  ],
+  "note": "Tiêu đề \"NỒI CHIÊN KHÔNG DẦU\", khối giá \"-30%\".",
+  "describe_seconds": 9.0,
+  "write_seconds": 9.5,
+  "total_seconds": 9.5,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "summary_vi": "Giữ đúng kiểu dáng và chi tiết nồi chiên không dầu trắng từ ảnh 1, tạo poster bán hàng 4:5 với tiêu đề \"NỒI CHIÊN KHÔNG DẦU\" và badge giảm giá \"-30%\".",
+  "prompt": "Reference image 1 = main product: keep the white countertop digital air fryer exactly — shape, logo, label, colors, material and real-world size relative to the person; clearly visible and in sharp focus.\nOne finished 4:5 sales poster, premium commercial graphic design, single poster only, no mockup, no frame. Hero: the white countertop digital air fryer from reference image 1, keeping its exact rounded barrel shape, matte white plastic body, rectangular black digital display, circular white control knob, and integrated vertical white-and-dark-gray handle; shown in three-quarter view, crisp and sharp, occupying about 55% of the frame, positioned in the lower-right quadrant resting on a low cylindrical podium. Layout: headline area in the top third, promotional badge in the bottom-left corner, 6% safe margins on all edges. Text, spelled exactly and nothing else written: bold sans-serif headline \"NỒI CHIÊN KHÔNG DẦU\" in clean white letters across the top; price block badge \"-30%\" in crisp white text inside a rounded vibrant coral-orange badge in the bottom-left corner. Palette: deep warm slate blue gradient background, matte white and dark gray from the product, bright coral-orange accent on the price badge only. Light: studio key light from upper left, soft ambient fill, crisp rim light along the fryer curves, soft directional drop shadow beneath the appliance. Strong visual hierarchy, clean negative space. Single finished poster only, no mockup, no frame, text spelled exactly and nothing else written, no extra logos, product shape and details unchanged.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 4:5.",
+  "descriptions": [
+   {
+    "en": "white countertop digital air fryer",
+    "vi": "nồi chiên không dầu điện tử màu trắng",
+    "details": "A countertop digital air fryer with a rounded barrel shape, measuring approximately 30-35 cm tall and 25-30 cm wide. The body is made of matte white plastic. The front panel features a rectangular black digital display, a circular white control knob below it, and four subtle gray icon buttons flanking the screen. Below is a pull-out drawer with an integrated vertical white-and-dark-gray handle. No brand names or visible logo text are printed on the exterior.",
+    "role": "prod",
+    "seconds": 9.0
+   }
+  ]
+ },
+ {
+  "tpl": "poster",
+  "set": 1,
+  "writer_turn": 2,
+  "kind": "cache mô tả + phiên ấm",
+  "inputs": [
+   "prod:sp-giay",
+   "char:nguoi-blazer"
+  ],
+  "note": "Giày chạy bộ, không có chữ.",
+  "describe_seconds": 10.5,
+  "write_seconds": 3.8,
+  "total_seconds": 3.8,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "summary_vi": "Giữ mặt và tóc của người nam từ ảnh 2 cầm đôi giày sneaker da trắng phối gót xanh pastel từ ảnh 1, tạo poster bán hàng 4:5 không chữ với khoảng trống sạch cho tiêu đề.",
+  "prompt": "Reference image 1 = main product: keep the white leather low-top sneakers exactly — shape, logo, label, colors, material and real-world size relative to the person; clearly visible and in sharp focus.\nReference image 2 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (East Asian man in blazer); this is the only person in the result.\nOne finished 4:5 sales poster, premium commercial advertising design, single poster only, no mockup, no frame. Hero: the East Asian man from reference image 2, keeping his exact face, fair skin, broad smile, and short swept-back black hair as the only person in the frame; he is shown in a medium shot at chest height, holding up one white leather low-top sneaker from reference image 1 forward toward the camera at chest level, keeping its exact fine-grained white leather upper, tonal stitching, light pastel-blue leather heel tab, white laces, and solid white rubber cupsole without obscuring any details with his fingers. The sneaker is sharp and prominent in three-quarter view, occupying about 50% of the visual focus in the lower-right area. Layout: clean empty space in the top third and bottom-left corner with 6% safe margins, reserved for future layout; no text at all, no letters, no numbers. Palette: soft warm light-grey minimalist graphic background with a subtle soft circular gradient, clean white and pastel blue from the footwear. Light: studio key light from upper left, soft fill light, subtle rim light outlining the shoe's leather silhouette and man's shoulders, 50mm lens feel, f/4, natural realistic skin texture, natural hands with five fingers. Single finished poster only, no mockup, no frame, no text at all, leave empty space, no extra logos, product shape unchanged.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 4:5.",
+  "descriptions": [
+   {
+    "en": "white leather low-top sneakers",
+    "vi": "giày sneaker da cổ thấp màu trắng",
+    "details": "A pair of low-top lace-up sneakers measuring approximately 28-30 cm in length. The uppers are made of fine-grained white leather with tonal perimeter stitching, featuring light pastel-blue leather heel tabs. Each shoe includes flat white fabric laces through seven pairs of eyelets, a padded white leather collar, and a solid white rubber cupsole with textured foxing and edge stitching. No logos, serial numbers, or printed labels are visible.",
+    "role": "prod",
+    "seconds": 10.5
+   },
+   {
+    "en": "East Asian man in blazer",
+    "vi": "người đàn ông Đông Á mặc áo blazer",
+    "details": "An East Asian man in his late 20s to early 30s with an athletic, slim build and tall impression. He has an oval face, fair skin, straight black eyebrows, dark almond-shaped eyes, a straight nose bridge, and a broad smile displaying straight white upper teeth. His short black hair is styled up and neatly swept back. He has no facial hair and wears a navy blazer over a white t-shirt and grey trousers.",
+    "role": "char",
+    "seconds": 8.6
+   }
+  ]
+ },
+ {
+  "tpl": "thumb",
+  "set": 0,
+  "writer_turn": 3,
+  "kind": "lượt 2 (cache mô tả + phiên ấm)",
+  "write_seconds": 6.9,
+  "view_seconds": 0.0,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "prompt": "Reference image 1 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (East Asian woman in formal business attire); this is the only person in the result.\nReference image 2 = main product: keep the caramel leather top-handle structured handbag exactly — shape, logo, label, colors, material and real-world size relative to the person; clearly visible and in sharp focus.\nVertical 9:16 social video cover photo, photorealistic, candid expressive moment. The East Asian woman from reference image 1, keeping her exact face, fair skin tone, and shoulder-length wavy black hair, is the only person in the frame; she smiles broadly showing teeth with genuine excitement, eyes looking straight into the camera, framed in a medium close-up occupying the lower two thirds of the 9:16 frame. She holds the caramel leather structured handbag from reference image 2 forward at chest height, slightly closer to the lens to highlight the finely grained matte caramel leather, matching tonal stitching, rigid arched handle, and polished gold oval push-lock clasp facing front, sharp and prominent, her fingers resting naturally without covering the clasp. Background: solid soft sage green seamless backdrop, softly blurred to contrast cleanly with the warm caramel leather. Top quarter kept as clean empty sage green space for a post-production title, bottom fifth free of important visual details. Lighting: bright key light from front-left, soft fill, crisp rim light separating hair and handbag edges, clear catchlights in her eyes, punchy high contrast. Shot with 35mm lens at eye level, f/2.8, realistic skin texture with natural pores, natural hands with five fingers, fingers not covering the lock, no extra text, no watermark, no stickers, the product keeps its exact shape and hardware.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 9:16."
+ },
+ {
+  "tpl": "thumb",
+  "set": 1,
+  "writer_turn": -1,
+  "kind": "lượt 2 (cache mô tả + phiên ấm)",
+  "write_seconds": 11.4,
+  "view_seconds": 0.0,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "prompt": "Reference image 1 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (East Asian woman holding a mug); this is the only person in the result.\nReference image 2 = main product: keep the gold ribbed case bullet lipstick exactly — shape, logo, label, colors, material and real-world size relative to the person; clearly visible and in sharp focus.\nVertical 9:16 social video cover photo, photorealistic, candid moment. The East Asian woman from reference image 1, keeping her exact face, mid-twenties age, light skin tone, and long dark brown hair; she is the only person in the image. Her expression is genuinely surprised and delighted with eyes wide and a happy open smile, looking straight into the camera, medium close-up, filling the lower two thirds of the frame. She wears her lavender ribbed knit sweater from reference image 1. In her right hand, she holds the gold ribbed case bullet lipstick from reference image 2 at chest height toward the camera, slightly closer to the lens to show its glossy ribbed metallic case and exposed matte dusty-rose pink bullet, in sharp focus. Plain soft warm pastel backdrop, gently blurred, contrasting with the gold case and lavender knit. Bold sans-serif title \"SON MỚI SIÊU XINH\" cleanly placed in the top quarter, spelled exactly. Bottom fifth kept completely clear of important details. Bright frontal-left key light, soft fill, crisp rim light separating hair and shoulders, vivid catchlights in the eyes. 35mm lens at eye level, f/2.8. Natural skin texture with realistic pores, natural hands with five fingers, fingers not covering the lipstick bullet, no extra text, no watermark, no stickers.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 9:16."
+ },
+ {
+  "tpl": "look",
+  "set": 0,
+  "writer_turn": 2,
+  "kind": "lượt 2 (cache mô tả + phiên ấm)",
+  "write_seconds": 5.9,
+  "view_seconds": 0.0,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "prompt": "Reference image 1 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (East Asian woman in formal business attire); this is the only person in the result.\nReference image 2 = outfit worn by another person: take only the clothes (silk shirt and beige tailored trousers), ignore the wearer's face, hair, skin and body; that person must not appear in the result.\nFashion lookbook triptych, three equal vertical panels side by side with thin white borders, photorealistic editorial photography, 4:5 overall. Same person from reference image 1 and the exact same outfit in all three panels; this East Asian woman is the only person in the image, keeping her exact face, fair skin, shoulder-length wavy black hair, and slim build. She wears the outfit taken only as clothing from reference image 2: the long-sleeved cream satin button-up shirt with pointed collar, subtle lustrous sheen, tucked into beige high-waisted tailored straight-leg woven trousers with sharp pressed center creases; ignoring the wearer in reference image 2. Panel 1: standing straight, front view, full body with small margins above head and below feet. Panel 2: walking mid-stride toward camera-left, three-quarter view, trouser legs moving softly. Panel 3: seated on a low pale wooden stool, three-quarter view, satin fabric draping naturally at waist and trousers creasing naturally. Background: seamless pale peach studio backdrop, identical across every panel with the same floor line. Light: large soft key light from the left, subtle rim light separating hair, soft floor shadows. 50mm lens at waist height. Realistic satin sheen and woven fabric texture, natural hands with five fingers, same face and the exact same outfit in all three panels, no garment changes between panels, no text, no logos.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 4:5."
+ },
+ {
+  "tpl": "look",
+  "set": 1,
+  "writer_turn": 3,
+  "kind": "lượt 2 (cache mô tả + phiên ấm)",
+  "write_seconds": 5.7,
+  "view_seconds": 0.0,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "prompt": "Reference image 1 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (East Asian woman in midi dress); this is the only person in the result.\nReference image 2 = outfit, product photo: copy the light blue button-down oxford shirt exactly — design, cut, color, fabric, pattern, trims and stitching; she or he wears it naturally with real fabric folds.\nFashion lookbook triptych, three equal vertical panels side by side with thin white borders, photorealistic editorial photography, 4:5 overall. Same person from reference image 1 and the exact same outfit in all three panels; this East Asian woman is the only person in the image, keeping her face, fair skin, sleek low bun hairstyle, and slim build. She wears the light blue button-down oxford shirt from reference image 2, copied exactly with its matte woven cotton texture, pointed collar with small white buttons, front button placket, single left chest pocket, and curved shirttail hem, paired naturally with simple tailored dark trousers. Panel 1: standing straight, front view, full-body shot with small margins above head and below feet. Panel 2: walking mid-stride toward camera-left, three-quarter view, shirt hem and cuffs moving softly. Panel 3: seated on a low wooden stool, three-quarter view, showing the crisp cotton fabric draping naturally while sitting. Background: warm light beige seamless studio backdrop, identical across every panel with the same floor line. Light: large soft key light from the left, subtle rim light on hair and shoulders, soft floor shadows. 50mm lens at waist height. Realistic woven oxford cotton texture with natural folds, natural hands with five fingers, same face and the exact same outfit in all three panels, no garment changes between panels, no text, no logos.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 4:5."
+ },
+ {
+  "tpl": "combo",
+  "set": 0,
+  "writer_turn": -1,
+  "kind": "lượt 2 (cache mô tả + phiên ấm)",
+  "write_seconds": 10.7,
+  "view_seconds": 0.0,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "prompt": "Reference image 1 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (East Asian man in blazer); this is the only person in the result.\nReference image 2 = main product: keep the caramel leather top-handle structured handbag exactly — shape, logo, label, colors, material and real-world size relative to the person; clearly visible and in sharp focus.\nReference image 3 = accessory: the minimalist wristwatch with tan leather strap, worn or held the way it is meant to be used, correct size and placement on the body, same color and material; include every accessory listed.\nOne photorealistic full-body photo of the East Asian man from reference image 1, the only person in the frame, keeping his face, neatly swept-back short black hair, and athletic slim build. He wears his navy blazer over a white crew-neck t-shirt and grey trousers, exactly as in reference image 1. He holds the caramel leather top-handle structured handbag from reference image 2 by its rigid arched handle in his right hand at hip height, front flap and polished gold oval push-lock clasp facing forward, true-to-life size without being covered by fingers. The minimalist wristwatch from reference image 3 with its circular brushed stainless steel case, clean off-white dial, and caramel-tan leather strap is fastened around his left wrist, clearly visible below the blazer cuff. Setting: seamless pale sky-blue studio background, balanced softbox key light from front-left, gentle fill light, natural soft shadow on the floor. Pose: natural relaxed standing stance, gentle warm smile toward the camera. Camera: 50mm lens at chest height, f/2.8, vertical 9:16 framing leaving headroom above and feet touching the ground, face, bag, and watch in sharp focus. Natural hands with five fingers, no extra text or logos.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 9:16."
+ },
+ {
+  "tpl": "combo",
+  "set": 1,
+  "writer_turn": 2,
+  "kind": "lượt 2 (cache mô tả + phiên ấm)",
+  "write_seconds": 5.0,
+  "view_seconds": 0.0,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "prompt": "Reference image 1 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (East Asian woman holding a mug); this is the only person in the result.\nReference image 2 = outfit, product photo: copy the light blue button-down oxford shirt exactly — design, cut, color, fabric, pattern, trims and stitching; she or he wears it naturally with real fabric folds.\nReference image 3 = accessory: the white leather low-top sneakers, worn or held the way it is meant to be used, correct size and placement on the body, same color and material; include every accessory listed.\nReference image 4 = setting and style only: use the location, lighting, color palette and mood of the European street with limestone sidewalk; ignore any people, text or logos in it.\nOne photorealistic full-body photo of the East Asian woman from reference image 1, the only person in the frame, keeping her face, long dark brown-to-black hair, and slim build. She wears the solid light blue woven cotton oxford shirt from reference image 2 with visible edge topstitching and white button placket, untucked naturally with subtle fabric folds over her light-blue jeans from reference image 1. She wears the smooth white leather low-top sneakers with light blue heel tabs from reference image 3 on both feet. Setting: in the setting of reference image 4 (location, light and palette only) on the European street with pale beige stucco buildings, potted olive trees, and smooth limestone sidewalk tiles. Soft warm morning sunlight from the upper left casting long diagonal soft shadows on the pavement, matching the street atmosphere. Pose: walking mid-stride along the sidewalk, looking forward with a relaxed, cheerful smile. Camera: 35mm lens at chest height, f/2.8, vertical 9:16 framing leaving headroom above and feet touching the ground. Natural hands with five fingers, no mug, accessories at true size, pairs complete, no extra text or logos.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 9:16."
+ },
+ {
+  "tpl": "studio",
+  "set": 0,
+  "writer_turn": 3,
+  "kind": "lượt 2 (cache mô tả + phiên ấm)",
+  "write_seconds": 5.5,
+  "view_seconds": 0.0,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "prompt": "Reference image 1 = main product: keep the gold ribbed case bullet lipstick exactly — shape, logo, label, colors, material and real-world size relative to the person; clearly visible and in sharp focus.\nPremium e-commerce studio photo of the bullet lipstick from reference image 1, standing upright with the separate cap removed and placed standing beside it, three-quarter front view slightly above eye level, the product filling about 75% of the square 1:1 frame. Material: polished glossy gold metallic ribbed fluting casing, smooth polished gold swivel barrel, and exposed angled bullet of matte dusty-rose pink lipstick with true colors and crisp edges, exactly matching the reference. Surface and background: product resting on a matte warm cream acrylic podium in front of a seamless warm cream studio backdrop with a subtle soft gradient. Light: large softbox key light from upper left, white bounce fill card from the right, thin rim light tracing the gold fluted edges, controlled vertical highlight strip down the glossy metal, and a natural soft contact shadow beneath. 100mm lens, f/8, sharp across the whole product. No extra text, no price, no icons, no hands, no logos.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 1:1."
+ },
+ {
+  "tpl": "studio",
+  "set": 1,
+  "writer_turn": -1,
+  "kind": "lượt 2 (cache mô tả + phiên ấm)",
+  "write_seconds": 11.6,
+  "view_seconds": 0.0,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "prompt": "Reference image 1 = main product: keep the minimalist wristwatch with tan leather strap exactly — shape, logo, label, colors, material and real-world size relative to the person; clearly visible and in sharp focus.\nPremium e-commerce studio photo of the minimalist wristwatch from reference image 1, resting upright on its side with the smooth light tan leather strap curving naturally behind it, three-quarter front view slightly above eye level, dial tilted 15 degrees toward the camera, filling about 75% of the square frame. Circular brushed silver stainless steel case, clean flat cream-colored dial with slender silver-toned baton indices, fine black minute ticks, thin silver hands, and fluted crown at three o'clock exactly as in the reference, completely logo-free. Placed on an off-white matte travertine stone block against a seamless soft warm beige backdrop. Large softbox key light from upper left, subtle white bounce card fill from the right, thin rim light outlining the brushed steel bezel, soft natural contact shadow beneath the case and strap. 100mm lens, f/8, crisp focus across the entire watch. No extra text, no price, no icons, no hands, no reflections containing text.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 1:1."
+ },
+ {
+  "tpl": "poster",
+  "set": 0,
+  "writer_turn": 2,
+  "kind": "lượt 2 (cache mô tả + phiên ấm)",
+  "write_seconds": 5.5,
+  "view_seconds": 0.0,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "prompt": "Reference image 1 = main product: keep the white countertop digital air fryer exactly — shape, logo, label, colors, material and real-world size relative to the person; clearly visible and in sharp focus.\nOne finished 4:5 sales poster, premium commercial design, single finished poster only, no mockup, no moodboard, no frame. Hero: the white countertop digital air fryer from reference image 1, keeping its exact rounded barrel shape, matte white plastic body, rectangular black digital display, circular white control knob, gray icon buttons, and vertical white-and-dark-gray drawer handle without any extra logos; three-quarter front view, positioned in the lower-right area resting on a low circular matte off-white podium, occupying about 55% of the frame, sharp and in clear focus. Layout: headline area in the top third, promotional price block in the bottom-left corner, 6% safe margins on all four borders. Text spelled exactly and nothing else written: headline \"NỒI CHIÊN KHÔNG DẦU\" in bold modern sans-serif typography; price badge \"-30%\" in a small rounded warm orange rectangular tag in the bottom-left corner. Palette: soft sage green gradient background, clean matte white and dark gray from the appliance, vibrant warm orange accent exclusively on the discount badge. Light: professional studio key light from upper left, soft ambient fill, crisp rim light tracing the top and right contours of the air fryer, soft directional contact shadow on the podium. Strong visual hierarchy, generous clean whitespace, 85mm lens feel, f/5.6. Single finished poster only, no mockup, no extra text, no random icons, no brand names, product shape unchanged.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 4:5."
+ },
+ {
+  "tpl": "poster",
+  "set": 1,
+  "writer_turn": 3,
+  "kind": "lượt 2 (cache mô tả + phiên ấm)",
+  "write_seconds": 6.2,
+  "view_seconds": 0.0,
+  "attempts": 1,
+  "rubric": {
+   "roles": 2,
+   "composition": 2,
+   "lighting": 2,
+   "frame": 2,
+   "consistency": 2,
+   "template": 2
+  },
+  "prompt": "Reference image 1 = main product: keep the white leather low-top sneakers exactly — shape, logo, label, colors, material and real-world size relative to the person; clearly visible and in sharp focus.\nReference image 2 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (East Asian man in blazer); this is the only person in the result.\nOne finished 4:5 sales poster, premium commercial design, single poster only, no mockup, no frame. Hero: the East Asian man from reference image 2, keeping his exact face, short swept-back black hair, fair skin, and smile, as the only person in the image. He is framed from the chest up at 50mm eye level, holding up one white low-top sneaker from reference image 1 at shoulder height toward the camera. The sneaker keeps its fine-grained white leather upper, pastel-blue heel tab, white laces, and clean white rubber cupsole with no logos, occupying about 55% of the frame and sharply focused without fingers obscuring its side profile. Layout: headline area across the upper third left as clean empty space, bottom-right price area left completely blank, maintaining 6% safe margins on all edges. No text at all, no letters, no numbers, no badges. Palette: soft warm grey minimalist background with a subtle pale blue circular glow behind the sneaker, crisp white leather and subtle pastel blue from the footwear. Light: studio key light from upper left, soft fill light, rim light defining the sneaker silhouette and the man's shoulders, soft natural shadows. Natural hands with five fingers. Single finished poster only, no extra logos, product shape and colors unchanged.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 4:5."
+ }
+]
