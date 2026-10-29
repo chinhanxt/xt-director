@@ -232,3 +232,14 @@ def test_old_sfx_cues_of_141_become_sound_items_and_sfx_ops_still_work():
     assert [s.src for s in e.sounds] == ['pop-1', 'bell-ding'] and e.sounds[1].track == 'audio-1'
     e = post_edit.apply(e, post_edit.OP.validate_python({'op': 'sfx.remove', 'index': 0}))  # index theo thời gian
     assert [s.src for s in e.sounds] == ['pop-1']
+
+
+def test_levels_one_source_music_12_duck_6_whoosh_8_cta_6_under_voice():
+    """#143 (chinhan 29/10 không nghe nhạc / SFX): mức chuẩn mới, cùng một nguồn cho xem trước + bản xuất."""
+    import audio_bed
+    assert (audio_bed.MUSIC_UNDER_VOICE_DB, audio_bed.DUCK_DB, audio_bed.SFX_UNDER_VOICE_DB) == (12.0, 6.0, 8.0)
+    assert post_edit.MUSIC_DUCK_DB == -audio_bed.DUCK_DB
+    assert audio_bed.UNDER['sfx'] - post_edit.WHOOSH_DB == audio_bed.WHOOSH_UNDER_VOICE_DB == 8.0
+    assert audio_bed.UNDER['sfx'] - post_edit.CTA_DB == audio_bed.CTA_UNDER_VOICE_DB == 6.0
+    old = post_edit.Edit.model_validate({'id': '0123456789', 'audio': {'music': 'music-calm-loop', 'volume_db': -3}})
+    assert old.sounds[0].volume_db == -3 and old.sounds[0].duck_db == -6.0  # chỉnh tay giữ tương đối, chỉ đổi mức chuẩn

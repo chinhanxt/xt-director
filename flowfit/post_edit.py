@@ -199,8 +199,10 @@ TrackKind = Literal['video', 'overlay', 'text', 'audio']
 TRACK_NAME = {'video': 'Video', 'overlay': 'Video chồng', 'text': 'Chữ', 'audio': 'Âm thanh'}
 WHOOSH = 'whoosh-reverse-1s'  # như audio_bed.plan: whoosh kết thúc ở chỗ nối, chime sau câu thoại cuối
 CTA_SOUND = 'cash-register-cha-ching'
+# volume_db của whoosh / chime so với mức chuẩn SFX (audio_bed: SFX 8, whoosh 8, CTA 6 dB dưới giọng)
+WHOOSH_DB, CTA_DB = 0.0, 2.0
 MUSIC_FADE = (0.3, 1.2)  # audio_bed.music_bed: mờ vào / ra của nhạc nền
-MUSIC_DUCK_DB = -9.0  # audio_bed.DUCK_DB
+MUSIC_DUCK_DB = -6.0  # = −audio_bed.DUCK_DB (test giữ hai số khớp)
 
 
 class Track(Model):
@@ -298,9 +300,9 @@ def legacy_sounds(e: 'Edit'):
         e.sounds.append(Sound(track=tr, src=a.music, kind='music', loop=True, volume_db=max(-30.0, min(12.0, a.volume_db)),
                               fade_in=MUSIC_FADE[0], fade_out=MUSIC_FADE[1], duck=a.duck))
     if a.whoosh:
-        e.sounds.append(Sound(track=tr, src=WHOOSH, anchor='cuts'))
+        e.sounds.append(Sound(track=tr, src=WHOOSH, anchor='cuts', volume_db=WHOOSH_DB))
     if a.chime:
-        e.sounds.append(Sound(track=tr, src=CTA_SOUND, anchor='cta', volume_db=2.0))  # chime cũ: 10 dB dưới giọng
+        e.sounds.append(Sound(track=tr, src=CTA_SOUND, anchor='cta', volume_db=CTA_DB))
     for c in a.sfx:  # SFX theo mốc của #141
         e.sounds.append(Sound(track=tr, src=c.id, t0=c.at, volume_db=c.gain_db))
 
@@ -887,7 +889,7 @@ def audio_set(e: Edit, op: 'AudioSet'):
             music.volume_db = max(-30.0, min(12.0, a['volume_db']))
         if 'duck' in a:
             music.duck = a['duck']
-    for key, anchor, src, vol in (('whoosh', 'cuts', WHOOSH, 0.0), ('chime', 'cta', CTA_SOUND, 2.0)):
+    for key, anchor, src, vol in (('whoosh', 'cuts', WHOOSH, WHOOSH_DB), ('chime', 'cta', CTA_SOUND, CTA_DB)):
         if key not in a:
             continue
         if not a[key]:

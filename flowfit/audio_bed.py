@@ -3,7 +3,8 @@
 Lõi là mix_items (#90): một danh sách mục tiếng {src, t0, in, out, volume_db, fade_in, fade_out, duck, duck_db,
 attack, release, loop, kind} trộn stereo lên giọng (giữa), master −14 LUFS / trần −1 dBTP, trả báo cáo loudness.
 Xem trước và bản xuất cùng đi qua đây. mix() (đường cũ audio.music / whoosh / chime) chỉ đổi kế hoạch thành mục tiếng:
-- Nhạc CC0 (flowfit/assets/audio/cc0) đặt thấp hơn giọng ~18 dB, khi có thoại duck thêm ~9 dB
+- Nhạc CC0 (flowfit/assets/audio/cc0) đặt thấp hơn giọng ~12 dB, khi có thoại duck thêm ~6 dB (#143: chinhan 29/10
+  không nghe thấy nhạc / SFX ở mức cũ 18 + 9 dB, whoosh 12 / chime 10 dB dưới giọng)
   (theo span thoại Whisper, attack 80 ms / release 300 ms — theo motionmaxxing/claude-youtube-editor).
 - SFX: whoosh kết thúc đúng điểm nối cảnh, chime/cha-ching ở CTA (cuối câu thoại cuối), SFX thư viện đặt theo mốc (#141).
 """
@@ -15,10 +16,14 @@ import numpy as np
 
 SR = 48000
 LIBRARY = Path(__file__).resolve().parent / 'assets/audio/cc0'
-MUSIC_UNDER_VOICE_DB = 18.0
-DUCK_DB = 9.0
+# Mức chuẩn (một nguồn chung cho xem trước + bản xuất). #143 (chinhan 29/10): mức cũ 18 / 9 / 12 / 10 dB làm nhạc
+# chìm ~27 dB dưới tiếng clip khi nói suốt video, whoosh / chime bị lấp → nâng lên 12 / 6 / 8 / 6 dB.
+MUSIC_UNDER_VOICE_DB = 12.0
+DUCK_DB = 6.0
 ATTACK, RELEASE = 0.08, 0.30
-SFX_UNDER_VOICE_DB = 12.0  # SFX thư viện đặt theo mốc (#141), như whoosh
+SFX_UNDER_VOICE_DB = 8.0  # SFX thư viện đặt theo mốc (#141), như whoosh
+WHOOSH_UNDER_VOICE_DB = 8.0
+CTA_UNDER_VOICE_DB = 6.0  # chime / cha-ching ở CTA
 # Nhạc hợp video bán hàng KOC: tươi, có nhịp, không lấn giọng.
 MUSIC_PREFERENCE = ('music-funky-house', 'music-energetic-jazz-funk', 'music-happy-clap-17s', 'music-energetic-22s',
                     'music-cozy-acoustic', 'music-lofi-chill-loop')
@@ -56,10 +61,12 @@ def plan(duration: float, cuts: list[float], spans: list[tuple[float, float]], s
     marked = [c for i, c in enumerate(cuts) if whoosh_at is None or i in whoosh_at]
     for cut in marked if whoosh else []:
         length = sounds[whoosh_id]['duration_s']
-        sfx.append({'id': whoosh_id, 'at': round(max(0.0, cut - length + 0.03), 3), 'role': 'transition', 'under_voice_db': 12})
+        sfx.append({'id': whoosh_id, 'at': round(max(0.0, cut - length + 0.03), 3), 'role': 'transition',
+                    'under_voice_db': WHOOSH_UNDER_VOICE_DB})
     cta = chime_id if chime_id in sounds else ('cash-register-cha-ching' if 'cash-register-cha-ching' in sounds else 'success-2')
     if spans and chime:
-        sfx.append({'id': cta, 'at': round(min(duration - 0.6, spans[-1][1] + 0.1), 3), 'role': 'cta', 'under_voice_db': 10})
+        sfx.append({'id': cta, 'at': round(min(duration - 0.6, spans[-1][1] + 0.1), 3), 'role': 'cta',
+                    'under_voice_db': CTA_UNDER_VOICE_DB})
     for c in cues or []:
         if c.get('id') in sounds and 0 <= float(c.get('at', -1)) < duration:
             sfx.append({'id': c['id'], 'at': round(float(c['at']), 3), 'role': 'cue',
@@ -176,7 +183,7 @@ def render_item(it: dict, n: int, ref_db: float, speech) -> tuple[int, np.ndarra
     if fo:
         sig[L - fo:] *= np.linspace(1, 0, fo, dtype=np.float32)[:, None]
     if it.get('duck') and speech:
-        g = duck_gain(n, speech, float(it.get('duck_db', -12)), float(it.get('attack', 0.15)), float(it.get('release', 0.4)))
+        g = duck_gain(n, speech, float(it.get('duck_db', -DUCK_DB)), float(it.get('attack', 0.15)), float(it.get('release', 0.4)))
         sig *= g[t0:t0 + L, None]
     return t0, sig
 

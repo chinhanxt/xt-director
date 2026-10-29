@@ -763,6 +763,11 @@ async function main() {
       assert.deepStrictEqual(opsCalls().slice(h)[0].ops, [{ op: "track.set", id: "audio-2", muted: true }]);
       await ev(`document.querySelector('#paTlLabels [data-tid="audio-2"] [data-act="lock"]').click()`);
       await waitFor(`document.querySelector('#paTlTracks .track[data-tid="audio-2"]').classList.contains('locked')`);
+      // cuộn timeline tới cuối: hàng âm thanh cuối nằm trọn trong thẻ timeline và trong cửa sổ (không bị cắt)
+      const fit = await ev(`const g=document.querySelector('#paTlGrid'); g.scrollTop=1e6; const rows=[...document.querySelectorAll('#paTlTracks .track')];
+        const last=rows[rows.length-1].getBoundingClientRect(), card=document.querySelector('#paTl').getBoundingClientRect(), box=g.getBoundingClientRect();
+        return {tid:rows[rows.length-1].dataset.tid, last:last.bottom, box:box.bottom, card:card.bottom, vh:innerHeight}`);
+      assert.ok(fit.tid === "audio-2" && fit.last <= fit.box + 0.5 && fit.box <= fit.card && fit.card <= fit.vh, JSON.stringify(fit));
       await shot("143-nhieu-track.png");
     });
 
