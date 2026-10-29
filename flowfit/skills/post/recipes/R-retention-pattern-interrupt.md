@@ -1,8 +1,13 @@
 ---
 id: R-retention-pattern-interrupt
 name: Ngắt nhịp mỗi 2–4 s không dùng zoom
+area: hau-ky
+description: Quét timeline và thêm ngắt nhịp nhỏ mỗi 2–4 s (nhấn từ, nhãn, vệt sáng, đổi khung) mà không dùng zoom; thay đổi lớn ít nhất mỗi 8 s. Dùng khi có đoạn trên 4 s khung không đổi gì.
+triggers: đoạn này nhàm, khúc giữa đứng lâu, ngắt nhịp, đỡ chán, pattern interrupt, keep attention
+inputs: timeline đã có phụ đề và chữ, các khoảng trên 4 s không thay đổi
+outputs: thao tác `fx.add` (ngắt nhịp nhỏ theo mốc)
+examples: khúc giữa nhàm quá | doan nay dung yen lau, lam gi cho do chan | thêm chút gì mỗi vài giây nhưng đừng zoom
 category: retention
-when: Có đoạn trên 4 s mà khung không đổi gì (cùng clip, không chữ mới, không cắt)
 cost: vừa
 ---
 

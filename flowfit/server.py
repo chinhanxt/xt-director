@@ -35,9 +35,12 @@ from project_names import display_name, short_title
 from script_templates import create_router as script_router
 from flow_import import create_router as flow_import_router
 from post_render import create_router as post_router
+import image_gen
 from image_gen import create_router as image_router
 from post_agent import warm_all as post_agent_warm
+from skill_select import create_router as skills_router
 from video_references import VideoReferences
+import export_receipt
 from publishing import Publishing
 from local_actions import local_actions
 from parent_watch import watch_parent
@@ -395,11 +398,6 @@ async def worker():
         await asyncio.sleep(2)
 
 
-def no_approved_source(source):
-    """Chưa có bước Hậu kỳ duyệt bản xuất (giai đoạn sau) → chưa có video nào được đăng."""
-    raise HTTPException(409, "Chưa có bản hậu kỳ đã duyệt để đăng")
-
-
 @asynccontextmanager
 async def lifespan(app):
     await publishing.recover()
@@ -419,7 +417,10 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan)
 app.middleware('http')(local_actions)
 references = VideoReferences(DATA)
-publishing = Publishing(DATA, no_approved_source, enabled=os.environ.get('FLOWFIT_PUBLISH_ENABLED', '0') == '1')
+# #158: "bản đã duyệt" = bản Xuất MP4 của Hậu kỳ (có biên nhận sha256); bật / tắt ở Cài đặt, tắt mặc định
+publishing = Publishing(DATA, lambda source: export_receipt.source(DATA, source),
+                        enabled=os.environ.get('FLOWFIT_PUBLISH_ENABLED', '0') == '1',
+                        exports=lambda: export_receipt.exports(DATA))
 app.include_router(references.router)
 app.include_router(publishing.router)
 app.include_router(script_router(DATA))
@@ -427,6 +428,7 @@ flow_import = flow_import_router(db, save_db, OUT, rel, new_id, now, log, step_a
 app.include_router(flow_import)
 app.include_router(post_router(DATA, assemble, probe_duration, rel, absf))
 app.include_router(image_router(DATA, lambda src, name: kol_from_image(src, name)))
+app.include_router(skills_router())  # #161 trang Quản lý skill
 app.mount("/files", StaticFiles(directory=DATA), name="files")
 
 
@@ -568,15 +570,63 @@ async def qc_clip(body: QcIn):
     return {"issues": "", "fix": "", **qc, "sheet": rel(sheet)}
 
 
+# ─── Thư viện KOL (#157) ──────────────────────────────────────────────────────
+
+KOL_THUMB = 256  # cạnh dài ảnh nhỏ cho lưới thẻ / cửa sổ chọn
+KOL_GEN_PROMPT = (
+    "Photorealistic portrait photo of one fictional adult person who will be a recurring brand presenter (KOL). "
+    "Look: {desc}. Upper body, facing the camera, face fully visible and sharp, natural friendly expression, "
+    "soft even studio light, plain light background, vertical 3:4 frame. No text, no logo, no watermark.")
+kol_jobs: dict[str, asyncio.Task] = {}
+kol_backfill: dict[str, asyncio.Task] = {}
+
+
+def kol_thumb(src: Path) -> Path:
+    """Ảnh nhỏ JPEG cạnh dài 256 px cạnh ảnh gốc (`kol_x.jpg` → `kol_x_thumb.jpg`)."""
+    dst = src.with_name(f"{src.stem}_thumb.jpg")
+    ff("-i", str(src), "-vf", f"scale='if(gt(iw,ih),{KOL_THUMB},-2)':'if(gt(iw,ih),-2,{KOL_THUMB})'",
+       "-frames:v", "1", "-q:v", "5", str(dst))
+    return dst
+
+
+def kol_owned(url: str | None) -> Path | None:
+    """File ảnh do thư viện KOL tạo (uploads/kol_*), chỉ những file này mới được xóa theo KOL."""
+    if not url:
+        return None
+    p = absf(url).resolve()
+    return p if p.parent == UPLOADS.resolve() and p.name.startswith("kol_") else None
+
+
+def new_kol(image: Path, name: str) -> dict:
+    thumb = kol_thumb(image)
+    return {"id": new_id(), "name": name.strip() or "KOL", "image": rel(image), "thumb": rel(thumb),
+            "media_id": None, "created": now()}
+
+
+def backfill_thumb(kol: dict):
+    try:
+        kol["thumb"] = rel(kol_thumb(absf(kol["image"])))
+        save_db()
+    except (RuntimeError, HTTPException, OSError):
+        pass
+
+
 @app.get("/api/kols")
-async def list_kols():
-    return db["kols"]
+async def list_kols(all: bool = False):
+    """Mặc định chỉ KOL đã có ảnh (cửa sổ chọn ở Tạo ảnh / Sản xuất); `all=1` thêm KOL đang tạo / lỗi (tab KOL)."""
+    for k in db["kols"]:
+        if k.get("status") == "creating" and k["id"] not in kol_jobs:
+            k.update(status="error", error="Bị dừng giữa chừng (ứng dụng đã tắt). Xóa rồi tạo lại.")
+        if k.get("image") and not k.get("thumb") and k["id"] not in kol_backfill:
+            task = asyncio.get_running_loop().create_task(asyncio.to_thread(backfill_thumb, k))
+            kol_backfill[k["id"]] = task
+    return [k for k in db["kols"] if all or (k.get("image") and not k.get("status"))]
 
 
 @app.post("/api/kols")
 async def add_kol(name: str = Form(...), file: UploadFile = File(...)):
     path = await save_upload(file, "kol")
-    kol = {"id": new_id(), "name": name.strip() or "KOL", "image": rel(path), "media_id": None, "created": now()}
+    kol = await asyncio.to_thread(new_kol, path, name)
     db["kols"].insert(0, kol)
     save_db()
     return kol
@@ -586,16 +636,89 @@ def kol_from_image(src: Path, name: str) -> dict:
     """Kho ảnh (#123): chép ảnh vào thư viện KOL (chạy trong thread)."""
     dst = UPLOADS / f"kol_{new_id()}.jpg"
     normalize_image(src, dst)
-    kol = {"id": new_id(), "name": name.strip() or "KOL", "image": rel(dst), "media_id": None, "created": now()}
+    kol = new_kol(dst, name)
     db["kols"].insert(0, kol)
+    save_db()
+    return kol
+
+
+class KolGenIn(BaseModel):
+    name: str = Field("", max_length=80)
+    description: str = Field(..., min_length=3, max_length=1500)
+
+
+async def run_kol_gen(kol: dict, prompt: str):
+    files: list[Path] = []
+    try:
+        with tempfile.TemporaryDirectory(prefix="kolgen_") as tmp:
+            out = Path(tmp) / "kol.png"
+            await image_gen.generate_one(prompt, {}, out)
+            dst = UPLOADS / f"kol_{new_id()}.jpg"
+            files.append(dst)
+            await asyncio.to_thread(normalize_image, out, dst)
+            thumb = await asyncio.to_thread(kol_thumb, dst)
+            files.append(thumb)
+        kol.update(image=rel(dst), thumb=rel(thumb))
+        kol.pop("status", None)
+    except asyncio.CancelledError:
+        for f in files:
+            f.unlink(missing_ok=True)
+        raise
+    except Exception as exc:  # noqa: BLE001 — báo rõ trên thẻ KOL
+        traceback.print_exception(exc)
+        kol.update(status="error", error=str(exc) or type(exc).__name__)
+    if find(db["kols"], kol["id"]) is None:  # đã xóa lúc đang tạo
+        for f in files:
+            f.unlink(missing_ok=True)
+        return
+    save_db()
+
+
+@app.post("/api/kols/generate")
+async def generate_kol(body: KolGenIn):
+    """Tạo KOL bằng AI (agy generate_image, không ảnh tham chiếu). Chạy nền; thẻ ở trạng thái `creating` tới khi xong."""
+    desc = " ".join(body.description.split())
+    kol = {"id": new_id(), "name": body.name.strip() or "KOL mới", "image": None, "thumb": None, "media_id": None,
+           "created": now(), "status": "creating", "description": desc}
+    db["kols"].insert(0, kol)
+    save_db()
+    task = asyncio.get_running_loop().create_task(run_kol_gen(kol, KOL_GEN_PROMPT.format(desc=desc)))
+    kol_jobs[kol["id"]] = task
+    task.add_done_callback(lambda _t: kol_jobs.pop(kol["id"], None))
+    return kol
+
+
+class KolPatch(BaseModel):
+    name: str = Field(..., max_length=80)
+
+
+@app.patch("/api/kols/{kid}")
+async def rename_kol(kid: str, body: KolPatch):
+    kol = find(db["kols"], kid)
+    if kol is None:
+        raise HTTPException(404, "Không có KOL này")
+    if not body.name.strip():
+        raise HTTPException(422, "Tên KOL không được trống")
+    kol["name"] = body.name.strip()
     save_db()
     return kol
 
 
 @app.delete("/api/kols/{kid}")
 async def del_kol(kid: str):
+    kol = find(db["kols"], kid)
     db["kols"] = [k for k in db["kols"] if k["id"] != kid]
     save_db()
+    if kol is None:
+        return {"ok": True}
+    task = kol_jobs.get(kid)
+    if task is not None and not task.done():
+        task.cancel()
+    used = {(b.get("kol") or {}).get("image") for b in db["batches"]}  # lô cũ còn dùng ảnh thì giữ file ảnh lớn
+    for key in ("image", "thumb"):
+        p = kol_owned(kol.get(key))
+        if p and not (key == "image" and kol[key] in used):
+            p.unlink(missing_ok=True)
     return {"ok": True}
 
 

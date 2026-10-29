@@ -1,8 +1,13 @@
 ---
 id: giau-mat
 name: Giấu mặt (faceless)
+area: hau-ky
+description: Mẫu giấu mặt (faceless): không thoại, không lộ mặt, chữ sticker và bong bóng gánh lời, nhạc là chính, không zoom hay hiệu ứng làm lộ mặt. Dùng cho luồng selfie gương che mặt hoặc khung từ cằm xuống.
+triggers: giấu mặt, không lộ mặt, che mặt, selfie gương, faceless, no face
+inputs: clip không lời, không lộ mặt (khung lộ mặt phải cắt bỏ)
+outputs: kế hoạch dựng: clip.trim bỏ khung lộ mặt, text.add sticker, audio.set nhạc
+examples: dựng video giấu mặt này | khong lo mat nha, chi chu voi nhac | clip soi gương che mặt, edit giúp
 category: Thời trang
-desc: Không thoại, không lộ mặt; chữ gánh phần lời bằng nhãn sticker và bong bóng, nhạc là chính, không bao giờ phóng to hay đặt hiệu ứng làm lộ mặt.
 duration_hint: 12-22
 fits_skills: [giau-mat]
 ---

@@ -1,7 +1,12 @@
 ---
 id: cat-theo-phach
 name: Cắt hình theo phách và câu nhạc
-when: Video nhạc là chính hoặc nhiều đoạn không lời (lookbook, carousel nhiều sản phẩm, đổi đồ, không thoại); muốn cú cắt "ăn" nhạc.
+area: hau-ky
+description: Đặt 1–2 cú cắt chính (lộ sản phẩm, đổi đồ, vào CTA) trúng phách và câu nhạc, các cú khác lệch nhẹ cho tự nhiên. Dùng khi đoạn không lời dài hoặc video nhạc là chính (lookbook, carousel, đổi đồ).
+triggers: cắt theo nhạc, cắt theo phách, cắt ăn nhạc, khớp nhịp nhạc, beat sync, cut on beat
+inputs: phách và câu nhạc của bài đã chọn, điểm cắt các clip không lời
+outputs: clip.trim dời điểm cắt chính khớp phách mạnh
+examples: cắt cho ăn nhạc hơn | cat theo beat nhac di | cú đổi đồ trúng nhịp nhạc giúp mình
 ---
 
 # Cắt theo phách và câu nhạc

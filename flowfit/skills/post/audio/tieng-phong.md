@@ -1,7 +1,12 @@
 ---
 id: tieng-phong
 name: Tiếng phòng lấp chỗ cắt (room tone)
-when: Sau khi cắt lặng/đoạn hỏng bằng clip.cut_ranges, tiếng nền nhảy ở chỗ cắt; hoặc video không nhạc có đoạn lặng tuyệt đối.
+area: hau-ky
+description: Lấp tiếng nền bị hụt ở chỗ cắt bằng tiếng phòng (room tone) hoặc nhạc che. Dùng khi sau clip.cut_ranges tiếng nền nhảy ở chỗ cắt, hoặc video không nhạc có đoạn lặng tuyệt đối.
+triggers: tiếng phòng, room tone, tiếng nền bị hụt, chỗ cắt bị hụt tiếng, lặng ngắt, ambience
+inputs: chỗ cắt trong clip, có / không nhạc
+outputs: clip.cut_ranges giữ 120–200 ms, nhạc che hoặc lớp ambience (khi có B8)
+examples: chỗ cắt nghe hụt hụt | tieng nen bi mat o cho cat | đoạn lặng nghe như mất tiếng
 ---
 
 # Tiếng phòng (room tone)

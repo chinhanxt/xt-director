@@ -1,7 +1,12 @@
 ---
 id: eq-giong
 name: EQ và de-ess cho giọng
-when: Giọng đục, ù, chìm sau nhạc dù mức đúng; hoặc "s, x, ch" chói trên loa điện thoại.
+area: hau-ky
+description: Làm giọng rõ: bớt đục, ù, chìm sau nhạc và giảm tiếng s, x, ch chói. Dùng khi mức nhạc đã đúng mà lời vẫn kém rõ, hoặc phụ âm xuýt chói trên loa điện thoại.
+triggers: giọng đục, giọng chìm, tiếng s chói, giọng rõ hơn, EQ giọng, de-ess
+inputs: giọng các clip, bài nhạc đang dùng
+outputs: audio.set volume_db nhạc giảm hoặc đổi bài ít dải giữa + ghi chú (EQ khi có B7)
+examples: giọng nghe đục quá | giong chim trong nhac, cho ro hon | tiếng s nghe chói tai
 ---
 
 # EQ và de-ess giọng

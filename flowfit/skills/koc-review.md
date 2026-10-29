@@ -1,8 +1,13 @@
 ---
 id: koc-review
 name: KOC review có thoại
+area: dao-dien
 category: Review
-desc: KOC nói thẳng vào camera như bạn bè: hook, một lý do nhìn thấy được, chốt nhẹ. Hợp mọi sản phẩm cầm hoặc mặc được.
+description: KOC nói thẳng vào camera như bạn bè: hook, một lý do nhìn thấy được, chốt nhẹ. Hợp mọi sản phẩm cầm hoặc mặc được.
+triggers: koc nói vào camera, nói thẳng vào camera, review có thoại, có lời thoại, nói như bạn bè, talking head, talk to camera, koc review
+inputs: brief người dùng + ảnh sản phẩm (và ảnh người mẫu nếu có)
+outputs: storyboard các cảnh theo chủ đề: purpose, video_prompt, end_state, lời thoại
+examples: koc cầm áo nói thẳng vào camera giới thiệu | review co thoai, noi nhu ban be | làm clip KOC nói chuyện với camera về cái túi
 default_scenes: 3
 allow_match_cut: false
 ---

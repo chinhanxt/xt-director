@@ -1,8 +1,13 @@
 ---
 id: R-sfx-impact-hook
 name: Impact nhẹ cho chữ hook đập (sale / unbox)
+area: hau-ky
+description: Tiếng impact / thịch nhẹ khớp chữ hook đập (headline-slam, K05 một chữ) ở 0–1,5 s. Dùng khi mẫu năng lượng cao (sale, unbox, nhiều sản phẩm) có chữ hook kiểu đập.
+triggers: tiếng đập chữ hook, tiếng bụp khi chữ hiện, tiếng thịch đầu video, impact sound, hit sfx, boom
+inputs: mốc chữ hook kiểu đập
+outputs: thao tác `fx.add` (custom:sfx impact)
+examples: chữ hook hiện ra thêm tiếng bụp | them tieng dap luc chu sale hien | đầu video nghe cho có lực
 category: sfx
-when: Hook dùng headline-slam hoặc K05 một chữ đập ở 0–1,5 s, mẫu năng lượng cao
 cost: nhẹ
 ---
 

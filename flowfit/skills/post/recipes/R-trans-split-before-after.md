@@ -1,8 +1,13 @@
 ---
 id: R-trans-split-before-after
 name: Chia đôi màn hình trước / sau
+area: hau-ky
+description: Chia đôi màn hình trước / sau đặt cạnh nhau để so trực tiếp hai trạng thái thật (bừa → gọn, nhăn → phẳng, chưa mặc → mặc). Dùng khi footage có cả hai đoạn cùng góc, cùng bố cục và người xem đã thấy từng trạng thái riêng.
+triggers: chia đôi màn hình, so sánh trước sau, hai bên trái phải, đặt cạnh nhau, split screen, before after
+inputs: đoạn trước và đoạn sau quay cùng góc
+outputs: thao tác `fx.add` (split màn hình trái / phải)
+examples: chia đôi màn hình trước với sau | de canh nhau cho thay khac biet | bên trái nhăn bên phải phẳng
 category: transition
-when: Footage cho thấy CẢ HAI trạng thái thật của đồ vật/trang phục (bừa → gọn, nhăn → phẳng, chưa mặc → mặc)
 cost: vừa
 ---
 

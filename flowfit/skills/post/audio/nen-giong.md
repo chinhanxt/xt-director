@@ -1,7 +1,12 @@
 ---
 id: nen-giong
 name: Nén và cân mức giọng giữa các clip
-when: Giọng to nhỏ không đều giữa câu hoặc giữa clip (clip Muse khác nhau, clip có voice_lock lẫn clip gốc).
+area: hau-ky
+description: Cân mức giọng to nhỏ không đều giữa câu hoặc giữa các clip Muse tạo khác lượt. Dùng khi người xem phải căng tai câu nhỏ rồi giật mình câu to.
+triggers: giọng to nhỏ, giọng không đều, cân giọng, nén giọng, compressor, voice leveling
+inputs: mức giọng từng clip, câu quá nhỏ / quá to
+outputs: audio.set voice_lock (khi giọng khác người), bỏ câu lệch mức + ghi chú (nén khi có B7)
+examples: giọng chỗ to chỗ nhỏ | giong clip 3 nho qua | cân lại giọng cho đều giùm
 ---
 
 # Nén và cân giọng

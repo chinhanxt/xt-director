@@ -18,39 +18,19 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from post_plan import read_json
 from publish_store import Conflict, Store, encoded
 
 ROOT = Path(__file__).resolve().parent
 ID = r'^[a-f0-9]{12}$'
 SHA = r'^[a-f0-9]{64}$'
+HANDLES = {'tiktok': r'[a-z0-9._]{2,24}', 'instagram': r'[a-z0-9._]{1,30}', 'youtube': r'UC[A-Za-z0-9_-]{22}'}
+PENDING = '?'  # tài khoản vừa bấm Kết nối, chưa đọc được ID / username: username = '?' + mã ngẫu nhiên
 logger = logging.getLogger(__name__)
 
 
 def digest(path):
     with Path(path).open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
-
-
-def approved_source(root, jobs, source):
-    """Biên nhận của bản hậu kỳ đã duyệt; chỉ bản này được vào hàng đợi đăng."""
-    job = next((j for j in jobs.values() if j.get('final') == source and j['status'] == 'done'), None)
-    if not job:
-        raise HTTPException(409, 'Chọn bản hậu kỳ đã được Reviewer duyệt')
-    folder = Path(root) / job['id']
-    video, receipt_file = folder / 'result.mp4', folder / 'receipt.json'
-    if any(p.is_symlink() or not p.is_file() for p in (video, receipt_file)):
-        raise HTTPException(409, 'Bản đã duyệt không còn hợp lệ')
-    crew = read_json(receipt_file).get('crew') or {}
-    sha = digest(video)
-    if sha != crew.get('resultSha256'):
-        raise HTTPException(409, 'Video đã đổi sau khi duyệt, cần kiểm lại')
-    qa = next((p for p in (folder / 'crew').glob('qa-*.json')
-               if p.is_file() and not p.is_symlink() and digest(p) == crew.get('qaSha256')), None)
-    decision = read_json(qa) if qa else {}
-    if decision.get('accepted') is not True or decision.get('result_sha256') != sha:
-        raise HTTPException(409, 'Thiếu báo cáo QA hợp lệ cho video này')
-    return {'path': video, 'video_sha256': sha, 'qa_sha256': digest(qa)}
 
 
 def process_start(pid):
@@ -73,10 +53,11 @@ class AccountIn(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     platform: Literal['tiktok', 'instagram', 'youtube'] = 'tiktok'
     label: str = Field(min_length=1, max_length=60)
-    username: str = Field(min_length=1, max_length=31)
+    username: str = Field(default='', max_length=31)  # để trống: bấm Kết nối, worker tự đọc ID / username
 
     @model_validator(mode='after')
     def identity(self):
+        if not self.username: return self
         if self.platform == 'youtube':
             if not re.fullmatch(r'UC[A-Za-z0-9_-]{22}', self.username):
                 raise ValueError('YouTube cần channel ID bắt đầu bằng UC, không dùng @handle')
@@ -115,14 +96,23 @@ class PublishIn(BaseModel):
         return self
 
 
+class SettingsIn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    enabled: bool = Field(strict=True)
+
+
 class Publishing:
-    def __init__(self, data: Path, source_receipt, *, worker_path=None, enabled=False):
+    def __init__(self, data: Path, source_receipt, *, worker_path=None, enabled=False, exports=None):
         self.data = data.resolve()
         self.root = self.data.parent / '.publishing-runtime'
         self.store = Store(self.root)
         self.source_receipt = source_receipt
+        self.list_exports = exports or (lambda: [])
         self.worker = Path(worker_path or ROOT / 'publishing-worker.cjs').resolve()
-        self.enabled = enabled
+        self.settings_file = self.root / 'settings.json'
+        try: saved = json.loads(self.settings_file.read_text()).get('enabled') is True
+        except (OSError, ValueError, AttributeError): saved = False
+        self.enabled = enabled or saved  # công tắc "Bật đăng bài" trong Cài đặt (tắt mặc định)
         self.tasks, self.processes = {}, {}
         self.blocked = set()
         self.scheduler = None
@@ -133,7 +123,9 @@ class Publishing:
             ('/accounts', self.add_account, ['POST']), ('/accounts/{id}/login', self.login, ['POST']),
             ('/jobs', self.jobs, ['GET']), ('/jobs', self.create, ['POST']),
             ('/jobs/{id}', self.get, ['GET']), ('/jobs/{id}/cancel', self.cancel, ['POST']),
-            ('/jobs/{id}/video', self.video, ['GET']),
+            ('/jobs/{id}/video', self.video, ['GET']), ('/jobs/{id}/cover', self.cover, ['GET']),
+            ('/jobs/{id}/retry', self.retry, ['POST']), ('/exports', self.exports, ['GET']),
+            ('/settings', self.settings, ['POST']),
             ('/jobs/{id}/reconcile', self.reconcile, ['POST'])]:
             self.router.add_api_route(path, handler, methods=methods)
 
@@ -146,7 +138,8 @@ class Publishing:
                 'scheduled_at': datetime.fromtimestamp(job['scheduled'], timezone.utc).isoformat(),
                 'timezone': p['timezone'], 'status': job['state'], 'attempt': job['attempt'],
                 'post_id': receipt.get('post_id'), 'post_url': receipt.get('post_url'),
-                'made_for_kids': p.get('made_for_kids'),
+                'made_for_kids': p.get('made_for_kids'), 'cover': f"/api/publishing/jobs/{job['id']}/cover"
+                if (self.root / 'jobs' / job['id'] / 'cover.jpg').is_file() else None,
                 'archive_pending': bool(job['archive_pending']), 'error': job['error']}
 
     async def video(self, id: str):
@@ -155,6 +148,30 @@ class Publishing:
         if path.is_symlink() or not path.is_file():
             raise HTTPException(404, 'Không còn bản chờ đăng')
         return FileResponse(path, media_type='video/mp4')
+
+    async def cover(self, id: str):
+        self.job(id)
+        path = self.root / 'jobs' / id / 'cover.jpg'
+        if path.is_symlink() or not path.is_file():
+            raise HTTPException(404, 'Không có ảnh bìa')
+        return FileResponse(path, media_type='image/jpeg')
+
+    async def exports(self):
+        return {'exports': await asyncio.to_thread(self.list_exports)}
+
+    async def settings(self, body: SettingsIn):
+        tmp = self.settings_file.with_suffix('.tmp')
+        tmp.write_text(encoded({'enabled': body.enabled}))
+        tmp.replace(self.settings_file)
+        self.enabled = body.enabled
+        self.start_scheduler()
+        return {'enabled': self.enabled}
+
+    async def retry(self, id: str):
+        self.require_enabled()
+        self.job(id)
+        if not self.store.retry(id, time.time()): raise HTTPException(409, 'Chỉ thử lại bài lỗi hoặc đã hủy')
+        return self.public(self.job(id))
 
     def require_enabled(self):
         if not self.enabled: raise HTTPException(503, 'Chưa bật đăng bài trên máy này')
@@ -167,11 +184,17 @@ class Publishing:
         try: return self.store.get(id)
         except KeyError as exc: raise HTTPException(404, 'Không tìm thấy lịch đăng') from exc
 
+    @staticmethod
+    def shown(account):
+        return {**account, 'username': '' if account['username'].startswith(PENDING) else account['username']}
+
     async def accounts(self):
-        return {'enabled': self.enabled, 'platforms': ['tiktok', 'instagram', 'youtube'], 'accounts': self.store.accounts()}
+        return {'enabled': self.enabled, 'platforms': ['tiktok', 'instagram', 'youtube'],
+                'accounts': [self.shown(a) for a in self.store.accounts()]}
 
     async def add_account(self, body: AccountIn):
-        try: return self.store.add_account(body.platform, body.label, body.username)
+        username = body.username or PENDING + uuid.uuid4().hex[:12]
+        try: return self.shown(self.store.add_account(body.platform, body.label, username))
         except Conflict as exc: raise HTTPException(409, str(exc)) from exc
 
     async def login(self, id: str):
@@ -182,12 +205,21 @@ class Publishing:
         self.store.account_status(id, 'connecting')
         task = asyncio.create_task(self.login_worker(account, token))
         self.tasks['login:' + id] = task
-        return self.store.account(id)
+        return self.shown(self.store.account(id))
 
     async def login_worker(self, account, token):
         try:
             receipt = await self.run_worker(account, token, 'login')
-            good = receipt.get('status') == 'ready' and receipt.get('username') == account['username']
+            name = receipt.get('username')
+            good = receipt.get('status') == 'ready' and name == account['username']
+            if (receipt.get('status') == 'ready' and account['username'].startswith(PENDING)
+                    and isinstance(name, str) and re.fullmatch(HANDLES[account['platform']], name)):
+                try:
+                    self.store.set_username(account['id'], name)
+                    good = True
+                except Conflict:
+                    self.store.account_status(account['id'], 'disconnected', 'Tài khoản này đã có trong danh sách')
+                    return
             self.store.account_status(account['id'], 'ready' if good else 'disconnected',
                                       '' if good else 'Chưa xác nhận đúng tài khoản; đăng nhập lại')
         except (Exception, asyncio.CancelledError):
@@ -222,8 +254,7 @@ class Publishing:
             approval = self.source_receipt(body.source)
             if asyncio.iscoroutine(approval): approval = await approval
             path = Path(approval['path']).resolve()
-            out = self.data / 'out'
-            if (not path.is_relative_to(out) or not path.is_file() or path.suffix.lower() != '.mp4'
+            if (not any(path.is_relative_to(self.data / d) for d in ('out', 'post')) or not path.is_file() or path.suffix.lower() != '.mp4'
                     or path.stat().st_size > 300 * 1024 * 1024):
                 raise HTTPException(400, 'Chọn video hợp lệ đã duyệt')
             if any(not isinstance(approval.get(k), str) or len(approval[k]) != 64
@@ -242,6 +273,12 @@ class Publishing:
                     raise
                 if await asyncio.to_thread(digest, folder / 'video.mp4') != approval['video_sha256']:
                     raise HTTPException(409, 'Video đã đổi sau khi duyệt')
+                cover = approval.get('cover')
+                if cover and Path(cover).is_file() and not Path(cover).is_symlink():
+                    await asyncio.to_thread(shutil.copyfile, cover, folder / 'cover.jpg')
+                else:
+                    import export_receipt
+                    await asyncio.to_thread(export_receipt.make_cover, folder / 'video.mp4', folder / 'cover.jpg')
                 frozen = {'video_sha256': approval['video_sha256'], 'qa_sha256': approval['qa_sha256']}
                 (folder / 'approval.json').write_text(encoded(frozen))
                 payload = {**request, **frozen, 'request': request, 'platform': account['platform'],
@@ -332,7 +369,8 @@ class Publishing:
     async def run_worker(self, account, token, action, job=None):
         profile = self.root / 'profiles' / account['id']
         profile.mkdir(parents=True, exist_ok=True, mode=0o700)
-        payload = {'action': action, 'profile': str(profile), 'username': account['username'],
+        username = '' if account['username'].startswith(PENDING) else account['username']
+        payload = {'action': action, 'profile': str(profile), 'username': username,
                    'platform': account['platform'], 'account_id': account['id'], 'token': token}
         if job:
             payload.update(video=str(self.root / 'jobs' / job['id'] / 'video.mp4'),

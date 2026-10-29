@@ -307,7 +307,7 @@
 
   // ---------- áp một mục ----------
   const busy = new Set();
-  async function run(id, at, forceStyle) {
+  async function run(id, at, forceStyle, tid) {
     const it = byId(id);
     const E = edit();
     if (!it || it.off) return false;
@@ -329,6 +329,7 @@
       if (it.needs === "analysis") await pa().ensureAnalysis();
       const joins = Math.max(0, (edit()?.clips || []).length - 1);
       const ops = it.style_ref ? await styleOps(it) : resolve(it, { t0: Math.round(t0 * FPS) / FPS, end: total, join, joins, style, caption_style: edit()?.caption_style || {} });
+      if (tid && it.tab === "hieu-ung") ops.forEach((o) => o.op === "fx.add" && (o.track = tid)); // #154: thả vào track hiệu ứng nào thì nằm track đó
       if (!tl().submitOps(ops)) toast("Agent đang thao tác, bấm Bỏ qua rồi thêm lại", true);
       return true;
     } catch (err) {
@@ -434,7 +435,7 @@
       if (isClip && target.ov) addOverlay(node.dataset.clip, target);
       else if (isClip) addClip(node.dataset.clip, node.dataset.name, target.index, node.dataset.row);
       else if (target.tid && dropOps(it, target)) tl().submitOps(dropOps(it, target)) || toast("Agent đang thao tác, bấm Bỏ qua rồi thêm lại", true);
-      else run(it.id, target.t0);
+      else run(it.id, target.t0, undefined, target.tid);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -484,8 +485,8 @@
     }
     const t0 = Math.min(T.snap(T.timeAt(cx)), Math.max(0, total - 0.5));
     const t1 = Math.min(t0 + it.dur, total);
-    T.hint({ track, t0, t1, label: it.name, tip: `${T.fmt(t0)} – ${T.fmt(t1)}` });
-    return { t0 };
+    T.hint({ track, tid, t0, t1, label: it.name, tip: `${T.fmt(t0)} – ${T.fmt(t1)}` });
+    return { t0, tid: track === "fx" ? tid : "" };
   }
 
   // ---------- sự kiện ----------

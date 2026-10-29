@@ -42,6 +42,7 @@ def _parse_skill(path: Path) -> dict:
                 k, v = line.split(":", 1)
                 meta[k.strip()] = v.strip()
     meta.setdefault("id", path.stem)
+    meta.setdefault("desc", meta.get("description", ""))  # #161: chuẩn mới gọi là `description`
     meta["default_scenes"] = int(meta.get("default_scenes", 3))
     meta["allow_match_cut"] = meta.get("allow_match_cut", "false").lower() == "true"
     meta["body"] = body.strip()
@@ -61,17 +62,43 @@ def get_skill(skill_id: str) -> dict:
 
 
 def base_handbook() -> str:
-    craft = "\n\n".join(p.read_text() for p in sorted((SKILLS_DIR / "craft").glob("*.md")) if not p.name.startswith("_"))
+    import skill_select as SS  # craft/ có front matter (#161): bỏ trước khi nối, prompt giữ như cũ
+    craft = "\n\n".join(SS.front(p.read_text())[1] for p in sorted((SKILLS_DIR / "craft").glob("*.md"))
+                         if not p.name.startswith("_"))
     return (SKILLS_DIR / "_base.md").read_text() + "\n\n" + craft
 
 
-def sensitive_handbook() -> str:
-    """Chế độ nhạy cảm (18+, #122): luật theo nhóm sản phẩm, chỉ nạp khi user tích."""
-    return (SKILLS_DIR / "_sensitive.md").read_text()
+def sensitive_groups(brief: str = "", group: str | None = None) -> list[str]:
+    """Nhóm sản phẩm cần nạp luật (#161): nhóm đã biết (Làm lại cảnh) → đúng nhóm đó; brief khớp trigger nhóm
+    (bộ chọn tầng luật, ví dụ "đồ bơi" → swimwear) → nhóm khớp; không chắc → mọi nhóm (như cũ)."""
+    import skill_select as SS
+    every = [p.stem for p in sorted((SKILLS_DIR / "nhom-sp").glob("*.md"))]
+    if group in every:
+        return [group]
+    if brief.strip():
+        sel = SS.select(brief, "dao-dien", groups=("nhom-sp",), semantic=False, k=2, log="dao-dien")
+        picked = [p["id"] for p in sel["picks"] if p["id"] in every]
+        if picked:
+            return picked
+    return every
 
 
-def handbook(sensitive: bool = False) -> str:
-    return base_handbook() + ("\n\n---\n\n" + sensitive_handbook() if sensitive else "")
+def sensitive_handbook(brief: str = "", group: str | None = None) -> str:
+    """Chế độ nhạy cảm (18+, #122): sổ tay chung + luật các nhóm `nhom-sp/` đã chọn, chỉ nạp khi user tích."""
+    import skill_select as SS
+    every = sorted((SKILLS_DIR / "nhom-sp").glob("*.md"))
+    keep = set(sensitive_groups(brief, group))
+    parts = [(SKILLS_DIR / "_sensitive.md").read_text().rstrip()]
+    parts += [SS.front(p.read_text())[1].strip() for p in every if p.stem in keep]
+    rest = [f"`{p.stem}` ({SS.front(p.read_text())[0].get('name', '')})" for p in every if p.stem not in keep]
+    if rest:
+        parts.append("Nhóm khác chưa nạp luật vì brief không khớp: " + ", ".join(rest)
+                     + ". Sản phẩm thật thuộc nhóm đó thì vẫn ghi đúng `sensitive_group` và viết thận trọng theo từ cấm chung.")
+    return "\n\n".join(parts) + "\n"
+
+
+def handbook(sensitive: bool = False, brief: str = "", group: str | None = None) -> str:
+    return base_handbook() + ("\n\n---\n\n" + sensitive_handbook(brief, group) if sensitive else "")
 
 
 def qc_rubric() -> str:
@@ -254,7 +281,7 @@ def build_director_prompt(skill: dict, user_prompt: str, manifest: list[tuple[st
                                                   "CHƯA CÓ ẢNH — sẽ được tạo từ `kol_bible` của bạn, hãy thiết kế KOL thật cụ thể, hợp chủ đề, người Việt Nam")
         for i, (name, role) in enumerate(manifest))
     spec = STORYBOARD_SPEC.replace("{\n", "{\n" + SENSITIVE_SPEC, 1) if sensitive else STORYBOARD_SPEC
-    return f"""{handbook(sensitive)}
+    return f"""{handbook(sensitive, f'{user_prompt} {product_name}')}
 
 ---
 
@@ -595,7 +622,7 @@ def build_replan_prompt(skill: dict, storyboard: dict, scenes: list[dict], idx: 
     flist = "\n".join(f"- `{n}`: {role}" for n, role in files)
     group = (f"- Chế độ nhạy cảm BẬT · nhóm sản phẩm: {storyboard.get('sensitive_group') or 'none'} — "
              "giữ đúng luật nhóm này khi viết lại.\n" if sensitive else "")
-    return f"""{handbook(sensitive)}
+    return f"""{handbook(sensitive, group=storyboard.get('sensitive_group'))}
 
 ---
 

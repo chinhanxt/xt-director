@@ -1,8 +1,13 @@
 ---
 id: R-fix-deflicker
 name: Khử nháy sáng
+area: hau-ky
+description: Khử nháy sáng toàn khung (độ sáng chập chờn từng khung do đèn hoặc AI tạo hình) khi cảnh vật không đổi. Dùng khi YAVG dao động nhanh giữa các khung liền nhau, clip Muse thở sáng lúc máy tĩnh.
+triggers: hình bị nháy, chớp chớp, sáng tối chập chờn, khử nháy, deflicker, flicker, brightness flicker
+inputs: clip nháy, chuỗi YAVG theo khung
+outputs: thao tác `clip.deflicker`
+examples: clip 4 bị nháy nháy | hinh cu chop chop sang toi | khử nháy giùm clip đầu
 category: fix
-when: Độ sáng cả khung nhấp nháy từng khung (đèn, AI tạo hình chập chờn); YAVG dao động nhanh giữa các khung liền nhau
 cost: vừa
 ---
 

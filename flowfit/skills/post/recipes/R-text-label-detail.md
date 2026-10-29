@@ -1,8 +1,13 @@
 ---
 id: R-text-label-detail
 name: Khoanh vùng + nhãn chi tiết
+area: hau-ky
+description: Khoanh một vùng nhỏ (đường may, logo khắc, kết cấu) và đặt nhãn tên ngắn cạnh đó, mỗi lần một khoanh. Dùng khi chi tiết rõ hình, nhỏ hơn 30% bề ngang khung và lời nói tới nó.
+triggers: khoanh vùng chi tiết, khoanh tròn đường may, ghi chú chi tiết, nhãn chỉ chi tiết, circle highlight, annotation label
+inputs: vùng chi tiết (khung hình), mốc lời, tên ngắn cho nhãn
+outputs: thao tác `fx.add` (khoanh), `text.add` (nhãn)
+examples: khoanh chỗ đường may ghi chú nhỏ | khoanh logo khac tren nap | cho cái vòng tròn quanh chỗ khoá kèm chữ
 category: text
-when: Cần cho người xem nhìn đúng một vùng (đường may, logo khắc, kết cấu) và đặt tên ngắn cho nó
 cost: nhẹ
 ---
 

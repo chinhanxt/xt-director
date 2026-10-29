@@ -137,6 +137,14 @@ function parseMultipart(buffer, boundary) {
   return { fields, files };
 }
 
+// Header gửi sang FlowFit (#158): FlowFit chỉ nhận thao tác tài khoản / đăng bài cùng origin với nó (local_actions).
+// Request từ chính Studio (Origin = host của Studio) được đổi Origin sang FlowFit; origin lạ giữ nguyên để FlowFit chặn.
+function flowfitHeaders(headers, port) {
+  const out = { ...headers, host: `127.0.0.1:${port}` };
+  if (headers.origin && headers.host && headers.origin === `http://${headers.host}`) out.origin = `http://127.0.0.1:${port}`;
+  return out;
+}
+
 class MuseServer {
   constructor(options = {}) {
     this.rootDir = options.rootDir || path.resolve(__dirname, "..");
@@ -449,7 +457,7 @@ class MuseServer {
         port: ff.port,
         method: req.method,
         path: "/" + req.url.slice("/flowfit".length).replace(/^\//, ""),
-        headers: { ...req.headers, host: `127.0.0.1:${ff.port}` },
+        headers: flowfitHeaders(req.headers, ff.port),
       },
       (up) => {
         res.writeHead(up.statusCode, up.rawHeaders);
@@ -1838,4 +1846,5 @@ Yêu cầu bắt buộc:
 module.exports = {
   MuseServer,
   buildZipBuffer,
+  flowfitHeaders,
 };

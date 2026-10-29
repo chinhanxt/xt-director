@@ -1,8 +1,13 @@
 ---
 id: R-cut-on-action
 name: Cắt trên động tác (nối hai clip continue)
+area: hau-ky
+description: Cắt trên động tác: đặt điểm nối giữa lúc người đang xoay, bước, đưa sản phẩm lên để hai clip continue liền như một cú máy. Dùng khi nối hai clip chia đoạn hoặc cần giấu chỗ đổi nhỏ (ánh sáng, tóc).
+triggers: cắt trên động tác, nối đang lúc xoay, nối liền như một cảnh, ghép 2 đoạn lại mượt mà, cut on action, action match
+inputs: hai clip continue liền nhau, mốc động tác quanh ranh giới clip
+outputs: thao tác `clip.trim` (điểm cắt giữa động tác), `join.set` (cut / lien)
+examples: ghép 2 đoạn lại mượt mà | noi clip 1 voi 2 dang luc xoay | cắt đúng lúc đưa son lên cho liền
 category: cut
-when: Nối clip i sang i+1 khi hai clip là một cú máy chia đoạn (continue) hoặc người đang làm động tác qua ranh giới
 cost: nhẹ
 ---
 

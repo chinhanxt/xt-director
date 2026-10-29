@@ -1,7 +1,12 @@
 ---
 id: kiem-tra-dien-thoai
 name: Kiểm tra trên loa điện thoại và chuẩn nền tảng
-when: Bước QC âm thanh cuối trước khi báo xong; hoặc chinhan nói "nghe trên điện thoại khác máy tính".
+area: hau-ky
+description: Kiểm âm cuối trước khi báo xong: loudness −14 LUFS, true peak ≤ −1, nghe thử trên loa điện thoại. Dùng khi QC bản xuất 1080×1920 hoặc chinhan nói nghe trên điện thoại khác máy tính.
+triggers: nghe trên điện thoại, loa điện thoại, âm lượng chuẩn, LUFS, loudness, true peak
+inputs: job.audio.master của bản xuất
+outputs: báo LUFS / peak + chỉnh mức nhạc nếu lệch
+examples: nghe trên điện thoại nhỏ xíu | tren dt nghe khac may tinh | kiểm tra âm lượng chuẩn tiktok chưa
 ---
 
 # Kiểm tra loa điện thoại và nền tảng

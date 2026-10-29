@@ -1,11 +1,16 @@
 ---
 id: thumb
 name: Ảnh bìa
+area: tao-anh
+description: Ảnh bìa video: mặt cảm xúc rõ, sản phẩm nổi bật, chừa chỗ cho tiêu đề lớn. Dùng khi cần thumbnail cho clip TikTok, Reels, YouTube Shorts.
+triggers: ảnh bìa, ảnh bìa video, thumbnail, cover video, bìa clip, video cover, thumb
+inputs: ảnh nhân vật (char), sản phẩm (prod, tối đa 2), bối cảnh tuỳ chọn (bg)
+outputs: một ảnh 9:16 bìa video chừa chỗ tiêu đề lớn
+examples: làm ảnh bìa cho clip review son | thumbnail tiktok mat bat ngo | bìa video có chỗ ghi tiêu đề to
 group: video-qc
 aspect: 9:16
 needs: char:1, prod:2
 optional: bg:1
-desc: Mặt cảm xúc rõ, sản phẩm nổi bật, chừa chỗ cho tiêu đề lớn.
 ---
 # Ảnh bìa video (thumbnail 9:16)
 

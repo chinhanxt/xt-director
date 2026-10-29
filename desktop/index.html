@@ -62,6 +62,9 @@
           <button class="nav-item" data-view="api" title="Cổng OpenAI API &amp; cấu hình">
             <i data-lucide="settings-2"></i><span class="nav-label">API &amp; Cài đặt</span>
           </button>
+          <button class="nav-item" data-view="skills" title="Skill của các agent: xem, sửa, bật tắt, thử câu">
+            <i data-lucide="puzzle"></i><span class="nav-label">Quản lý skill</span>
+          </button>
         </nav>
 
         <div class="side-status" id="sideStatusCard">
@@ -306,6 +309,9 @@
                   <div class="ref-group">
                     <button class="slot-btn" id="btnUploadBulkCharacter" type="button" title="Ảnh nhân vật cố định cho mọi luồng">
                       <i data-lucide="user-plus"></i>
+                    </button>
+                    <button class="slot-btn" id="btnPickBulkKol" type="button" title="KOL từ thư viện: ảnh nhân vật cố định cho mọi luồng">
+                      <i data-lucide="contact-round"></i>
                     </button>
                     <div id="bulkCharacterPreviewBox" class="ref-preview" style="display: none">
                       <img id="bulkCharacterThumb" src="" class="ref-thumb" title="Ảnh nhân vật cố định" />
@@ -946,6 +952,7 @@
                   <div class="hd"><i data-lucide="plus"></i>Thêm track</div>
                   <button class="tp-item" type="button" role="menuitem" data-add-track="overlay"><i data-lucide="layers"></i><span><b>Video chồng</b>Ảnh, B-roll, hình trong hình</span></button>
                   <button class="tp-item" type="button" role="menuitem" data-add-track="text"><i data-lucide="type"></i><span><b>Chữ</b>Thêm một lớp chữ</span></button>
+                  <button class="tp-item" type="button" role="menuitem" data-add-track="fx"><i data-lucide="sparkles"></i><span><b>Hiệu ứng</b>Thêm một lớp hiệu ứng</span></button>
                   <button class="tp-item" type="button" role="menuitem" data-add-track="audio"><i data-lucide="audio-lines"></i><span><b>Âm thanh</b>Nhạc, hiệu ứng âm thanh, lồng tiếng</span></button>
                 </div>
                 <div class="tl-lock hidden" id="paTlLock" role="status"><i data-lucide="lock"></i><span>Agent đang dựng · bấm Bỏ qua để sửa ngay</span><span class="grow"></span><button class="btn btn-ghost sm" id="btnTlHurry" type="button" title="Áp ngay mọi thao tác agent còn chờ, rồi sửa tay">Bỏ qua</button></div>
@@ -1113,9 +1120,21 @@
           <header class="topbar">
             <div class="topbar-left">
               <h1 class="view-title">KOL</h1>
+              <div class="stat-inline"><span><strong id="kolStatTotal">0</strong> KOL</span></div>
+            </div>
+            <div class="topbar-actions">
+              <button class="icon-btn" id="btnKolRefresh" title="Làm mới"><i data-lucide="refresh-cw"></i></button>
+              <div class="menu-wrap">
+                <button class="btn btn-primary" data-menu-trigger id="btnKolAdd" title="Thêm KOL"><i data-lucide="plus"></i><span>Thêm KOL</span><i data-lucide="chevron-down" class="chev"></i></button>
+                <div class="menu right" role="menu" style="min-width: 190px">
+                  <button class="menu-item" data-kol-add="upload"><i data-lucide="upload"></i><span>Tải ảnh lên</span></button>
+                  <button class="menu-item" data-kol-add="ai"><i data-lucide="sparkles"></i><span>Tạo bằng AI</span></button>
+                </div>
+              </div>
+              <input type="file" id="kolFileInput" accept="image/png,image/jpeg,image/webp" multiple hidden />
             </div>
           </header>
-          <div class="view-later"><div class="empty"><i data-lucide="hourglass"></i><strong>Đang làm</strong></div></div>
+          <div class="media-grid" id="kolGrid"></div>
         </section>
 
         <!-- VIEW: VIDEO MẪU -->
@@ -1146,7 +1165,7 @@
               <h1 class="view-title">Đăng bài</h1>
             </div>
           </header>
-          <div class="view-later"><div class="empty"><i data-lucide="hourglass"></i><strong>Đang làm</strong></div></div>
+          <div id="publishBody"></div>
         </section>
 
         <!-- VIEW: TASKS & LOGS -->
@@ -1277,6 +1296,13 @@
             </div>
           </div>
 
+          <div class="card">
+            <div class="card-head"><span class="card-title"><i data-lucide="send"></i>Đăng bài</span>
+              <label class="switch" title="Cho phép tab Đăng bài đưa bản Xuất của Hậu kỳ lên YouTube / Instagram / TikTok. Tắt mặc định"><input type="checkbox" id="setPublishEnabled" />Bật đăng bài</label>
+            </div>
+            <span class="pb-hint">Bật thì tab Đăng bài kết nối tài khoản và đăng bản Xuất MP4 của Hậu kỳ. Chỉ đăng khi bạn bấm Đăng.</span>
+          </div>
+
           <details class="card fold">
             <summary class="card-head">
               <span class="card-title"><i data-lucide="terminal"></i>Ví dụ gọi API</span>
@@ -1284,6 +1310,53 @@
             </summary>
             <pre class="code-block fold-body" id="apiCodeExamplesBox"></pre>
           </details>
+        </section>
+
+        <section class="view-panel" id="view-skills">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">Quản lý skill</h1>
+              <span class="muted-badge" id="skCount">0 skill</span>
+            </div>
+            <div class="topbar-actions">
+              <button class="icon-btn" id="skRefresh" title="Tải lại danh sách"><i data-lucide="refresh-cw"></i></button>
+            </div>
+          </header>
+
+          <div class="sk-grid">
+            <div class="card sk-list-card">
+              <div class="input-row">
+                <input type="search" class="input" id="skSearch" placeholder="Tìm theo tên, mô tả, trigger" />
+              </div>
+              <div class="sk-areas" id="skAreas"></div>
+              <div class="sk-list" id="skList"></div>
+            </div>
+
+            <div class="sk-side">
+              <div class="card">
+                <div class="card-head"><span class="card-title"><i data-lucide="flask-conical"></i>Thử câu</span></div>
+                <div class="input-row">
+                  <input type="text" class="input" id="skTryText" placeholder="Gõ câu như khi nhắn agent, ví dụ: khoanh tròn sản phẩm" />
+                  <select class="select sm" id="skTryArea"><option value="">Mọi khu</option></select>
+                  <button class="btn btn-primary" id="skTryBtn"><i data-lucide="play"></i><span>Thử</span></button>
+                </div>
+                <div class="sk-try" id="skTryOut"><p class="sk-empty">Bộ chọn sẽ hiện skill được chọn, điểm và tầng (luật, nhúng, model nhẹ).</p></div>
+              </div>
+
+              <div class="card sk-edit-card">
+                <div class="card-head">
+                  <span class="card-title"><i data-lucide="file-text"></i><span id="skEditName">Chọn một skill bên trái</span></span>
+                  <div class="head-actions">
+                    <label class="switch hidden" id="skOnWrap" title="Tắt thì bộ chọn bỏ qua skill này"><span>Bật</span><input type="checkbox" id="skOn" /></label>
+                    <button class="btn btn-primary" id="skSave" disabled><i data-lucide="save"></i><span>Lưu</span></button>
+                  </div>
+                </div>
+                <div class="sk-meta" id="skEditMeta"></div>
+                <textarea class="textarea mono sk-text" id="skText" spellcheck="false" disabled></textarea>
+                <div class="sk-lint" id="skLint"></div>
+              </div>
+            </div>
+          </div>
         </section>
       </main>
     </div>
@@ -1351,12 +1424,17 @@
     <script src="/assets/post.js"></script>
     <script src="/assets/hyperframes-player.min.js"></script>
     <script src="/assets/post-timeline.js"></script>
+    <script src="/assets/post-canvas.js"></script>
     <script src="/assets/post-agent.js"></script>
     <script src="/assets/post-library.js"></script>
     <script src="/assets/director.js"></script>
     <script src="/assets/clips.js"></script>
     <script src="/assets/script-ai.js"></script>
     <script src="/assets/image-gen.js"></script>
+    <script src="/assets/kol-picker.js"></script>
+    <script src="/assets/kol.js"></script>
+    <script src="/assets/skills.js"></script>
+    <script src="/assets/publish.js"></script>
     <script src="/assets/ref-view.js"></script>
   </body>
 </html>

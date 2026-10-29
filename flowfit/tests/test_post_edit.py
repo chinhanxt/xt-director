@@ -362,3 +362,19 @@ def test_trim_mid_speech_is_rejected_with_hint():
     assert 'nghiệp.' in str(e.value) and '2.5' in str(e.value)  # gợi ý sau chữ cuối câu: 2.35 + 0.15
     ok = post_edit.OP.validate_python({'op': 'clip.trim', 'index': 0, 'out': 2.6})
     post_edit.speech_guard(ok, clip, {'/c.mp4': words})  # sau câu: hợp lệ
+
+
+def test_export_mp4_leaves_receipt_for_publishing_but_draft_does_not(api, clips):
+    """#158: Xuất MP4 ghi biên nhận (sha256, bản dựng, job) + ảnh bìa cạnh file; bản nháp không."""
+    from post_plan import digest
+    client, server = api
+    a, _ = clips
+    eid = client.post('/api/post/edits', json={'clips': [{'src': str(a)}]}).json()['id']
+    final = client.post(f'/api/post/edits/{eid}/render').json()['id']
+    draft = client.post(f'/api/post/edits/{eid}/render', json={'draft': True}).json()['id']
+    jobs = wait_jobs(client, [final, draft])
+    out = server.absf(jobs[final]['file'])
+    receipt = json.loads((out.parent / 'receipt.json').read_text())
+    assert receipt['sha256'] == digest(out) and receipt['edit'] == eid and receipt['job'] == final
+    assert (out.parent / 'cover.jpg').is_file()
+    assert not (server.absf(jobs[draft]['file']).parent / 'receipt.json').exists()

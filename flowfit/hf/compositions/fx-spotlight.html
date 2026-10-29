@@ -7,10 +7,11 @@
     <style>
       *, *::before, *::after { box-sizing: border-box; }
       html, body { width: 1080px; height: 1920px; margin: 0; overflow: hidden; background: transparent; }
-      #fx-spotlight { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; }
-      #xspotlight { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; pointer-events: none; }
+      #fx-spotlight { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: visible; }
+      #xspotlight { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: visible; pointer-events: none; }
       #xspotlight svg.full { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-      #xspotlight .s { position: absolute; inset: 0; background: radial-gradient(ellipse 34% 22% at 50% 48%, transparent 0 62%, rgba(0, 0, 0, 0.62) 100%); }
+      /* #154: lớp tối rộng gấp 5 khung (cùng hình như cũ) để khi đặt theo khung nhỏ vẫn tối kín ngoài vùng sáng */
+      #xspotlight .s { position: absolute; inset: -200%; background: radial-gradient(ellipse 6.8% 4.4% at 50% 49.6%, transparent 0 62%, rgba(0, 0, 0, 0.62) 100%); }
     </style>
   </head>
   <body>

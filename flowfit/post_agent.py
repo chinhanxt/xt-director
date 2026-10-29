@@ -23,11 +23,14 @@ from pydantic import BaseModel, Field, ValidationError
 import agy_session as S
 import director as AI
 import post_hf
+import placement
 import post_library as PL
 import skill_router as SR
+import skill_select as SS
 from post_edit import OP, Edit, OpError, starts
 
 SKILLS = Path(__file__).resolve().parent / 'skills' / 'post'
+PICK_GROUPS = ('post/recipes', 'post/audio')  # công thức tuyến plan nạp được (skill_router.recipes_block)
 MAX_ROUNDS = 3
 PAUSE = 0.15  # nghỉ giữa các thao tác để chế độ Hiện kịp vẽ lại, người xem theo kịp
 HISTORY = 12  # số tin chat gần nhất gửi kèm cho agent
@@ -48,7 +51,9 @@ OPS_SPEC = """Thao tác hợp lệ (schema thật của server, mốc giờ tín
   hook: "pos": "top", "style": {"role": "hook", "preset": "H01".."H08", "emph": "<1-2 âm tiết sản phẩm / lợi ích có trong câu>"}
   (kiểu theo mẫu / ngành hàng: recipes/R-hook-text.md; bỏ trống = H02 vệt dạ quang, không ghi size / toạ độ)
 - {"op": "text.update", "index": i, ...} · {"op": "text.remove", "index": i}
-- {"op": "fx.add", "t0": s, "t1": s, "block": "<tên khối motion.md>", "params": {}} · {"op": "fx.update", "index": i, ...} · {"op": "fx.remove", "index": i}
+- {"op": "fx.add", "t0": s, "t1": s, "block": "<tên khối motion.md>", "params": {}, "track": "fx-1"} · {"op": "fx.update", "index": i, ...} · {"op": "fx.remove", "index": i}
+- Vị trí / cỡ / xoay (#154, placement.md): "box": {"x": tâm 0..1, "y": tâm 0..1, "w": 0..1, "h": 0..1, "rot": độ} trong
+  fx.add / fx.update / text.add / text.update / overlay.update; bỏ trống = chỗ mặc định. Hiệu ứng toàn khung không có box.
 - {"op": "audio.set", "music": "<id nhạc>", "volume_db": 0, "duck": true, "whoosh": false, "chime": false}
   (thao tác cũ, vẫn dùng được: sửa mục nhạc đầu tiên / mục whoosh bám chỗ nối / chime bám CTA trong edit.sounds)
 - Track (#143, edit.tracks): {"op": "track.add", "kind": "audio" | "text" | "overlay", "name": "..."}
@@ -90,6 +95,7 @@ class Hooks:
     start_analyze: Callable
     analysed: Callable  # analysis.json đủ mọi clip hiện tại (#140)
     data: Path
+    source: Optional[Callable] = None  # #154: src của clip → file trên máy (lấy khung hình cho agent đặt vị trí)
 
 
 # #140: chỉ yêu cầu cần lời Whisper (phụ đề mới, cắt khoảng lặng / ngập ngừng) mới chờ phân tích ngầm xong;
@@ -110,6 +116,39 @@ def needs_words(text: str, edit) -> bool:
 class ChatIn(BaseModel):
     text: str = Field(min_length=1, max_length=6000)
     model: Optional[str] = None
+    at: Optional[float] = Field(None, ge=0)  # #154: mốc đầu phát lúc gửi tin (agent đặt vị trí ở khung đang xem)
+
+
+def wants_placement(text: str) -> bool:
+    """#154: bộ chọn skill chung (#161) xếp skill placement đứng đầu cho câu này."""
+    try:
+        picks = SS.select(text, 'hau-ky')['picks']
+    except Exception:  # noqa: BLE001 — bộ chọn hỏng: không chặn lượt chat, chỉ không nạp thêm skill
+        return False
+    return bool(picks) and picks[0]['id'] == 'placement'
+
+
+PLACE_TIMEOUT = 120  # một lượt model xem ảnh tìm bbox vật
+
+
+async def locate(image: Path, thing: str, model: str) -> Optional[dict]:
+    """#154: model xem ảnh (phiên agy viewer giữ sẵn) trả bbox vật trong khung, None khi không thấy."""
+    data = await AI.ask_json(placement.LOCATE_PROMPT.format(thing=thing), {'khung.jpg': image}, placement.valid_bbox,
+                             attempts=2, models=[model],
+                             runner=lambda p, f, m: S.ask_files(p, f, m, PLACE_TIMEOUT))
+    return {k: float(data[k]) for k in ('x0', 'y0', 'x1', 'y1')} if data.get('found') else None
+
+
+def frame_at(edit, t: float, source: Callable, dst: Path) -> Path:
+    """#154: khung hình của bản dựng ở mốc timeline t (clip đang hiện, mốc trên file gốc), ghi JPG."""
+    import subprocess
+    at = starts(edit)
+    i = max([k for k, s in enumerate(at) if s <= t + 1e-3] or [0])
+    c = edit.clips[i]
+    local = min(max(c.in_, c.in_ + t - at[i]), max(c.in_, c.out - 0.05))
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{local:.3f}', '-i', str(source(c.src)), '-frames:v', '1',
+                    '-q:v', '3', str(dst)], check=True)
+    return dst
 
 
 async def run_agent(prompt: str, files: dict[str, Path], model: str) -> str:
@@ -184,7 +223,7 @@ def context(folder: Path, meta: dict, recipes: Optional[str] = None, tpls: Optio
     """Ngữ cảnh đưa thẳng vào prompt: agy tự mở file skill thì quá 300 s và trả rỗng (chạy thật 28/10).
     `recipes` (tuyến plan của bộ chọn skill #94): công thức đã chọn + `tpls`, ops.md bỏ phần tra recipe."""
     tpls = templates(meta)[:2] if tpls is None else tpls
-    ops = (SKILLS / 'ops.md').read_text() if recipes is None else SR.plan_ops()
+    ops = SS.front((SKILLS / 'ops.md').read_text())[1] if recipes is None else SR.plan_ops()  # bỏ front matter (#161)
     return '\n\n'.join([
         '## Trình tự thao tác (ops.md)\n' + ops,
         *([] if recipes is None else ['# CÔNG THỨC ĐÃ CHỌN CHO YÊU CẦU NÀY\n' + (recipes or '(không có)')]),
@@ -416,14 +455,37 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
         p = chat_path(edit_id)
         return json.loads(p.read_text()) if p.is_file() else []
 
-    def add_chat(edit_id: str, role: str, text: str):
+    def add_chat(edit_id: str, role: str, text: str, **extra):
         from post_edit import write_json
-        write_json(chat_path(edit_id), read_chat(edit_id) + [{'role': role, 'text': text, 'at': time.time()}])
+        write_json(chat_path(edit_id), read_chat(edit_id) + [{'role': role, 'text': text, 'at': time.time(), **extra}])
+
+    async def place(edit_id: str, text: str, playhead: Optional[float], model: str, log) -> bool:
+        """#154 (skills/post/placement.md): câu đặt vị trí / khoanh / chỉ vật → thao tác box, không qua bộ chọn skill.
+        False khi câu không phải việc đặt vị trí."""
+        edit = h.load(edit_id)
+
+        async def frame(t):
+            log.emit('step', {'text': f'Xem khung hình ở {t:.1f}s để tìm vật…'})
+            if h.source is None:
+                raise AI.DirectorError('Không lấy được khung hình (thiếu đường dẫn clip)')
+            return await asyncio.to_thread(frame_at, edit, t, h.source, h.folder(edit_id) / 'placement-frame.jpg')
+
+        got = await placement.plan(edit, text, playhead, frame, lambda img, thing: locate(img, thing, model))
+        if got is None:
+            return False
+        ops, say = got
+        log.emit('say', {'text': say})
+        add_chat(edit_id, 'agent', say)
+        for i, raw in enumerate(ops):
+            if i:
+                await asyncio.sleep(PAUSE)
+            h.commit(edit_id, h.plan(edit_id, [OP.validate_python(raw)]), 'agent')
+        finish([say], 0, log, route='place')
+        return True
 
     async def finished(task: asyncio.Task):
         return await asyncio.shield(task)  # hủy agent không hủy render/phân tích đang chạy dở trong thread
 
-    semantic = SR.Semantic(root / 'router-embed')
     warmed = []
 
     def warm():
@@ -431,7 +493,8 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
         if warmed or 'PYTEST_CURRENT_TEST' in os.environ:
             return
         warmed.append(True)
-        threading.Thread(target=lambda: suppress_all(semantic.search, 'khởi động', SR.recipes()), daemon=True).start()
+        threading.Thread(target=lambda: suppress_all(SS.select, 'khởi động', 'hau-ky', groups=PICK_GROUPS),
+                         daemon=True).start()
         asyncio.get_running_loop().create_task(warm_sessions())
 
     _warmers.append(warm)
@@ -462,11 +525,10 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 'library': pick['rule']}})
             light = {'route': 'direct', 'recipes': [], 'use': pick['use'], 'ops': [], 'say': pick['say'], 'model': None}
             return {'route': 'direct', 'ids': forced, 'light': light, 'ms': ms, 'semantic_skipped': True}
-        near, skipped = [], False
-        try:
-            near = await asyncio.to_thread(semantic.search, text, items)
-        except Exception:  # noqa: BLE001 — model nhúng chưa tải / hỏng: bỏ qua tầng 2, không chặn
-            skipped = True
+        # #161 System 1 chung: triggers → nhúng nhiều vector → cổng ngưỡng; model nhúng hỏng thì chỉ còn tầng luật
+        got = await asyncio.to_thread(SS.select, text, 'hau-ky', groups=PICK_GROUPS, log='hau-ky')
+        near = [p['id'] for p in got['picks'] if p['id'] in items]
+        skipped = not got['semantic']
         ms['semantic'], t = round((time.perf_counter() - t) * 1000, 1), time.perf_counter()
         picks = [items[i] for i in dict.fromkeys(forced + near) if i in items]
         asked = SR.wants_light(text)
@@ -588,8 +650,11 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 raise AnalysisFailed('Phân tích bản dựng thất bại, xem lỗi phía trên')
 
         chat = read_chat(edit_id)
-        text = next((m['text'] for m in reversed(chat) if m['role'] == 'user'), '')
+        last = next((m for m in reversed(chat) if m['role'] == 'user'), {})
+        text = last.get('text', '')
         first = sum(m['role'] == 'user' for m in chat) == 1
+        if await place(edit_id, text, last.get("playhead"), model, log):
+            return
         if SR.pro_pass(text, first) or needs_words(text, h.load(edit_id)):
             await speech()
         sel = await select(edit_id, text, log, first=first)
@@ -611,6 +676,8 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 ctx, sel['ids'] = plan_context(folder, meta, sel['ids'], text)
             else:
                 ctx = context(folder, meta)
+            if wants_placement(text):  # #154: câu nói vị trí mà luật không tự làm được → nạp skill placement
+                ctx += '\n\n## Đặt vị trí (placement.md)\n' + SS.front((SKILLS / 'placement.md').read_text())[1]
             if OVERLAY_ASK.search(text.lower()):
                 ctx += '\n\n' + media_block(library)
             answer = await run_agent(build_prompt(read_chat(edit_id), feedback, round_, ctx), {}, model)
@@ -684,7 +751,7 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
     @router.post('/edits/{edit_id}/chat')
     async def chat(edit_id: str, req: ChatIn):
         h.folder(edit_id)
-        add_chat(edit_id, 'user', req.text)
+        add_chat(edit_id, 'user', req.text, **({} if req.at is None else {'playhead': req.at}))
         task = asyncio.create_task(job(edit_id, AI.model_id(req.model or '') or POST_MODEL))
         tasks = running.setdefault(edit_id, [])
         tasks.append(task)

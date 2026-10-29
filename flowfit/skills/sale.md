@@ -1,8 +1,13 @@
 ---
 id: sale
 name: Sale / Bán hàng
+area: dao-dien
 category: Kinh doanh
-desc: Video chốt đơn: hook trúng nỗi lo, trình diễn lợi ích có bằng chứng ngay trong khung, lời mời hành động rõ; chỉ dùng giá và ưu đãi người dùng cung cấp.
+description: Video chốt đơn: hook trúng nỗi lo, trình diễn lợi ích có bằng chứng ngay trong khung, lời mời hành động rõ; chỉ dùng giá và ưu đãi người dùng cung cấp. Dùng khi brief có giá, khuyến mãi, cần kêu gọi mua.
+triggers: chốt đơn, bán hàng, giảm giá, khuyến mãi, flash sale, mua ngay, ưu đãi, sale off, call to action
+inputs: brief người dùng + ảnh sản phẩm (và ảnh người mẫu nếu có)
+outputs: storyboard các cảnh theo chủ đề: purpose, video_prompt, end_state, lời thoại
+examples: làm video chốt đơn, đang giảm 30% | flash sale cuoi tuan, keu goi mua ngay | clip bán hàng nhấn ưu đãi freeship
 default_scenes: 3
 allow_match_cut: true
 ---

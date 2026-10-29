@@ -1,3 +1,14 @@
+---
+id: script
+name: Viết kịch bản
+area: dao-dien
+load: always
+description: Biến brief thành beat: tìm nỗi lo chính, viết purpose từng cảnh, câu thoại ngắn tự nhiên. Luôn nạp vào sổ tay đạo diễn khi viết kịch bản.
+triggers: viết kịch bản, kịch bản, câu thoại, lời thoại, beat, purpose cảnh, script, dialogue
+inputs: brief người dùng, số cảnh
+outputs: purpose và lời thoại từng cảnh
+examples: viết kịch bản cho cái váy này | thoai ngan thoi, tu nhien | mỗi cảnh một ý thôi
+---
 # Viết kịch bản (bổ sung sổ tay, không lặp lại)
 
 ## Từ brief tới beat

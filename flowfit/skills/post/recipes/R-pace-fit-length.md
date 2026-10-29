@@ -1,8 +1,13 @@
 ---
 id: R-pace-fit-length
 name: Rút về đúng độ dài chinhan chọn
+area: hau-ky
+description: Rút tổng thời lượng về đúng khung chinhan chọn (ví dụ cần 25 s đang 31 s) theo thứ tự: cắt lặng, cắt đuôi, rồi mới bỏ beat yếu. Dùng khi dựng thô dài hơn khung hoặc chinhan nói ngắn lại.
+triggers: ngắn lại, rút còn 30 giây, dài quá, cắt cho đủ thời lượng, trim to length, shorten video
+inputs: tổng thời lượng hiện tại, khung độ dài chinhan chọn / mặc định mẫu
+outputs: thao tác `clip.remove`, `clip.trim`, `clip.cut_ranges`
+examples: rút còn 25 giây thôi | video dai qua cat ngan lai | cho gọn dưới 30s
 category: pace
-when: Dựng thô dài hơn khung độ dài (ví dụ cần 25 s, đang 31 s), hoặc chinhan nói "ngắn lại"
 cost: nhẹ
 ---
 

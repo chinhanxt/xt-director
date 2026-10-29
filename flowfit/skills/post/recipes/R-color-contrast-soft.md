@@ -1,8 +1,13 @@
 ---
 id: R-color-contrast-soft
 name: Tăng tương phản nhẹ cho clip phẳng / xỉn
+area: hau-ky
+description: Tăng tương phản và độ sâu nhẹ cho clip trông phẳng, mờ sương (đen không đen, trắng không trắng), sản phẩm thiếu khối. Dùng khi clip xỉn, đục, sau khi đã cân trắng và kiểm đúng màu sản phẩm.
+triggers: hình bị đục, mờ sương, tăng tương phản, hình phẳng xỉn, cho hình có khối, contrast, haze, flat footage
+inputs: clip phẳng / xỉn, kết quả đo signalstats (YMIN, YMAX)
+outputs: thao tác `clip.grade` (contrast, black point nhẹ)
+examples: clip này nhìn đục quá | tang tuong phan nhe cho clip 3 | hình nó bị mờ mờ sao á, cho rõ khối
 category: color
-when: Clip trông phẳng, mờ sương (đen không đen, trắng không trắng), sản phẩm thiếu khối
 cost: vừa
 ---
 

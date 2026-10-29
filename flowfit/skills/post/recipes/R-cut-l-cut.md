@@ -1,8 +1,13 @@
 ---
 id: R-cut-l-cut
 name: L-cut — tiếng clip trước kéo qua hình clip sau
+area: hau-ky
+description: L-cut: giữ tiếng câu nói cuối clip trước chạy tiếp sang hình clip sau (chi tiết, sản phẩm) để hình minh hoạ lên ngay mà không cắt lời. Dùng khi câu chưa xong nhưng hình sau nên lên sớm, hoặc người đứng nói quá lâu cùng khung.
+triggers: l-cut, l cut, tiếng kéo sang hình sau, hình lên trước khi nói xong, giữ tiếng đè hình sau, audio trails
+inputs: hai clip liền nhau, mốc cuối câu clip trước, clip sau là hình minh hoạ
+outputs: thao tác `clip.audio_offset` (tiếng kéo dài), `join.set` (kiểu nối)
+examples: cho hình vải lên trước khi chị nói xong | lam l cut doan noi vai mem | giữ tiếng nói đè qua cảnh sau
 category: cut
-when: Câu nói cuối clip trước chưa xong nhưng hình sau (chi tiết, sản phẩm) nên lên ngay
 cost: vừa
 ---
 

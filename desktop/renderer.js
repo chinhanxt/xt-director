@@ -485,6 +485,22 @@
     return rows.map((r) => r.streamLabel);
   }
 
+  // Ảnh Nhân vật cố định cho mọi luồng chưa chạy: tải từ máy, hoặc chọn KOL từ thư viện (assets/kol.js, #157)
+  function setBulkCharacter(imgObj, label) {
+    state.bulkCharacterImage = imgObj;
+    if ($("#bulkCharacterThumb")) $("#bulkCharacterThumb").src = imgObj.dataUrl;
+    if ($("#bulkCharacterName")) $("#bulkCharacterName").textContent = label || imgObj.name;
+    if ($("#bulkCharacterPreviewBox")) $("#bulkCharacterPreviewBox").style.display = "inline-flex";
+    for (const r of state.batchRows) {
+      if (r.status !== "running" && r.status !== "done") {
+        r.characterImage = { ...imgObj };
+      }
+    }
+    saveBatchRows();
+    renderBatchTable();
+    showToast(`Đã gắn ảnh Nhân vật cố định [${label || imgObj.name}] cho mọi Luồng Video`);
+  }
+
   function sortBatchRowsByStream() {
     state.batchRows = state.batchRows.filter((r) => r.mode !== "image");
     state.batchRows.forEach((r, idx) => {
@@ -593,6 +609,9 @@
       window.PostView?.show();
     }
     if (viewName === "image") window.ImageGen?.show();
+    if (viewName === "kol") window.KolView?.show();
+    if (viewName === "skills") window.SkillsView?.show();
+    if (viewName === "publish" || viewName === "api") window.PublishView?.show();
   }
 
   // Dòng "AI agy" ở khối Hệ thống: chỉ hiện khi server có /admin/ai/proxy.
@@ -1822,7 +1841,7 @@ curl ${baseUrlV1}/videos \\
                 <div class="menu-wrap"><button class="icon-btn sm" data-menu-trigger title="Gửi sang Hậu kỳ / Đăng bài">${ic("send")}</button>
                   <div class="menu" role="menu" style="min-width: 170px">
                     <button class="menu-item" data-goto-view="post" ${item.type === "video" ? `data-post-url="${escapeHtml(item.url)}" data-post-name="${escapeHtml(item.name)}"` : ""}>${ic("scissors")}<span>Hậu kỳ</span></button>
-                    <button class="menu-item" data-goto-view="publish">${ic("send")}<span>Đăng bài</span></button>
+                    <button class="menu-item" data-goto-view="publish" ${item.type === "video" ? `data-publish-url="${escapeHtml(item.url)}" data-publish-name="${escapeHtml(item.name)}"` : ""}>${ic("send")}<span>Đăng bài</span></button>
                   </div>
                 </div>
                 <a class="icon-btn sm" href="${escapeHtml(item.url)}" download="${escapeHtml(item.name)}" title="Tải về">${ic("download")}</a>
@@ -2072,19 +2091,7 @@ curl ${baseUrlV1}/videos \\
         };
 
         if (target === "bulk") {
-          state.bulkCharacterImage = imgObj;
-          if ($("#bulkCharacterThumb")) $("#bulkCharacterThumb").src = dataUrl;
-          if ($("#bulkCharacterName")) $("#bulkCharacterName").textContent = file.name;
-          if ($("#bulkCharacterPreviewBox"))
-            $("#bulkCharacterPreviewBox").style.display = "inline-flex";
-          for (const r of state.batchRows) {
-            if (r.status !== "running" && r.status !== "done") {
-              r.characterImage = { ...imgObj };
-            }
-          }
-          saveBatchRows();
-          renderBatchTable();
-          showToast(`👤 Đã gắn ảnh Nhân vật cố định [${file.name}] cho mọi Luồng Video!`);
+          setBulkCharacter(imgObj, file.name);
         } else if (target === "script") {
           state.scriptCharacterImage = imgObj;
           if ($("#scriptCharacterThumb")) $("#scriptCharacterThumb").src = dataUrl;
@@ -3044,6 +3051,7 @@ curl ${baseUrlV1}/videos \\
       if (go) {
         if (go.dataset.postUrl) window.PostView?.open({ media: { url: go.dataset.postUrl, name: go.dataset.postName } });
         switchView(go.dataset.gotoView);
+        if (go.dataset.publishUrl) window.PublishView?.open({ url: go.dataset.publishUrl, name: go.dataset.publishName });
         return;
       }
       const prev = e.target.closest("[data-media-preview]");
@@ -3159,6 +3167,8 @@ curl ${baseUrlV1}/videos \\
     runPlannedRow,
     addSessionImages,
     attachImages,
+    setBulkCharacter,
+    openPreview: openMediaPreview,
     renderRows: renderBatchTable,
     saveRows: saveBatchRows,
   };

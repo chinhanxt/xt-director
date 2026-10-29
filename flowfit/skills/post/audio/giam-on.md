@@ -1,7 +1,12 @@
 ---
 id: giam-on
 name: Giảm ồn nền giọng
-when: Clip có tiếng xì, ù điện, gió, tiếng quạt rõ dưới giọng; hoặc master đẩy gain làm ồn nền nổi lên.
+area: hau-ky
+description: Giảm tiếng xì, ù điện, gió, quạt dưới giọng. Dùng khi khoảng nghỉ nghe ồn nền liên tục, clip tải ngoài bị ồn, hoặc Whisper chép sai vì ồn.
+triggers: giảm ồn, khử ồn, tiếng xì, tiếng ù, tiếng gió, denoise, noise reduction
+inputs: clip có ồn nền, khoảng nghỉ để nghe ồn
+outputs: cắt / thay đoạn ồn, nhạc che ồn + ghi chú (denoise khi có B7)
+examples: bỏ tiếng xì xì nền đi | giam on clip 2 | nghe tiếng quạt ồn quá
 ---
 
 # Giảm ồn

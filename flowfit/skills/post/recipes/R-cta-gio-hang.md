@@ -1,8 +1,13 @@
 ---
 id: R-cta-gio-hang
 name: CTA cuối kiểu 1 — xem giỏ hàng (chữ + mũi tên xuống ghim)
+area: hau-ky
+description: CTA cuối mời xem giỏ hàng: chữ kèm mũi tên chỉ xuống chỗ ghim giỏ TikTok Shop, 2–3 s cuối. Dùng khi video bán hàng có sản phẩm gắn giỏ và lời chốt kiểu "xem giỏ hàng nha", "bấm giỏ hàng".
+triggers: xem giỏ hàng, bấm giỏ hàng, mũi tên chỉ giỏ hàng, chốt đơn cuối video, cta giỏ hàng, shop now, tiktok shop cart
+inputs: lời chốt mời mua, video có sản phẩm gắn giỏ TikTok Shop
+outputs: thao tác `text.add` (chữ CTA), `fx.add` (mũi tên chỉ xuống)
+examples: thêm CTA mời xem giỏ hàng ở cuối video | đổi chữ CTA thành Bấm giỏ hàng ngay | cuoi video them mui ten chi gio hang
 category: retention
-when: Video bán hàng có sản phẩm gắn giỏ hàng TikTok Shop và lời chốt mời xem giỏ hàng
 cost: nhẹ
 ---
 
