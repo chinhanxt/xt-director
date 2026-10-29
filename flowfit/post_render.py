@@ -19,7 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Callable, Literal, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
@@ -56,6 +56,8 @@ class AudioIn(BaseModel):
 class RenderIn(BaseModel):
     clips: list[ClipIn] = Field(min_length=1)
     audio: AudioIn = AudioIn()
+    # #143: mục tiếng theo track của bản dựng (post_tracks.for_render); None = đường cũ audio.music / whoosh / chime
+    sounds: Optional[list[dict]] = None
 
 
 def cut_copy(src: Path, dst: Path, start: float, keep: float, audio_only: bool = False):
@@ -230,7 +232,7 @@ def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble
             assemble_smooth(paths, req.clips, cuts_info, assembled, audio_only)
         else:
             assemble(list(zip(paths, joins)), assembled)
-        if not (a.music or a.whoosh or a.chime):
+        if not (req.sounds if req.sounds is not None else (a.music or a.whoosh or a.chime)):
             shutil.move(str(assembled), final)
             return final
         step('Nhạc nền + SFX', 0.75)
@@ -240,6 +242,14 @@ def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble
                   else timeline([probe(p) for p in paths], joins))
         cuts = [round(s + (lp / 2 if j == 'fade' else 0.0), 3) for s, j, lp in zip(starts[1:], joins[1:], laps[1:])]
         spans: list[tuple[float, float]] = []
+        if req.sounds is not None:
+            import post_tracks
+            if post_tracks.needs_speech(req.sounds):
+                spans = speech(job, paths, starts, spans_fn)
+            duration = probe(assembled)
+            items = post_tracks.place(req.sounds, cuts, spans, duration)
+            job['audio'] = {**post_tracks.mix(assembled, items, duration, final, spans), 'cuts': cuts, 'speech': spans}
+            return final
         if (a.music and a.duck) or a.chime:
             try:
                 spans = [(round(s + sp['start'], 3), round(s + sp['end'], 3))
@@ -252,6 +262,17 @@ def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble
         return final
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def speech(job: dict, paths: list[Path], starts: list[float], spans_fn: Callable) -> list[tuple[float, float]]:
+    """Đoạn nói trên video ghép (#143: hạ nhạc, mục bám CTA); đọc thoại lỗi thì [] kèm ghi chú."""
+    try:
+        return [(round(s + sp['start'], 3), round(s + sp['end'], 3))
+                for s, sp in zip(starts, spans_fn(paths)) if sp.get('start') is not None]
+    except Exception as exc:
+        traceback.print_exc()
+        job['notes'].append(f'Không đọc được đoạn thoại, bỏ tự hạ nhạc và chime: {str(exc)[-200:]}')
+        return []
 
 
 class Part:
@@ -274,7 +295,13 @@ class Part:
 
 def has_overlay(edit: post_edit.Edit) -> bool:
     """Cần HyperFrames: có phụ đề / chữ / hiệu ứng, hoặc kiểu nối chỉ HyperFrames vẽ được (#120)."""
-    return bool(edit.captions or edit.texts or edit.fx) or any(j.type in post_edit.HF_JOINS for j in edit.joins)
+    return bool(edit.captions or edit.texts or edit.fx or post_hf_overlays(edit)) or \
+        any(j.type in post_edit.HF_JOINS for j in edit.joins)
+
+
+def post_hf_overlays(edit) -> list:
+    import post_hf
+    return post_hf.visible_overlays(edit)
 
 
 def base_track(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble: Callable, probe: Callable,
@@ -302,8 +329,9 @@ def edit_request(edit: post_edit.Edit, sources: list[Path]) -> RenderIn:
         return ClipIn(**base, join=kind, xfade=post_edit.overlap(j) if kind == 'fade' else None,
                       audio_xfade=post_edit.AUDIO_XFADE, audio_lead=j.audio_lead, audio_lag=j.audio_lag)
 
+    import post_tracks
     return RenderIn(clips=[clip_in(i, c, src) for i, (c, src) in enumerate(zip(edit.clips, sources))],
-                    audio=AudioIn(**edit.audio.model_dump()))
+                    audio=AudioIn(**edit.audio.model_dump()), sounds=post_tracks.for_render(edit))
 
 
 SPANS: dict[str, dict] = {}  # đoạn nói theo băm bản cắt tiếng: đổi nhạc / âm lượng không chạy lại Whisper
@@ -442,6 +470,26 @@ def create_router(data: Path, assemble: Callable, probe: Callable, rel: Callable
         music = [{'id': s['id'], 'name': s['id'].removeprefix('music-').replace('-', ' ').title(),
                   'duration': s.get('duration_s', 0)} for s in audio_bed.catalog().values() if s['id'].startswith('music-')]
         return {'music': music, 'voices': voices}
+
+    peaks_cache: dict = {}
+
+    @router.get('/peaks')
+    async def peaks(src: str, n: int = Query(600, ge=50, le=4000)):
+        """Sóng âm của một nguồn tiếng (#143): id catalog hoặc file trên máy → {dur, peaks: n đỉnh 0..1} cho khối tiếng."""
+        import audio_bed
+        import numpy as np
+        song = audio_bed.catalog().get(src)
+        path = audio_bed.LIBRARY / song['file'] if song else source(src)
+        key = (str(path), path.stat().st_mtime_ns, n)
+        if key not in peaks_cache:
+            x = await asyncio.to_thread(audio_bed.read, path)
+            k = max(1, x.size // n)
+            env = np.abs(x[:k * (x.size // k)]).reshape(-1, k).max(axis=1) if x.size else np.zeros(1)
+            top = float(env.max()) or 1.0
+            if len(peaks_cache) > 128:
+                peaks_cache.clear()
+            peaks_cache[key] = {'dur': round(x.size / audio_bed.SR, 3), 'peaks': [round(float(v) / top, 3) for v in env]}
+        return peaks_cache[key]
 
     @router.get('/music/{music_id}')
     async def music_file(music_id: str):
