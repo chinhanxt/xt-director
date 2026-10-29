@@ -251,7 +251,7 @@ async function main() {
       assert.deepStrictEqual(s.labels, ["Chữ", "Phụ đề", "Video", "Hiệu ứng", "Âm thanh"]);
       assert.deepStrictEqual(s.thumbs, names.map((n) => `${clipUrl(n)}#t=0.00`));
       assert.ok(s.ruler >= 4 && s.head && s.joints === 2 && s.waves === 3, JSON.stringify(s));
-      assert.strictEqual(s.player, 1);
+      assert.strictEqual(s.player, 2); // #140: khung đang hiện + bộ đệm nạp bản mới
       assert.strictEqual(s.total, "0:00,0 / 0:09,0");
     });
 
@@ -407,6 +407,8 @@ async function main() {
         await sleep(150);
         return ev(`return {src:document.querySelector('#paLive').getAttribute('src'), t:${TL}.t, rev:${TL}.rev}`);
       };
+      // #140: bản mới nạp trong bộ đệm rồi mới đổi lên #paLive (stream giả không có composition: đổi sau SWAP_WAIT)
+      await waitFor(`document.querySelector('#paLive').getAttribute('src')?.endsWith('rev=' + ${TL}.rev)`, 8000);
       const a = await at(2.0);
       assert.strictEqual(a.src, `/flowfit/api/post/edits/${EDIT}/preview/?rev=${a.rev}`);
       assert.ok(Math.abs(a.t - 2.0) < 0.05, `đầu phát ${a.t}`);

@@ -378,20 +378,66 @@
 
   // ---------- xem trước 9:16: <hyperframes-player> chạy đúng composition HyperFrames của bản xuất (#107) ----------
   // Đầu phát timeline là gốc khi dừng (tua player theo st.t); khi phát, player là đồng hồ và kéo st.t theo currentTime.
+  // #140: hai player chồng nhau, không chớp thẻ loading. #paLive = khung đang thấy; #paLiveNext = bộ đệm nạp ẩn bản mới
+  // (rev / bản trộn / file), `painted` thì tua đúng st.t rồi đổi id: CSS mờ chéo 180 ms, bản cũ dừng và giữ làm bộ đệm.
+  const SWAP_WAIT = 3000; // ready / painted không tới (tài nguyên treo): chừng này ms vẫn đổi, không kẹt khung cũ
   let playRaf = 0;
+  let swapTimer = 0;
   let file = ""; // MP4 đã render mở từ hàng chờ: player phát file thay cho composition
   const player = () => $("#paLive");
+  const buffer = () => $("#paLiveNext");
   const previewSrc = () => file || (st.url && st.edit && (st.edit.clips || []).length ? `${st.url}/preview/?rev=${st.rev}${st.mix ? `&a=${st.mix}` : ""}` : "");
+  const srcOf = (p) => p.getAttribute("src") || "";
+
+  function setSrc(p, src) {
+    st.reloadAt = performance.now(); // op mới: nạp lại theo rev, sự kiện ready tua về st.t
+    file ? p.setAttribute("type", "video/mp4") : p.removeAttribute("type");
+    src ? p.setAttribute("src", src) : p.removeAttribute("src");
+  }
+
+  // vệt sáng mảnh chạy quanh mép khung trong lúc bộ đệm nạp
+  const loading = (on) => $("#paPlayerCard .vframe")?.classList.toggle("is-loading", on);
+
+  function swap() {
+    const p = player();
+    const q = buffer();
+    clearTimeout(swapTimer);
+    if (!p || !q || !srcOf(q) || srcOf(q) !== previewSrc()) return; // bản đệm đã cũ: bản mới hơn đang nạp
+    if (Math.abs(q.currentTime - st.t) > EPS) q.seek(st.t);
+    p.id = "paLiveNext";
+    q.id = "paLive";
+    p.setAttribute("aria-hidden", "true");
+    q.removeAttribute("aria-hidden");
+    q.style.visibility = "";
+    if (!p.paused) p.pause();
+    if (st.playing) q.play();
+    st.swaps = (st.swaps || 0) + 1;
+    st.swapMs = Math.round(performance.now() - (st.reloadAt || performance.now()));
+    loading(false);
+  }
 
   function showFrame() {
     const p = player();
     if (!p) return;
+    const q = buffer();
     const src = previewSrc();
-    if ((p.getAttribute("src") || "") !== src) {
-      st.reloadAt = performance.now(); // op mới: nạp lại theo rev, sự kiện ready tua về st.t
-      file ? p.setAttribute("type", "video/mp4") : p.removeAttribute("type");
-      src ? p.setAttribute("src", src) : p.removeAttribute("src");
-    } else if (src && p.ready && Math.abs(p.currentTime - st.t) > (st.playing ? 0.25 : EPS)) p.seek(st.t);
+    if (srcOf(p) !== src) {
+      if (!q || !src || !srcOf(p)) {
+        // lần đầu / bỏ src: không có khung cũ để giữ, nạp thẳng vào khung đang thấy
+        clearTimeout(swapTimer);
+        loading(false);
+        setSrc(p, src);
+      } else if (srcOf(q) !== src) {
+        clearTimeout(swapTimer);
+        loading(true);
+        setSrc(q, src);
+        swapTimer = setTimeout(swap, SWAP_WAIT); // bản mới không nạp được (không bao giờ ready): vẫn đổi như trước #140
+      } else if (q.painted || (q.ready && q.hasAttribute("type"))) swap(); // bộ đệm đã sẵn đúng bản này (vừa hoàn tác)
+    } else {
+      clearTimeout(swapTimer); // khung đang thấy đã đúng bản này (hoàn tác về): bản đang nạp trong bộ đệm bỏ qua
+      loading(false);
+      if (src && p.ready && Math.abs(p.currentTime - st.t) > (st.playing ? 0.25 : EPS)) p.seek(st.t);
+    }
     $("#paLiveEmpty").classList.toggle("hidden", Boolean(src));
     p.style.visibility = src ? "" : "hidden"; // player giữ khung cuối sau khi bỏ src: "Video mới" không được hiện clip cũ
     if (!src && !p.paused) p.pause();
@@ -414,6 +460,7 @@
     if (st.t >= total() - 0.05) st.t = 0;
     if (p.ready) p.seek(st.t), p.play();
     const tick = () => {
+      const p = player(); // #140: khung đang thấy đổi sau mỗi lần nạp bản mới
       if (p.ready && !p.paused) st.t = clamp(p.currentTime, 0, total());
       paintHead();
       playRaf = requestAnimationFrame(tick);
@@ -954,13 +1001,18 @@
     $("#btnLivePlay").addEventListener("click", () => play(!st.playing));
     $("#btnLiveStart").addEventListener("click", () => seek(0));
     $("#btnLiveEnd").addEventListener("click", () => seek(total()));
-    const p = player();
-    p.addEventListener("ready", () => {
-      st.reloadMs = Math.round(performance.now() - (st.reloadAt || performance.now()));
-      p.seek(st.t); // giữ vị trí tua qua lần nạp lại
-      if (st.playing) p.play();
-    });
-    p.addEventListener("ended", () => st.playing && ((st.t = total()), paintHead(), play(false)));
+    for (const p of [player(), buffer()].filter(Boolean)) {
+      p.addEventListener("ready", () => {
+        st.reloadMs = Math.round(performance.now() - (st.reloadAt || performance.now()));
+        p.seek(st.t); // giữ vị trí tua qua lần nạp lại
+        if (p === player()) return st.playing && p.play();
+        clearTimeout(swapTimer); // bộ đệm: chờ painted (khung đầu đã vẽ đủ tài nguyên); file MP4 thì đổi ngay
+        if (p.hasAttribute("type")) swap();
+        else swapTimer = setTimeout(() => p === buffer() && swap(), SWAP_WAIT);
+      });
+      p.addEventListener("painted", () => p === buffer() && swap());
+      p.addEventListener("ended", () => p === player() && st.playing && ((st.t = total()), paintHead(), play(false)));
+    }
     window.addEventListener("resize", () => st.edit && paint());
     paintSpeed();
   }
