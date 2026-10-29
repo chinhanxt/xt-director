@@ -485,6 +485,22 @@
     return rows.map((r) => r.streamLabel);
   }
 
+  // Ảnh Nhân vật cố định cho mọi luồng chưa chạy: tải từ máy, hoặc chọn KOL từ thư viện (assets/kol.js, #157)
+  function setBulkCharacter(imgObj, label) {
+    state.bulkCharacterImage = imgObj;
+    if ($("#bulkCharacterThumb")) $("#bulkCharacterThumb").src = imgObj.dataUrl;
+    if ($("#bulkCharacterName")) $("#bulkCharacterName").textContent = label || imgObj.name;
+    if ($("#bulkCharacterPreviewBox")) $("#bulkCharacterPreviewBox").style.display = "inline-flex";
+    for (const r of state.batchRows) {
+      if (r.status !== "running" && r.status !== "done") {
+        r.characterImage = { ...imgObj };
+      }
+    }
+    saveBatchRows();
+    renderBatchTable();
+    showToast(`Đã gắn ảnh Nhân vật cố định [${label || imgObj.name}] cho mọi Luồng Video`);
+  }
+
   function sortBatchRowsByStream() {
     state.batchRows = state.batchRows.filter((r) => r.mode !== "image");
     state.batchRows.forEach((r, idx) => {
@@ -593,6 +609,7 @@
       window.PostView?.show();
     }
     if (viewName === "image") window.ImageGen?.show();
+    if (viewName === "kol") window.KolView?.show();
   }
 
   // Dòng "AI agy" ở khối Hệ thống: chỉ hiện khi server có /admin/ai/proxy.
@@ -2072,19 +2089,7 @@ curl ${baseUrlV1}/videos \\
         };
 
         if (target === "bulk") {
-          state.bulkCharacterImage = imgObj;
-          if ($("#bulkCharacterThumb")) $("#bulkCharacterThumb").src = dataUrl;
-          if ($("#bulkCharacterName")) $("#bulkCharacterName").textContent = file.name;
-          if ($("#bulkCharacterPreviewBox"))
-            $("#bulkCharacterPreviewBox").style.display = "inline-flex";
-          for (const r of state.batchRows) {
-            if (r.status !== "running" && r.status !== "done") {
-              r.characterImage = { ...imgObj };
-            }
-          }
-          saveBatchRows();
-          renderBatchTable();
-          showToast(`👤 Đã gắn ảnh Nhân vật cố định [${file.name}] cho mọi Luồng Video!`);
+          setBulkCharacter(imgObj, file.name);
         } else if (target === "script") {
           state.scriptCharacterImage = imgObj;
           if ($("#scriptCharacterThumb")) $("#scriptCharacterThumb").src = dataUrl;
@@ -3159,6 +3164,8 @@ curl ${baseUrlV1}/videos \\
     runPlannedRow,
     addSessionImages,
     attachImages,
+    setBulkCharacter,
+    openPreview: openMediaPreview,
     renderRows: renderBatchTable,
     saveRows: saveBatchRows,
   };
