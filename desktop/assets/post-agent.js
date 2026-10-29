@@ -396,7 +396,8 @@
     job.render = null; // vòng mới: % tính lại từ lần render kế tiếp
     paint();
     try {
-      await api(editUrl(job.id, "/chat"), { method: "POST", body: chatBody(text, await model()) });
+      const at = Math.round((window.PostTimeline?.state?.t || 0) * 1000) / 1000; // #154: mốc đang xem, agent đặt vị trí ở khung này
+      await api(editUrl(job.id, "/chat"), { method: "POST", body: { ...chatBody(text, await model()), ...(at > 0 ? { at } : {}) } });
     } catch (err) {
       ui()?.showToast(`Gửi agent lỗi: ${err.message}`, true);
     }

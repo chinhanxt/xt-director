@@ -343,7 +343,7 @@ async function main() {
       const s = await ev(`return {hints:[...document.querySelectorAll('#paTlTracks .track')].map(t=>t.querySelector('.tr-empty')?.textContent.trim()||''),
         name:document.querySelector('#paClipName').textContent.trim(), stop:document.querySelector('#btnPaCancel').offsetParent!==null,
         used:document.querySelectorAll('#paLibBody .ctile.used').length}`);
-      assert.deepStrictEqual(s.hints, ["Kéo chữ từ thư viện vào đây", "Kéo kiểu phụ đề vào đây, hoặc bấm Tạo phụ đề tự động", "", "Kéo hiệu ứng vào đây", "Kéo nhạc hoặc hiệu ứng âm thanh vào đây"]); // #143: thoại gốc vẽ trong khối video, track Âm thanh trống có gợi ý
+      assert.deepStrictEqual(s.hints, ["Kéo chữ từ thư viện vào đây", "Kéo kiểu phụ đề vào đây, hoặc bấm Tạo phụ đề tự động", "", "Kéo hiệu ứng vào đây", "Kéo nhạc hoặc hiệu ứng âm thanh vào đây", "Kéo nhạc hoặc hiệu ứng âm thanh vào đây"]); // #143: thoại gốc vẽ trong khối video, track Âm thanh trống có gợi ý
       assert.match(s.name, /Váy lụa xanh.*Luồng 1 · 3 clip/);
       assert.strictEqual(s.stop, false, "Dừng agent chỉ hiện khi agent chạy");
       await waitFor(`document.querySelectorAll('#paLibBody .ctile.used').length===3`);
@@ -717,27 +717,27 @@ async function main() {
       await waitFor(`!document.querySelector('#paTrackPop').classList.contains('hidden')`);
       await shot("143-them-track.png");
       await ev(`document.querySelector('#paTrackPop [data-add-track="audio"]').click()`);
-      await waitFor(`document.querySelector('#paTlTracks .track[data-tid="audio-2"]') && document.querySelector('#paTlLabels [data-tid="audio-2"] .tk-btn')`);
+      await waitFor(`document.querySelector('#paTlTracks .track[data-tid="audio-3"]') && document.querySelector('#paTlLabels [data-tid="audio-3"] .tk-btn')`);
       assert.deepStrictEqual(opsCalls().slice(n)[0].ops, [{ op: "track.add", kind: "audio" }]);
       await tab("am-thanh");
       await waitFor(`document.querySelector('#paLibBody [data-item="sfx-pop"]')`);
       await ev(`document.querySelector('#paLibBody [data-item="sfx-pop"]').scrollIntoView({block:'center'})`);
       const from = await rect('#paLibBody [data-item="sfx-pop"]');
-      await ev(`document.querySelector('#paTlTracks .track[data-tid="audio-2"]').scrollIntoView({block:'nearest'})`);
-      const row = await rect('#paTlTracks .track[data-tid="audio-2"]');
+      await ev(`document.querySelector('#paTlTracks .track[data-tid="audio-3"]').scrollIntoView({block:'nearest'})`);
+      const row = await rect('#paTlTracks .track[data-tid="audio-3"]');
       const at = 2.0;
       const x2 = await ev(`return document.querySelector('#paTlTracks').getBoundingClientRect().left + window.PostTimeline.x(${at})`);
       const m = opsCalls().length;
       await dragTo({ x: from.x, y: from.y }, { x: x2, y: row.y }, async () => {
-        const hot = await ev(`return document.querySelector('#paTlTracks .track[data-tid="audio-2"]').classList.contains('hot')`);
-        assert.ok(hot, "hàng audio-2 sáng lên khi rê SFX tới");
+        const hot = await ev(`return document.querySelector('#paTlTracks .track[data-tid="audio-3"]').classList.contains('hot')`);
+        assert.ok(hot, "hàng audio-3 sáng lên khi rê SFX tới");
       });
-      await waitFor(`${TL}.edit.sounds && ${TL}.edit.sounds.some(s=>s.track==='audio-2')`);
+      await waitFor(`${TL}.edit.sounds && ${TL}.edit.sounds.some(s=>s.track==='audio-3')`);
       const add = opsCalls().slice(m)[0].ops[0];
-      assert.deepStrictEqual({ ...add, t0: undefined }, { op: "audio.add", track: "audio-2", src: "pop-1", t0: undefined, kind: "sfx" });
+      assert.deepStrictEqual({ ...add, t0: undefined }, { op: "audio.add", track: "audio-3", src: "pop-1", t0: undefined, kind: "sfx" });
       assert.ok(Math.abs(add.t0 - at) <= 0.1, `t0 ${add.t0}`);
-      const i = await ev(`return ${TL}.edit.sounds.findIndex(s=>s.track==='audio-2')`);
-      const blk = `#paTlTracks .track[data-tid="audio-2"] .tc.snd[data-i="${i}"]`;
+      const i = await ev(`return ${TL}.edit.sounds.findIndex(s=>s.track==='audio-3')`);
+      const blk = `#paTlTracks .track[data-tid="audio-3"] .tc.snd[data-i="${i}"]`;
       await waitFor(`document.querySelector('${blk} svg.wave.real')`);
       const b = await rect(blk);
       await mouse("mouseMoved", b.x, b.y);
@@ -758,16 +758,16 @@ async function main() {
       assert.strictEqual(cut.op, "audio.update");
       assert.ok(cut.out > 0.3 && cut.out < 0.7, `cắt mép phải: ${JSON.stringify(cut)}`);
       const h = opsCalls().length;
-      await ev(`document.querySelector('#paTlLabels [data-tid="audio-2"] [data-act="mute"]').click()`);
-      await waitFor(`${TL}.edit.tracks.find(t=>t.id==='audio-2').muted===true && document.querySelector('#paTlTracks .track[data-tid="audio-2"]').classList.contains('off')`);
-      assert.deepStrictEqual(opsCalls().slice(h)[0].ops, [{ op: "track.set", id: "audio-2", muted: true }]);
-      await ev(`document.querySelector('#paTlLabels [data-tid="audio-2"] [data-act="lock"]').click()`);
-      await waitFor(`document.querySelector('#paTlTracks .track[data-tid="audio-2"]').classList.contains('locked')`);
+      await ev(`document.querySelector('#paTlLabels [data-tid="audio-3"] [data-act="mute"]').click()`);
+      await waitFor(`${TL}.edit.tracks.find(t=>t.id==='audio-3').muted===true && document.querySelector('#paTlTracks .track[data-tid="audio-3"]').classList.contains('off')`);
+      assert.deepStrictEqual(opsCalls().slice(h)[0].ops, [{ op: "track.set", id: "audio-3", muted: true }]);
+      await ev(`document.querySelector('#paTlLabels [data-tid="audio-3"] [data-act="lock"]').click()`);
+      await waitFor(`document.querySelector('#paTlTracks .track[data-tid="audio-3"]').classList.contains('locked')`);
       // cuộn timeline tới cuối: hàng âm thanh cuối nằm trọn trong thẻ timeline và trong cửa sổ (không bị cắt)
       const fit = await ev(`const g=document.querySelector('#paTlGrid'); g.scrollTop=1e6; const rows=[...document.querySelectorAll('#paTlTracks .track')];
         const last=rows[rows.length-1].getBoundingClientRect(), card=document.querySelector('#paTl').getBoundingClientRect(), box=g.getBoundingClientRect();
         return {tid:rows[rows.length-1].dataset.tid, last:last.bottom, box:box.bottom, card:card.bottom, vh:innerHeight}`);
-      assert.ok(fit.tid === "audio-2" && fit.last <= fit.box + 0.5 && fit.box <= fit.card && fit.card <= fit.vh, JSON.stringify(fit));
+      assert.ok(fit.tid === "audio-3" && fit.last <= fit.box + 0.5 && fit.box <= fit.card && fit.card <= fit.vh, JSON.stringify(fit));
       await shot("143-nhieu-track.png");
     });
 

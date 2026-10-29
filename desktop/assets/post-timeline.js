@@ -839,14 +839,20 @@
   // Diễn một thao tác agent trên timeline đang hiện (trạng thái trước), rồi mới áp trạng thái mới.
   async function perform(task) {
     const it = intent(st.edit, task.edit, task.op);
-    const to = locate(it);
+    // #154: op đặt vị trí (box): con trỏ agent tới khung xem trước, nắm mục ở chỗ cũ, kéo tới chỗ mới như người
+    const pv = task.op && task.op.box ? window.PostCanvas?.points(st.edit, task.op, layer().getBoundingClientRect()) : null;
+    const to = pv ? pv.from : locate(it);
     await glide(to, task.rev || 1);
     move.action = it.action;
     move.dragStart = performance.now();
     move.pauseMs = move.dragStart - move.arrived;
     const k = speed();
     const e = it.index >= 0 ? el(it.track, it.index) : null;
-    if ((it.action === "edge-r" || it.action === "edge-l" || it.action === "move") && e) {
+    if (pv) {
+      shape("grabbing");
+      await tween(clamp(260 + Math.hypot(pv.to.x - pv.from.x, pv.to.y - pv.from.y) * 1.5, 260, 700) / k, (p, now) =>
+        place({ x: pv.from.x + (pv.to.x - pv.from.x) * ease(p), y: pv.from.y + (pv.to.y - pv.from.y) * ease(p) }, now));
+    } else if ((it.action === "edge-r" || it.action === "edge-l" || it.action === "move") && e) {
       shape(it.action === "move" ? "grabbing" : "col-resize");
       const l0 = parseFloat(e.style.left);
       const w0 = e.offsetWidth;

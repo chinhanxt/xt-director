@@ -288,6 +288,19 @@ async function main() {
       await waitFor(`Math.abs(${TL}.edit.fx[0].box.x-${x0}-0.01)<1e-6`, 8000);
     });
 
+    await check("agent đặt vị trí (op có box): con trỏ agent bay tới khung xem trước, kéo từ chỗ cũ tới chỗ mới", async () => {
+      await ev(`document.querySelector('[data-speed="1"]').click()`);
+      const rev = await ev(`return ${TL}.rev`);
+      const moves = await ev(`return ${TL}.stats.moves.length`);
+      await api("POST", `/flowfit/api/post/edits/${id}/ops`, { by: "agent", ops: [{ op: "fx.update", index: 0, box: { x: 0.35, y: 0.3, w: 0.4, h: 0.15, rot: 0 } }] });
+      await waitFor(`${TL}.rev>${rev} && ${TL}.stats.moves.length>${moves}`, 15000);
+      const s = await ev(`const L=document.querySelector('#paCurLayer').getBoundingClientRect(), C=document.querySelector('#paCanvas').getBoundingClientRect(), c=${TL}.cur;
+        return {x:(c.x+L.left-C.left)/C.width, y:(c.y+L.top-C.top)/C.height}`);
+      notes.push(`con trỏ agent dừng ở khung xem trước (${s.x.toFixed(3)}, ${s.y.toFixed(3)})`);
+      assert.ok(Math.abs(s.x - 0.35) < 0.03 && Math.abs(s.y - 0.3) < 0.03, JSON.stringify(s));
+      await ev(`document.querySelector('[data-speed="skip"]').click()`);
+    });
+
     await check("kéo chữ hook lên trên: box.y giảm, xem trước đổi bản không chớp (không thẻ loading, luôn có khung đang thấy)", async () => {
       await ev(`window.PostTimeline.select(null)`);
       await ev(`window.PostTimeline.seek(0.3)`);

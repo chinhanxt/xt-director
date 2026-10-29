@@ -319,5 +319,20 @@
     document.addEventListener("keydown", key);
     window.addEventListener("resize", paint);
   });
-  window.PostCanvas = { paint, shown, state: st };
+  // #154: điểm con trỏ agent trên khung xem trước cho một op có box: từ tâm chỗ cũ tới tâm chỗ mới (toạ độ so với base)
+  function points(edit, op, base) {
+    const c = layer();
+    if (!c || !edit) return null;
+    const R = c.getBoundingClientRect();
+    if (!R.width) return null;
+    const m = String(op.op || "").match(/^(fx|text|overlay)\.(add|update)$/);
+    if (!m) return null;
+    const k = { fx: "fx", text: "txt", overlay: "ov" }[m[1]];
+    const old = m[2] === "update" ? boxOf(k, (edit[KIND[k]] || [])[op.index], lib()) : null;
+    const nb = op.box;
+    const pt = (b) => ({ x: R.left + b.x * R.width - base.left, y: R.top + b.y * R.height - base.top });
+    return { from: pt(old || { x: 0.5, y: 0.5 }), to: pt(nb) };
+  }
+
+  window.PostCanvas = { paint, shown, points, state: st };
 })();
