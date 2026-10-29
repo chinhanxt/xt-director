@@ -9,6 +9,7 @@ Phần xử lý tách khỏi UI: tab Hậu kỳ (và sau này timeline kiểu Ca
 Clip gốc chỉ được đọc: mọi bước làm trên bản cắt trong thư mục tạm của job.
 """
 import asyncio
+import hashlib
 import json
 import shutil
 import subprocess
@@ -57,12 +58,14 @@ class RenderIn(BaseModel):
     audio: AudioIn = AudioIn()
 
 
-def cut_copy(src: Path, dst: Path, start: float, keep: float):
-    """Bản cắt [start, start+keep) của src; clip không có tiếng được thêm track im lặng để ghép được."""
+def cut_copy(src: Path, dst: Path, start: float, keep: float, audio_only: bool = False):
+    """Bản cắt [start, start+keep) của src; clip không có tiếng được thêm track im lặng để ghép được.
+    audio_only (tiếng xem trước #118): chỉ track tiếng, cùng mã hoá với bản xuất."""
     silent = [] if has_audio(src) else ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']
+    video = [] if audio_only else ['-map', '0:v:0', '-c:v', 'libx264', '-crf', '16', '-preset', 'veryfast',
+                                   '-pix_fmt', 'yuv420p']
     r = subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{start:.3f}', '-i', str(src), *silent, '-t', f'{keep:.3f}',
-                        '-map', '0:v:0', '-map', '1:a:0' if silent else '0:a:0', '-c:v', 'libx264', '-crf', '16',
-                        '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000',
+                        *video, '-map', '1:a:0' if silent else '0:a:0', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000',
                         str(dst)], capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError(f'ffmpeg cắt {src.name}: {r.stderr[-300:]}')
@@ -127,23 +130,29 @@ def audio_plan(clips: list[ClipIn], cuts: list[tuple[float, float, float]]) -> t
     return segs, total
 
 
-def assemble_smooth(paths: list[Path], clips: list[ClipIn], cuts: list[tuple[float, float, float]], dst: Path):
+def assemble_smooth(paths: list[Path], clips: list[ClipIn], cuts: list[tuple[float, float, float]], dst: Path,
+                    audio_only: bool = False):
     """Ghép kiểu #120: hình như server.assemble (fade = xfade đúng `xfade` giây), tiếng đặt theo audio_plan rồi trộn
-    (crossfade đẳng công suất, J-cut / L-cut). Bản cắt có phần dư hai đầu, hình chỉ lấy đoạn keep."""
+    (crossfade đẳng công suất, J-cut / L-cut). Bản cắt có phần dư hai đầu, hình chỉ lấy đoạn keep.
+    audio_only (#118): chỉ phần tiếng, cùng bộ lọc với bản xuất."""
     fr = 1 / FPS
     segs, total = audio_plan(clips, cuts)
     fc, inputs = [], []
     vcur, end = '', 0.0
-    for path in paths:  # tiếng đọc qua input riêng: chung input với hình thì amix bị cụt tiếng (đo thật 29/10)
+    for path in [] if audio_only else paths:  # tiếng đọc qua input riêng: chung input với hình thì amix bị cụt tiếng
         inputs += ['-i', str(path)]
     for path in paths:
         inputs += ['-i', str(path)]
+    first_a = 0 if audio_only else len(paths)
     for i, (path, c, (pre, keep, _)) in enumerate(zip(paths, clips, cuts)):
         skip = fr if i and c.join == 'trim' else 0.0
         d = keep - skip
-        fc.append(f'[{i}:v]trim=start={pre + skip:.5f}:duration={d:.5f},setpts=PTS-STARTPTS,fps={FPS},'
-                  f'format=yuv420p,settb=1/{FPS}[v{i}]')
-        if i == 0:
+        if not audio_only:
+            fc.append(f'[{i}:v]trim=start={pre + skip:.5f}:duration={d:.5f},setpts=PTS-STARTPTS,fps={FPS},'
+                      f'format=yuv420p,settb=1/{FPS}[v{i}]')
+        if audio_only:
+            pass
+        elif i == 0:  # hình nối như server.assemble
             vcur, end = 'v0', d
         elif c.join == 'fade':
             fc.append(f'[{vcur}][v{i}]xfade=transition=fade:duration={lap(c):.4f}:offset={end - lap(c):.4f}[vx{i}]')
@@ -153,16 +162,17 @@ def assemble_smooth(paths: list[Path], clips: list[ClipIn], cuts: list[tuple[flo
             vcur, end = f'vx{i}', end + d
         sg = segs[i]
         n = sg['t1'] - sg['t0']
-        fc.append(f'[{len(paths) + i}:a]atrim=start={sg["src_t"]:.5f}:duration={n:.5f},asetpts=PTS-STARTPTS,aresample=48000,'
+        fc.append(f'[{first_a + i}:a]atrim=start={sg["src_t"]:.5f}:duration={n:.5f},asetpts=PTS-STARTPTS,aresample=48000,'
                   f'afade=t=in:d={sg["fin"]:.4f}:curve={sg["curve"]},'
                   f'afade=t=out:st={max(n - sg["fout"], 0):.4f}:d={sg["fout"]:.4f}:curve={sg["curve"]},'
                   f'adelay={round(sg["t0"] * 1000, 2)}:all=1[a{i}]')
     labels = ''.join(f'[a{i}]' for i in range(len(paths)))
     fc.append(f'{labels}amix=inputs={len(paths)}:normalize=0:dropout_transition=0,'
               f'apad=whole_dur={total:.4f},atrim=duration={total:.4f}[aout]')
-    r = subprocess.run(['ffmpeg', '-v', 'error', '-y', *inputs, '-filter_complex', ';'.join(fc), '-map', f'[{vcur}]',
-                        '-map', '[aout]', '-c:v', 'libx264', '-crf', '17', '-preset', 'medium', '-r', str(FPS),
-                        '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', str(dst)],
+    video = [] if audio_only else ['-map', f'[{vcur}]', '-c:v', 'libx264', '-crf', '17', '-preset', 'medium',
+                                   '-r', str(FPS)]
+    r = subprocess.run(['ffmpeg', '-v', 'error', '-y', *inputs, '-filter_complex', ';'.join(fc), *video,
+                        '-map', '[aout]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', str(dst)],
                        capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError(f'ffmpeg ghép nối mượt: {r.stderr[-400:]}')
@@ -175,27 +185,39 @@ def whisper_spans(paths: list[Path]) -> list[dict]:
 
 
 def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble: Callable, probe: Callable,
-           spans_fn: Callable = whisper_spans) -> Path:
-    """Chạy đồng bộ (trong thread): cắt → khoá giọng → ghép → nhạc/SFX. Ghi tiến độ vào job."""
+           spans_fn: Callable = whisper_spans, audio_only: bool = False) -> Path:
+    """Chạy đồng bộ (trong thread): cắt → khoá giọng → ghép → nhạc/SFX. Ghi tiến độ vào job.
+    audio_only (tiếng xem trước #118): cùng các bước nhưng chỉ tiếng, ra .m4a; ghép luôn bằng assemble_smooth
+    (bản dựng nhiều clip luôn đi đường này, một clip thì chỉ khác mép fade 10 ms thay vì 30 ms)."""
     def step(stage: str, progress: float):
         job.update(stage=stage, progress=round(progress, 2), updated=time.time())
 
     work = folder / 'work'
     work.mkdir(parents=True, exist_ok=True)
-    final = folder / 'hau_ky.mp4'
+    ext = '.m4a' if audio_only else '.mp4'
+    final = folder / f'hau_ky{ext}'
     try:
         step('Cắt clip', 0.05)
         smooth = is_smooth(req)
-        paths, cuts_info = [], []
-        for i, (c, src) in enumerate(zip(req.clips, sources)):
-            dst = work / f'clip_{i + 1}.mp4'
+
+        def cut(i: int, c: ClipIn, src: Path) -> tuple[Path, tuple[float, float, float]]:
+            dst = work / f'clip_{i + 1}{ext}'
             total = probe(src)
             keep = total - c.trim_start - c.trim_end
             pre, post = (min(c.trim_start, HANDLE), min(c.trim_end, HANDLE)) if smooth else (0.0, 0.0)
-            cut_copy(src, dst, c.trim_start - pre, keep + pre + post)
-            paths.append(dst)
-            cuts_info.append((pre, keep, post))
-            step('Cắt clip', 0.05 + 0.25 * (i + 1) / len(sources))
+            cut_copy(src, dst, c.trim_start - pre, keep + pre + post, audio_only)
+            return dst, (pre, keep, post)
+
+        if audio_only:  # chỉ tiếng: nhẹ, cắt song song cho nhanh (#118)
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(4) as pool:
+                done = list(pool.map(cut, range(len(sources)), req.clips, sources))
+        else:  # có hình: libx264 nặng, cắt lần lượt
+            done = []
+            for i, (c, src) in enumerate(zip(req.clips, sources)):
+                done.append(cut(i, c, src))
+                step('Cắt clip', 0.05 + 0.25 * (i + 1) / len(sources))
+        paths, cuts_info = [d[0] for d in done], [d[1] for d in done]
         a = req.audio
         if a.voice_lock:
             step('Khoá giọng', 0.3)
@@ -203,9 +225,9 @@ def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble
             paths = [Path(p) for p in voice_unify.unify(paths, [], work / 'voice', voice=a.voice or None)]
         step('Ghép clip', 0.5)
         joins = [c.join for c in req.clips]
-        assembled = work / 'ghep.mp4'
-        if smooth:
-            assemble_smooth(paths, req.clips, cuts_info, assembled)
+        assembled = work / f'ghep{ext}'
+        if smooth or audio_only:
+            assemble_smooth(paths, req.clips, cuts_info, assembled, audio_only)
         else:
             assemble(list(zip(paths, joins)), assembled)
         if not (a.music or a.whoosh or a.chime):
@@ -255,11 +277,67 @@ def has_overlay(edit: post_edit.Edit) -> bool:
     return bool(edit.captions or edit.texts or edit.fx) or any(j.type in post_edit.HF_JOINS for j in edit.joins)
 
 
+def base_track(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble: Callable, probe: Callable,
+               spans_fn: Callable, overlay: bool, audio_only: bool = False) -> Path:
+    """Tiếng của bản xuất: render() (cắt, khoá giọng, ghép, nhạc / SFX); bản có lớp HyperFrames thì không nhạc / SFX
+    vẫn master −14 LUFS. Bản xuất và tiếng xem trước (#118) cùng đi qua đây."""
+    import audio_bed
+    base = render(Part(job, 0.0, 0.3), req, sources, folder, assemble, probe, spans_fn, audio_only)
+    if overlay and job.get('audio') is None:
+        job.update(stage='Chuẩn âm lượng', progress=0.3, updated=time.time())
+        mastered = folder / f'master{base.suffix}'
+        job['audio'] = audio_bed.mix(base, mastered, [], [], music=None, whoosh=False, chime=False)
+        base = mastered
+    return base
+
+
+def edit_request(edit: post_edit.Edit, sources: list[Path]) -> RenderIn:
+    """edit.json → RenderIn của render(): điểm cắt, kiểu nối, crossfade tiếng, J/L-cut, âm thanh."""
+    def clip_in(i: int, c: post_edit.Clip, src: Path) -> ClipIn:
+        base = dict(path=str(src), trim_start=c.in_, trim_end=max(c.dur - c.out, 0.0))
+        if i == 0:
+            return ClipIn(**base)
+        j = edit.joins[i - 1]
+        kind = post_edit.JOIN_TO_RENDER[j.type]
+        return ClipIn(**base, join=kind, xfade=post_edit.overlap(j) if kind == 'fade' else None,
+                      audio_xfade=post_edit.AUDIO_XFADE, audio_lead=j.audio_lead, audio_lag=j.audio_lag)
+
+    return RenderIn(clips=[clip_in(i, c, src) for i, (c, src) in enumerate(zip(edit.clips, sources))],
+                    audio=AudioIn(**edit.audio.model_dump()))
+
+
+SPANS: dict[str, dict] = {}  # đoạn nói theo băm bản cắt tiếng: đổi nhạc / âm lượng không chạy lại Whisper
+
+
+def cached_spans(paths: list[Path]) -> list[dict]:
+    """whisper_spans có nhớ: bản cắt giống hệt (cùng nguồn, cùng điểm cắt) thì dùng lại kết quả."""
+    keys = [hashlib.sha1(Path(p).read_bytes()).hexdigest() for p in paths]
+    todo = list(dict.fromkeys(k for k in keys if k not in SPANS))
+    if todo:
+        found = whisper_spans([paths[keys.index(k)] for k in todo])
+        if len(SPANS) > 256:
+            SPANS.clear()
+        SPANS.update(zip(todo, found))
+    return [SPANS[k] for k in keys]
+
+
+def preview_audio(edit: post_edit.Edit, sources: list[Path], dst: Path, probe: Callable) -> dict:
+    """Tiếng xem trước (#118): đúng base_track của bản xuất, chỉ phần tiếng, ghi dst (.m4a). Trả job (audio, notes)."""
+    work = dst.parent / f'.{dst.stem}-work'
+    job = {'notes': [], 'audio': None}
+    try:
+        out = base_track(job, edit_request(edit, sources), sources, work, None, probe, cached_spans,
+                         overlay=has_overlay(edit), audio_only=True)
+        out.replace(dst)
+        return job
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def render_hf(job: dict, edit: post_edit.Edit, req: RenderIn, sources: list[Path], folder: Path, assemble: Callable,
               probe: Callable, rel: Callable, spans_fn: Callable = whisper_spans) -> Path:
     """Bản dựng có phụ đề / chữ / hiệu ứng (#80): ffmpeg dựng lớp nền + trộn âm, HyperFrames vẽ lớp trên, ffmpeg ghép
     tiếng lại. job['draft'] = bản nháp 540×960, ngược lại 1080×1920. Ghi tiến độ, cảnh báo (notes) và khung xem trước."""
-    import audio_bed
     import post_hf
 
     def step(stage: str, progress: float, **kw):
@@ -273,12 +351,7 @@ def render_hf(job: dict, edit: post_edit.Edit, req: RenderIn, sources: list[Path
     base_dir, project, out = folder / 'nen', folder / 'hf', folder / 'hf-out'
     final = folder / 'hau_ky.mp4'
     try:
-        base = render(Part(job, 0.0, 0.3), req, sources, base_dir, assemble, probe, spans_fn)
-        if job.get('audio') is None:  # không nhạc / SFX: vẫn master −14 LUFS, AAC
-            step('Chuẩn âm lượng', 0.3)
-            mastered = base_dir / 'master.mp4'
-            job['audio'] = audio_bed.mix(base, mastered, [], [], music=None, whoosh=False, chime=False)
-            base = mastered
+        base = base_track(job, req, sources, base_dir, assemble, probe, spans_fn, overlay=True)
         step('Dựng composition HyperFrames', 0.32)
         post_hf.build(edit, base, probe(base), project, scale=post_hf.DRAFT_SCALE if draft else 1.0, warn=warn,
                       clips=sources)
@@ -332,22 +405,13 @@ def create_router(data: Path, assemble: Callable, probe: Callable, rel: Callable
                 job.update(status='failed', error=str(exc)[-400:], updated=time.time())
 
     def render_edit(job: dict, edit: post_edit.Edit, sources: list[Path], folder: Path) -> Path:
-        def clip_in(i: int, c: post_edit.Clip, src: Path) -> ClipIn:
-            base = dict(path=str(src), trim_start=c.in_, trim_end=max(c.dur - c.out, 0.0))
-            if i == 0:
-                return ClipIn(**base)
-            j = edit.joins[i - 1]
-            kind = post_edit.JOIN_TO_RENDER[j.type]
-            return ClipIn(**base, join=kind, xfade=post_edit.overlap(j) if kind == 'fade' else None,
-                          audio_xfade=post_edit.AUDIO_XFADE, audio_lead=j.audio_lead, audio_lag=j.audio_lag)
-
-        req = RenderIn(clips=[clip_in(i, c, src) for i, (c, src) in enumerate(zip(edit.clips, sources))],
-                       audio=AudioIn(**edit.audio.model_dump()))
+        req = edit_request(edit, sources)
         if has_overlay(edit):
             return render_hf(job, edit, req, sources, folder, assemble, probe, rel)
         return render(job, req, sources, folder, assemble, probe)
 
-    post_edit.register(router, data, lock, source, probe, rel, render_edit)
+    post_edit.register(router, data, lock, source, probe, rel, render_edit,
+                       lambda edit, sources, dst: preview_audio(edit, sources, dst, probe))
 
     @router.post('/render')
     async def start(req: RenderIn):

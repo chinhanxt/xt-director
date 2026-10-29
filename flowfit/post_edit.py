@@ -11,11 +11,13 @@ API (gắn vào router /api/post của post_render):
   GET  /edits/{id}/stream (SSE: op, say, step, render, done, error) · POST /edits/{id}/render · GET /jobs
   POST /edits/{id}/analyze (job nền: Whisper + auto-editor, #79) · GET /edits/{id}/analysis (analysis.json)
   GET  /edits/{id}/preview/ (#107): index.html bản dựng hiện tại cho <hyperframes-player> + clip, nhạc, font, khối
+  GET  /edits/{id}/preview/audio.m4a (#118): tiếng xem trước = bản trộn của bản xuất (chờ trộn xong nếu chưa có)
   POST/GET /edits/{id}/chat · POST /edits/{id}/cancel (agent dựng qua chat, #81: post_agent.py)
 Render: bản dựng có phụ đề / chữ / hiệu ứng đi qua HyperFrames (post_render.render_hf, #80); body {"draft": true}
   cho bản nháp 540×960. Sự kiện render có progress, stage và frame (khung vừa render, /files/...).
 """
 import asyncio
+import hashlib
 import itertools
 import json
 import re
@@ -502,6 +504,21 @@ def dump(edit: Edit) -> dict:
     return edit.model_dump(by_alias=True)
 
 
+MIX_VERSION = 1  # tăng khi đổi cách trộn tiếng: bản trộn xem trước cũ không còn trúng cache
+KEEP_MIXES = 2  # mỗi bản dựng giữ chừng này bản trộn xem trước mới nhất (bản cũ dùng tạm khi đang trộn bản mới)
+
+
+def audio_key(edit: Edit, sources: list[Path]) -> str:
+    """Băm phần bản dựng làm đổi tiếng (#118): clip, kiểu nối, âm thanh, file nguồn, và có lớp chữ hay không (bản có
+    lớp HyperFrames luôn master −14 LUFS). Sửa nội dung chữ / phụ đề không đổi băm nên không trộn lại."""
+    n = len(edit.clips)
+    part = {'v': MIX_VERSION, 'clips': [c.model_dump(by_alias=True) for c in edit.clips],
+            'joins': [j.model_dump() for j in edit.joins[:max(n - 1, 0)]], 'audio': edit.audio.model_dump(),
+            'overlay': bool(edit.captions or edit.texts or edit.fx),
+            'files': [[str(p), p.stat().st_size, p.stat().st_mtime_ns] for p in sources]}
+    return hashlib.sha1(json.dumps(part, sort_keys=True).encode()).hexdigest()[:12]
+
+
 def write_json(path: Path, data: Any):
     tmp = path.with_suffix(path.suffix + '.tmp')
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
@@ -557,12 +574,15 @@ class DiskJob(dict):
 
 
 def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable, probe: Callable, rel: Callable,
-             render_edit: Callable):
-    """Gắn API bản dựng vào router /api/post. render_edit(job, clips_json, audio_json, sources, folder) chạy đồng bộ."""
+             render_edit: Callable, mix_preview: Callable | None = None):
+    """Gắn API bản dựng vào router /api/post. render_edit(job, clips_json, audio_json, sources, folder) chạy đồng bộ.
+    mix_preview(edit, sources, dst) (#118) ghi tiếng xem trước = bản trộn của bản xuất; None = xem trước dùng tiếng clip."""
     root = data / 'post'
     root.mkdir(parents=True, exist_ok=True)
     events: dict[str, Events] = {}
     tasks: set = set()
+    mixing: dict[str, asyncio.Task] = {}  # bản dựng → việc trộn tiếng xem trước đang chạy
+    mix_failed: dict[str, str] = {}  # băm → lỗi: xem trước quay về tiếng clip
 
     for path in root.glob('*/render-*/job.json'):  # dịch vụ vừa khởi động: job đang dở không còn ai chạy
         job = json.loads(path.read_text())
@@ -781,6 +801,62 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
             raise HTTPException(404, 'Bản dựng chưa phân tích')
         return json.loads(path.read_text())
 
+    def mix_now(edit_id: str) -> tuple[str, Path, Edit, list[Path]] | None:
+        """(băm, file, bản dựng, nguồn) bản trộn của bản dựng hiện tại; None khi chưa có clip hoặc thiếu file nguồn."""
+        edit = load(edit_id)
+        try:
+            sources = [source(c.src) for c in edit.clips]
+            key = audio_key(edit, sources) if edit.clips else ''
+        except (HTTPException, OSError):
+            return None
+        return (key, folder(edit_id) / 'preview-audio' / f'{key}.m4a', edit, sources) if key else None
+
+    async def mix_loop(edit_id: str):
+        """Trộn tiếng xem trước tới khi khớp bản dựng hiện tại (op mới trong lúc trộn thì trộn tiếp bản mới nhất)."""
+        while True:
+            now = mix_now(edit_id)
+            if now is None or now[1].is_file() or now[0] in mix_failed:
+                return
+            key, dst, edit, sources = now
+            dst.parent.mkdir(exist_ok=True)
+            async with lock:  # chung khoá với render: một việc nặng một lúc (Whisper khi hạ nhạc / chime)
+                t0 = time.time()
+                try:
+                    job = await asyncio.to_thread(mix_preview, edit, sources, dst)
+                except Exception as exc:
+                    traceback.print_exc()
+                    mix_failed[key] = str(exc)[-300:]
+                    log_of(edit_id).emit('audio', {'key': key, 'rev': edit.rev, 'error': mix_failed[key]})
+                    continue
+            for old in sorted(dst.parent.glob('*.m4a'), key=lambda p: p.stat().st_mtime, reverse=True)[KEEP_MIXES:]:
+                old.unlink(missing_ok=True)
+            log_of(edit_id).emit('audio', {'key': key, 'rev': edit.rev, 'ms': round((time.time() - t0) * 1000),
+                                           'master': (job.get('audio') or {}).get('master'), 'notes': job.get('notes', [])})
+
+    def kick_mix(edit_id: str) -> asyncio.Task | None:
+        if mix_preview is None:
+            return None
+        task = mixing.get(edit_id)
+        if task is None or task.done():
+            task = mixing[edit_id] = asyncio.create_task(mix_loop(edit_id))
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+        return task
+
+    def preview_mix(edit_id: str) -> str:
+        """Tiếng cho index.html: bản trộn khớp bản dựng; đang trộn thì giữ bản trộn cũ; chưa có hoặc lỗi thì ''."""
+        now = mix_now(edit_id) if mix_preview else None
+        if now is None:
+            return ''
+        key, dst = now[:2]
+        if dst.is_file():
+            return f'audio/{dst.name}'
+        kick_mix(edit_id)
+        if key in mix_failed:
+            return ''
+        old = sorted(dst.parent.glob('*.m4a'), key=lambda p: p.stat().st_mtime, reverse=True)
+        return f'audio/{old[0].name}' if old else ''
+
     @router.get('/edits/{edit_id}/preview/{name:path}')
     async def preview(edit_id: str, name: str):
         """Bản xem trước (#107): cùng composition với bản xuất, dựng lại mỗi lần gọi nên luôn theo rev hiện tại."""
@@ -790,7 +866,21 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         if name in ('', 'index.html'):
             if not edit.clips:
                 raise HTTPException(404, 'Bản dựng chưa có clip')
-            return HTMLResponse(post_hf.preview_html(edit), headers={'Cache-Control': 'no-store'})
+            return HTMLResponse(post_hf.preview_html(edit, preview_mix(edit_id)), headers={'Cache-Control': 'no-store'})
+        if name == 'audio.m4a':  # #118: chờ trộn xong rồi trả bản trộn của bản dựng hiện tại
+            task = kick_mix(edit_id)
+            if task is not None:
+                await asyncio.shield(task)
+            now = mix_now(edit_id)
+            if now is None or not now[1].is_file():
+                raise HTTPException(503, 'Chưa trộn được tiếng xem trước: ' + (mix_failed.get(now[0], '') if now else ''))
+            return FileResponse(now[1], media_type='audio/mp4', headers={'X-Mix-Key': now[0]})
+        m = re.fullmatch(r'audio/([0-9a-f]{12})\.m4a', name)
+        if m:
+            path = folder(edit_id) / 'preview-audio' / f'{m[1]}.m4a'
+            if not path.is_file():
+                raise HTTPException(404, 'Bản trộn này đã bị dọn')
+            return FileResponse(path, media_type='audio/mp4')
         for i, c in enumerate(edit.clips):
             if name == post_hf.clip_name(i, c.src):
                 return FileResponse(source(c.src), media_type='video/mp4')

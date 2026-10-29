@@ -839,14 +839,20 @@ def clip_layer(edit, scale: float, audio: bool) -> tuple[list[str], list[str], f
     return markup, js, end
 
 
-def preview_media(edit) -> tuple[list[str], list[str], float]:
-    """Lớp nền xem trước (#107) không cần ffmpeg: clip_layer có tiếng + nhạc nền. Trả (markup, lệnh GSAP, độ dài)."""
-    return clip_layer(edit, DRAFT_SCALE, audio=True)
+def preview_media(edit, mix: str = '') -> tuple[list[str], list[str], float]:
+    """Lớp nền xem trước (#107) không cần ffmpeg. mix = đường dẫn bản trộn tiếng của bản xuất (#118): clip câm + một
+    <audio> bản trộn; '' = clip có tiếng + nhạc nền (đang trộn lần đầu, hoặc trộn lỗi). Trả (markup, lệnh GSAP, độ dài)."""
+    if not mix:
+        return clip_layer(edit, DRAFT_SCALE, audio=True)
+    markup, js, end = clip_layer(edit, DRAFT_SCALE, audio=False)
+    markup.append(f'<audio id="mix" data-start="0" data-duration="{num(end)}" data-track-index="5" data-volume="1" '
+                  f'src="{esc(mix)}"></audio>')
+    return markup, js, end
 
 
-def preview_html(edit) -> str:
+def preview_html(edit, mix: str = '') -> str:
     """index.html bản xem trước: cùng composition() với bản xuất, cỡ nháp 540×960, nền là clip gốc."""
-    markup, js, end = preview_media(edit)
+    markup, js, end = preview_media(edit, mix)
     return composition(edit, end, DRAFT_SCALE, lambda _: None, (markup, js))[0]
 
 

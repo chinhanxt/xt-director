@@ -320,6 +320,7 @@
     if (!reduce(job, ev)) return;
     const d = ev.data || {};
     if (ev.event === "op") window.PostTimeline?.onOp(d), lib()?.refresh();
+    if (ev.event === "audio") window.PostTimeline?.onAudio(d);
     if ((ev.event === "say" || ev.event === "step") && d.plan) window.PostTimeline?.setPlan(d.plan);
     if (ev.event === "say") reveal();
     if (ev.event === "render" || ev.event === "done") loadJobs();

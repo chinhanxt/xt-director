@@ -218,8 +218,10 @@ def test_preview_route_serves_html_clips_with_range_and_assets(api, clips):
     import audio_bed
     song = next(k for k in audio_bed.catalog() if k.startswith('music-'))
     assert client.post(f'/api/post/edits/{eid}/ops', json={'ops': [{'op': 'audio.set', 'music': song}]}).status_code == 200
-    assert f'<audio id="music" data-start="0"' in client.get(base).text and f'src="music/{song}"' in client.get(base).text
-    assert client.get(base + f'music/{song}').status_code == 200  # nhạc nền phát trong player
+    assert client.get(base + 'audio.m4a').status_code == 200  # #118: tiếng = bản trộn có nhạc của bản xuất
+    html = client.get(base).text
+    assert '<audio id="mix" data-start="0"' in html and f'src="music/{song}"' not in html
+    assert client.get(base + f'music/{song}').status_code == 200  # nghe thử nhạc vẫn được
     empty = client.post('/api/post/edits', json={'clips': []}).json()['id']
     assert client.get(f'/api/post/edits/{empty}/preview/').status_code == 404
 

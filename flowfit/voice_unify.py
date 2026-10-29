@@ -112,7 +112,7 @@ def remux(clip: Path, audio: np.ndarray, dst: Path):
     with tempfile.TemporaryDirectory() as tmp:
         wav = Path(tmp) / 'a.wav'
         write_wav(wav, audio)
-        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(clip), '-i', str(wav), '-map', '0:v', '-map', '1:a',
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(clip), '-i', str(wav), '-map', '0:v?', '-map', '1:a',
                         '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', str(dst)], check=True)
 
 
