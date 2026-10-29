@@ -10,7 +10,7 @@ const ctx = { t0: 1.5, end: 9, join: 1, style: "K02", caption_style: { style: "K
 
 test("resolve: hook thả ở 1,5 s → text.add t0 = mốc thả, t1 = t0 + dur", () => {
   assert.deepStrictEqual(L.resolve(item("chu-hook"), ctx), [
-    { op: "text.add", t0: 1.5, t1: 3.6, text: "Ai dáng nhỏ coi nè", pos: "top", style: { role: "hook" } },
+    { op: "text.add", t0: 1.5, t1: 3.6, text: "Ai dáng nhỏ coi nè", pos: "top", style: { role: "hook", preset: "H02", emph: "dáng nhỏ" } },
   ]);
   assert.strictEqual(L.resolve(item("chu-cta"), { ...ctx, t0: 8 })[0].t1, 9, "không vượt cuối video");
 });

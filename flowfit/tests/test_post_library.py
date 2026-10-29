@@ -113,7 +113,8 @@ def test_expand_use_like_dropping_a_tile():
                     {'op': 'caption.style', 'style': {'style': 'K01', 'accent': '#FF0000'}}]
     assert post_library.expand({'item': 'phu-de-k05'}, edit)[0] == {'op': 'caption.from_words', 'style': 'K05'}
     hook = post_library.expand({'item': 'chu-hook', 'at': 11.9, 'params': {'text': 'Váy lụa xanh', 'nope': 1}}, edit)
-    assert hook == [{'op': 'text.add', 't0': 11.5, 't1': 12.0, 'text': 'Váy lụa xanh', 'pos': 'top', 'style': {'role': 'hook'}}]
+    assert hook == [{'op': 'text.add', 't0': 11.5, 't1': 12.0, 'text': 'Váy lụa xanh', 'pos': 'top',
+                     'style': {'role': 'hook', 'preset': 'H02', 'emph': 'dáng nhỏ'}}]  # emph lệch câu: bản xuất tự nhấn lại
     assert post_library.expand({'item': 'noi-fade', 'at': 8.1}, edit) == [{'op': 'join.set', 'index': 1, 'type': 'fade'}]
     cta = post_library.expand({'item': 'chu-cta'}, edit)[0]  # CTA cuối, agent bỏ trống at: đặt sát cuối video
     assert (cta['t0'], cta['t1']) == (9.0, 12.0)

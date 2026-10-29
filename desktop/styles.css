@@ -1106,6 +1106,17 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 /* mẫu chữ (Chữ) */
 .tx { color: #fff; font-weight: 700; text-align: center; line-height: 1.1; font-size: 13px; }
 .tx.hook { -webkit-text-stroke: 3px #111; paint-order: stroke fill; font-size: 13px; }
+.tx.hook em { font-style: normal; color: var(--kara); }
+.tx.hook.h02 em { color: #111; -webkit-text-stroke: 0; background: var(--kara); padding: 0 3px; border-radius: 3px; }
+.tx.hook.h03 { font-size: 9px; letter-spacing: 0.04em; }
+.tx.hook.h03 em { display: block; font-size: 20px; font-weight: 800; line-height: 1; }
+.tx.hook.h04 { white-space: nowrap; -webkit-text-stroke: 0; background: #ff2d55; padding: 3px 8px; border-radius: 4px; transform: rotate(-3deg); }
+.tx.hook.h05 { letter-spacing: 0.04em; }
+.tx.hook.h06 { -webkit-text-stroke: 0; font-family: Georgia, serif; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.tx.hook.h06 em { color: #f2d27e; }
+.tx.hook.h07 { font-size: 20px; -webkit-text-stroke: 5px #111; text-shadow: 2px 3px 0 #ff2d55; transform: rotate(-2deg); }
+.tx.hook.h08 { -webkit-text-stroke: 0; font-size: 8px; letter-spacing: 0.14em; background: rgba(17, 17, 17, 0.45); padding: 4px 8px; border-radius: 6px; }
+.tx.hook.h08 em { display: block; font-family: Georgia, serif; font-size: 15px; letter-spacing: 0; color: #f3d9a4; }
 .tx.slam { font-size: 22px; letter-spacing: -0.02em; -webkit-text-stroke: 4px #111; paint-order: stroke fill; }
 .tx.pill { background: rgba(17, 17, 17, 0.75); padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; }
 .tx.pill.acc { color: var(--kara); }

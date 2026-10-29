@@ -21,7 +21,7 @@ cost: nhẹ
 ```json
 {"op": "clip.add", "src": "<src_clip_ket_qua>", "in": <t_dinh - 0.4>, "out": <t_dinh + 0.6>, "at": 0}
 {"op": "join.set", "index": 0, "type": "cut"}
-{"op": "text.add", "t0": 0.0, "t1": 1.0, "text": "<chữ hook kiểu kết quả trước>", "style": {"role": "hook", "block": "blur-in", "size": 96, "weight": 800}, "pos": "540,320"}
+{"op": "text.add", "t0": 0.0, "t1": 1.0, "text": "<chữ hook kiểu kết quả trước>", "pos": "top", "style": {"role": "hook", "preset": "H03", "emph": "<kết quả, vd gọn hẳn>"}}
 ```
 - Đoạn trích 0,8–1,2 s quanh khoảnh khắc đỉnh; sau đó cắt thẳng về clip 1 (đã R-cut-dead-air).
 - Schema chưa có cách tắt tiếng riêng một clip, nên chỉ chọn đoạn trích **không lời** (tiếng nền nhẹ chấp nhận được; nhạc phủ lên).
@@ -31,7 +31,7 @@ cost: nhẹ
 - Khi tới đúng chỗ kết quả ở cuối video, giữ bản đầy đủ (người xem đang chờ nó).
 
 ## HyperFrames
-Không cần khối ngoài chữ hook (`blur-in` hoặc `per-word-rise`).
+Không cần khối ngoài chữ hook: `H03` (hai cỡ chữ, kết quả là dòng chốt to) hoặc `H02`; xem `R-hook-text`.
 
 ## Kiểm tra sau khi làm
 - Khung 0 là khung kết quả đẹp nhất + chữ hook.

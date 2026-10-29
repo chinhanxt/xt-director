@@ -39,6 +39,8 @@ OPS_SPEC = """Thao tác hợp lệ (schema thật của server, mốc giờ tín
 - {"op": "caption.from_words", "style": "K01"}  (server tự nhóm chữ Whisper thành phụ đề)
 - {"op": "caption.set", "captions": [{"t0": s, "t1": s, "text": "...", "words": []}]} · {"op": "caption.style", "style": {...}}
 - {"op": "text.add", "t0": s, "t1": s, "text": "...", "style": {}, "pos": "top" | "center" | "bottom"}
+  hook: "pos": "top", "style": {"role": "hook", "preset": "H01".."H08", "emph": "<1-2 âm tiết sản phẩm / lợi ích có trong câu>"}
+  (kiểu theo mẫu / ngành hàng: recipes/R-hook-text.md; bỏ trống = H02 vệt dạ quang, không ghi size / toạ độ)
 - {"op": "text.update", "index": i, ...} · {"op": "text.remove", "index": i}
 - {"op": "fx.add", "t0": s, "t1": s, "block": "<tên khối motion.md>", "params": {}} · {"op": "fx.update", "index": i, ...} · {"op": "fx.remove", "index": i}
 - {"op": "audio.set", "music": "<id nhạc>", "volume_db": 0, "duck": true, "whoosh": false, "chime": false}

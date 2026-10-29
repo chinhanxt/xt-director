@@ -370,7 +370,7 @@ async function main() {
       assert.strictEqual(sent.length, 1);
       assert.strictEqual(sent[0].by, "user");
       const op = sent[0].ops[0];
-      assert.deepStrictEqual({ ...op, t0: undefined }, { op: "text.add", t0: undefined, t1: 2.1, text: "Ai dáng nhỏ coi nè", pos: "top", style: { role: "hook" } });
+      assert.deepStrictEqual({ ...op, t0: undefined }, { op: "text.add", t0: undefined, t1: 2.1, text: "Ai dáng nhỏ coi nè", pos: "top", style: { role: "hook", preset: "H02", emph: "dáng nhỏ" } });
       assert.ok(Math.abs(op.t0 - 0) <= FRAME + 1e-6, `t0 ${op.t0}`);
       assert.strictEqual(await ev(`return document.querySelector('#paTlTracks .tc.txt').textContent.trim()`), "Ai dáng nhỏ coi nè");
       assert.strictEqual(await ev(`return Boolean(document.querySelector('.lib-ghost, #paTlTracks .tc.drop.lib'))`), false);
