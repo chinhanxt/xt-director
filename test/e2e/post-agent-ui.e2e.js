@@ -345,6 +345,7 @@ async function main() {
       await ev(`document.querySelector('[data-pa-mode="nen"]').click()`);
       await ev(`document.querySelector('#btnPaNew').click()`);
       await waitFor(`document.querySelector('#postAgent').dataset.mode==='hien' && !window.PostAgent.state.job && document.querySelector('#btnPaManual')`);
+      await waitFor(`document.querySelector('#paLive').style.visibility==='hidden' && !document.querySelector('#paLiveEmpty').classList.contains('hidden')`); // không còn khung clip cũ
       await ev(`document.querySelector('#btnPaManual').click()`);
       await waitFor(`!document.querySelector('#postManual').classList.contains('hidden') && document.querySelector('#postAgent').classList.contains('hidden')`);
       await waitFor(`document.querySelectorAll('#postClipRows .pk-item').length===3`);

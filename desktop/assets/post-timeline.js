@@ -383,6 +383,8 @@
       src ? p.setAttribute("src", src) : p.removeAttribute("src");
     } else if (src && p.ready && Math.abs(p.currentTime - st.t) > (st.playing ? 0.25 : EPS)) p.seek(st.t);
     $("#paLiveEmpty").classList.toggle("hidden", Boolean(src));
+    p.style.visibility = src ? "" : "hidden"; // player giữ khung cuối sau khi bỏ src: "Video mới" không được hiện clip cũ
+    if (!src && !p.paused) p.pause();
   }
 
   function seek(t) {
