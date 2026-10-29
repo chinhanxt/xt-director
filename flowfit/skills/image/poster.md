@@ -61,5 +61,5 @@ One finished 4:5 sales poster, premium commercial design, single poster only, no
 ```
 
 ```text
-One finished 4:5 sales poster, single poster only. Hero: the man from reference image 1, keeping his face and short hair, holding the white running shoe from reference image 2 up at shoulder height toward the camera, shoe about half of the frame, sharp, logo visible. Headline area in the left column left as clean empty space and the bottom-right corner empty for a price, no text at all. Palette: warm sand background, white and grey from the shoe, one coral accent stripe. Key light from upper left, rim light on the shoe, 50mm lens at chest height, f/4. No extra logos, natural hands.
+One finished 4:5 sales poster, single poster only. Hero: the man from reference image 1, keeping his face and short hair, holding the white running shoe from reference image 2 up at shoulder height toward the camera, shoe about half of the frame, sharp, logo visible. Headline area in the left column left as clean empty space and the bottom-right corner empty for a price, no text at all. Palette: warm sand background, white and grey from the shoe, one coral accent band. Key light from upper left, rim light on the shoe, 50mm lens at chest height, f/4. No extra logos, natural hands.
 ```
