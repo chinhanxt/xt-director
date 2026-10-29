@@ -16,26 +16,47 @@ ROOT = Path(__file__).resolve().parents[1]
 MOCKUP_IDS = {"combo", "sheet", "look", "thumb", "frame", "bg", "psheet", "studio", "flat", "detail", "poster",
               "banner", "info"}
 
-# agy giả: lệnh generate_image thì chép ảnh mẫu thành result.png trong cwd; lệnh viết prompt / tự kiểm thì trả
-# lần lượt từng câu trong writer.json / check.json.
+# agy giả: lệnh generate_image thì chép ảnh mẫu thành result.png trong cwd (FAKE_GEN_FAIL lần đầu: không file, trả
+# câu FAKE_GEN_REPLY); lệnh viết prompt / tự kiểm thì trả lần lượt từng câu trong writer.json / check.json.
+# --input-format stream-json: phiên giữ sẵn (#142), ảnh đọc từ khối "# ĐƯỜNG DẪN ẢNH" (đường dẫn tuyệt đối).
 FAKE_AGY = f"""#!{sys.executable}
-import json, os, shutil, sys, time
+import json, os, re, shutil, sys, time
 folder = os.environ["FAKE_AGY_DIR"]
-prompt = sys.argv[sys.argv.index("-p") + 1]
-kind = "gen" if "IMAGE PROMPT:" in prompt else "check" if "TỰ KIỂM" in prompt else "writer"
 calls = os.path.join(folder, "calls.jsonl")
-seen = [json.loads(l) for l in open(calls)] if os.path.exists(calls) else []
-n = sum(1 for c in seen if c["kind"] == kind)
-with open(calls, "a") as f:
-    f.write(json.dumps({{"kind": kind, "model": sys.argv[sys.argv.index("--model") + 1], "prompt": prompt,
-                        "files": sorted(os.listdir(".")), "pid": os.getpid()}}) + "\\n")
-if kind == "gen":
-    time.sleep(float(os.environ.get("FAKE_AGY_SLOW") or 0))
-    shutil.copy(os.environ["FAKE_IMG"], "result.png")
-    print(json.dumps({{"status": "SUCCESS", "response": "done"}}))
+model = sys.argv[sys.argv.index("--model") + 1]
+
+def answer(prompt, files, mode):
+    kind = "gen" if "IMAGE PROMPT:" in prompt else "check" if "TỰ KIỂM" in prompt else "writer"
+    seen = [json.loads(l) for l in open(calls)] if os.path.exists(calls) else []
+    n = sum(1 for c in seen if c["kind"] == kind)
+    with open(calls, "a") as f:
+        f.write(json.dumps({{"kind": kind, "model": model, "prompt": prompt, "files": files, "pid": os.getpid(),
+                            "mode": mode}}) + "\\n")
+    if kind == "gen":
+        time.sleep(float(os.environ.get("FAKE_AGY_SLOW") or 0))
+        if n < int(os.environ.get("FAKE_GEN_FAIL") or 0):
+            return os.environ.get("FAKE_GEN_REPLY", "done")
+        shutil.copy(os.environ["FAKE_IMG"], "result.png")
+        return "done"
+    if kind == "writer":
+        time.sleep(float(os.environ.get("FAKE_WRITER_SLOW") or 0))
+    replies = json.load(open(os.path.join(folder, kind + ".json")))
+    return replies[min(n, len(replies) - 1)]
+
+if "-p" in sys.argv:
+    text = answer(sys.argv[sys.argv.index("-p") + 1], sorted(os.listdir(".")), "oneshot")
+    print(json.dumps({{"status": "SUCCESS", "response": text}}))
     sys.exit(0)
-replies = json.load(open(os.path.join(folder, kind + ".json")))
-print(json.dumps({{"status": "SUCCESS", "response": replies[min(n, len(replies) - 1)]}}))
+assert sys.argv[sys.argv.index("--agent") + 1] == "viewer"
+for line in sys.stdin:
+    prompt = json.loads(line)["message"]["content"]
+    if prompt == "ok":
+        text = "ok"
+    else:
+        found = re.findall(r"^- `([^`]+)`: (/.+)$", prompt, re.M)
+        assert found and all(os.path.isfile(path) for _, path in found), found
+        text = answer(prompt, sorted(name for name, _ in found), "session")
+    print(json.dumps({{"event": "result", "result": {{"status": "SUCCESS", "response": text}}}}), flush=True)
 """
 
 
@@ -84,6 +105,9 @@ def api(monkeypatch, tmp_path):
     monkeypatch.setattr(module.AI, "AGY_BIN", str(agy))
     monkeypatch.setenv("FAKE_AGY_DIR", str(tmp_path))
     monkeypatch.setenv("FAKE_IMG", str(img))
+    monkeypatch.setenv("CLOUD_CODE_URL", "http://127.0.0.1:9")  # agy_env không dò proxy thật
+    monkeypatch.setenv("FLOWFIT_AGY_SESSION", "0")  # mặc định lệnh agy một lần; test phiên giữ sẵn tự bật
+    monkeypatch.setattr(sys.modules["agy_session"], "_sessions", {})
 
     def respond(kind: str, *replies):
         (tmp_path / f"{kind}.json").write_text(json.dumps(list(replies)))
@@ -337,3 +361,133 @@ async def test_cancel_job_kills_agy_and_emits_cancelled(api, monkeypatch):
             raise AssertionError(f"agy {pid} vẫn chạy")
     index = module.DATA / "images" / "index.json"
     assert not index.exists() or json.loads(index.read_text()) == []
+
+
+# ─── #142: báo rõ khi công cụ ảnh từ chối, thang lùi, viết prompt qua phiên giữ sẵn ───────────────────────────
+
+REFUSAL = "I can't create this image: it shows a real person in swimwear, which goes against the safety policy."
+LOOK = [{"role": "char", "path": "/files/uploads/model.jpg"},
+        {"role": "outfit", "path": "/files/uploads/pants-worn.jpg", "mode": "product"}]
+
+
+def image_gen():
+    return sys.modules["image_gen"]
+
+
+@pytest.mark.asyncio
+async def test_refusal_without_file_shows_vietnamese_error_with_quote_and_tries_the_ladder(api, monkeypatch):
+    module, client, respond, calls = api
+    monkeypatch.setenv("FAKE_GEN_FAIL", "9")
+    monkeypatch.setenv("FAKE_GEN_REPLY", REFUSAL)
+    async with client:
+        r = await client.post("/api/images/jobs", json={"template": "look", "inputs": LOOK, "prompt": "Lookbook."})
+        events = await wait_job(module, r.json()["job"]["id"])
+    [card] = [e["data"] for e in events if e["event"] == "error" and "i" in e["data"]]
+    assert card["kind"] == "refusal" and card["quote"] == REFUSAL
+    assert "Công cụ ảnh từ chối" in card["error"] and f"«{REFUSAL}»" in card["error"]
+    assert "Đã lùi bậc 1 và bậc 2 vẫn không có ảnh" in card["error"]
+    assert events[-1]["event"] == "error" and "Công cụ ảnh từ chối" in events[-1]["data"]["error"]
+    steps = [e["data"] for e in events if e["event"] == "step" and e["data"].get("phase") == "fallback"]
+    assert [s["fallback"] for s in steps] == [1, 2] and steps[0]["quote"] == REFUSAL
+    assert "Lùi bậc 1" in steps[0]["text"] and "Công cụ ảnh từ chối" in steps[0]["error"]
+    assert len(calls("gen")) == 3 and calls("check") == []
+
+
+@pytest.mark.asyncio
+async def test_sensitive_refusal_runs_step_one_without_the_real_person_and_records_it(api, monkeypatch):
+    module, client, respond, calls = api
+    monkeypatch.setenv("FAKE_GEN_FAIL", "1")
+    monkeypatch.setenv("FAKE_GEN_REPLY", REFUSAL)
+    respond("check", check_reply(1))
+    async with client:
+        r = await client.post("/api/images/jobs", json={"template": "look", "inputs": LOOK, "prompt": "Lookbook.",
+                                                        "sensitive": True})
+        events = await wait_job(module, r.json()["job"]["id"])
+    assert events[-1]["event"] == "done", events
+    first, step1 = calls("gen")
+    assert {"ref-1.jpg", "ref-2.jpg"} <= set(first["files"])
+    assert "ref-2.jpg" not in step1["files"] and "ref-1.jpg" in step1["files"]  # chỉ còn ảnh trang phục, đánh số lại
+    assert "keep this exact person" not in step1["prompt"] and "Reference image 1 = outfit" in step1["prompt"]
+    assert "fictional adult woman" in step1["prompt"] and "Everyone in the image is an adult" in step1["prompt"]
+    assert "reference images, in this order: ref-1.jpg." in step1["prompt"]
+    [image] = [e["data"] for e in events if e["event"] == "image"]
+    assert image["fallback"] == 1 and image["image"]["fallback"] == 1
+    assert image["image"]["inputs"] == [{"n": 1, "role": "outfit", "mode": "product", "path": LOOK[1]["path"]}]
+    [check] = calls("check")
+    assert "model.jpg" not in json.dumps(check) and [c["n"] for c in image["checks"]] == [0, 1]
+    [fb] = [e["data"] for e in events if e["event"] == "step" and e["data"].get("phase") == "fallback"]
+    assert fb["fallback"] == 1 and "Công cụ ảnh từ chối" in fb["error"]
+
+
+@pytest.mark.asyncio
+async def test_no_file_without_refusal_is_a_tool_error_and_does_not_fall_back(api, monkeypatch):
+    module, client, respond, calls = api
+    monkeypatch.setenv("FAKE_GEN_FAIL", "9")
+    async with client:
+        r = await client.post("/api/images/jobs", json={"template": "look", "inputs": LOOK, "prompt": "Lookbook."})
+        events = await wait_job(module, r.json()["job"]["id"])
+    [card] = [e["data"] for e in events if e["event"] == "error" and "i" in e["data"]]
+    assert card["kind"] == "tool" and "không trả file ảnh" in card["error"] and "«done»" in card["error"]
+    assert len(calls("gen")) == 1
+    G = image_gen()
+    timeout = G.no_image_error("AGYXT quá thời gian", failed=True)
+    assert timeout.kind == "timeout" and "quá giờ" in str(timeout)
+    assert not G.ladder_on(timeout, True) and G.ladder_on(G.no_image_error("done"), True)
+    assert not G.ladder_on(G.no_image_error("done"), False)
+    assert G.no_image_error("Xin lỗi, tôi không thể tạo ảnh này vì chính sách an toàn.").kind == "refusal"
+    quota = G.no_image_error("Failed to generate image due to quota exhaustion: 429 RESOURCE_EXHAUSTED - You have "
+                             "exhausted your capacity on this model.")
+    assert quota.kind == "quota" and "hết lượt" in str(quota) and not G.ladder_on(quota, True)
+
+
+def test_fallback_scenes_follow_swimwear_rules():
+    sys.path.insert(0, str(ROOT))
+    import director
+    import image_gen as G
+    texts = [G.block("fallback-model"), G.block("fallback-mannequin"), *G.block_map("fallback-who").values()]
+    assert director.refusal_words(*texts, group="swimwear") == []
+    assert "{who}" in G.block("fallback-model") and "ghost mannequin" in G.block("fallback-mannequin")
+
+
+@pytest.mark.asyncio
+async def test_writer_goes_through_one_warm_session_for_many_prompts(api, monkeypatch):
+    module, client, respond, calls = api
+    monkeypatch.setenv("FLOWFIT_AGY_SESSION", "1")
+    monkeypatch.setattr(sys.modules["agy_session"], "VIEWER_TURNS", 20)
+    respond("writer", WRITER)
+    S = sys.modules["agy_session"]
+    try:
+        async with client:
+            assert (await client.post("/api/images/warm")).json() == {"ok": True}
+            outs = [await client.post("/api/images/prompt", json={"inputs": FOUR_ROLES}) for _ in range(3)]
+    finally:
+        await asyncio.gather(*image_gen()._background, return_exceptions=True)
+        await S.close_all()
+    assert all(o.status_code == 200 for o in outs), outs[0].text
+    writers = calls("writer")
+    assert len(writers) == 3 and {w["mode"] for w in writers} == {"session"}
+    assert len({w["pid"] for w in writers}) == 1  # một tiến trình agy cho nhiều lần viết
+    assert writers[0]["files"] == ["ref-1.jpg", "ref-2.jpg", "ref-3.jpg", "ref-4.jpg", "ref-5.jpg"]
+    assert writers[0]["model"] == image_gen().WRITER_MODEL and outs[0].json()["summary_vi"].startswith("Giữ mặt ảnh 1")
+
+
+@pytest.mark.asyncio
+async def test_slow_writer_falls_back_to_template_prompt_and_says_so(api, monkeypatch):
+    module, client, respond, calls = api
+    monkeypatch.setattr(image_gen(), "WRITER_DEADLINE", 0.5)
+    monkeypatch.setenv("FAKE_WRITER_SLOW", "5")
+    respond("writer", WRITER)
+    respond("check", check_reply(2))
+    async with client:
+        r = await client.post("/api/images/prompt", json={"template": "look", "inputs": LOOK, "note": "nền biển"})
+        job = await client.post("/api/images/jobs", json={"template": "look", "inputs": LOOK})
+        events = await wait_job(module, job.json()["job"]["id"])
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["fallback"] is True and "quá 0.5 giây" in out["notice"] and "prompt dựng sẵn" in out["notice"]
+    assert out["prompt"].startswith("Reference image 1 = character") and "Fashion lookbook triptych" in out["prompt"]
+    assert "[" not in out["prompt"] and "warm beige seamless studio" in out["prompt"] and "nền biển" in out["prompt"]
+    assert out["seconds"] < 3
+    [written] = [e["data"] for e in events if e["event"] == "step" and e["data"].get("prompt")]
+    assert written["phase"] == "write" and written["fallback"] is True and "prompt dựng sẵn" in written["text"]
+    assert events[-1]["event"] == "done"
