@@ -18,6 +18,7 @@ const OUT = outArg ? path.resolve(outArg) : null;
 const W = 1520;
 const H = 930;
 const CHROME = process.env.CHROME_BIN || "google-chrome";
+process.env.POST_AUTO_ANALYZE ??= "0"; // #140: --real không chạy Whisper ngầm cùng lúc Chrome headless
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function makeClip(file, seconds, color) {

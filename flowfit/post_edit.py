@@ -10,6 +10,7 @@ API (gắn vào router /api/post của post_render):
   POST /edits · GET /edits/{id} · POST /edits/{id}/ops · POST /edits/{id}/events (say | step của agent)
   GET  /edits/{id}/stream (SSE: op, say, step, render, done, error) · POST /edits/{id}/render · GET /jobs
   POST /edits/{id}/analyze (job nền: Whisper + auto-editor, #79) · GET /edits/{id}/analysis (analysis.json)
+    #140: tạo bản dựng có clip / clip.add tự chạy job này ở nền (POST_AUTO_ANALYZE=0 để tắt), chỉ cho clip mới
   GET  /edits/{id}/preview/ (#107): index.html bản dựng hiện tại cho <hyperframes-player> + clip, nhạc, font, khối
   GET  /edits/{id}/preview/audio.m4a (#118): tiếng xem trước = bản trộn của bản xuất (chờ trộn xong nếu chưa có)
   POST/GET /edits/{id}/chat · POST /edits/{id}/cancel (agent dựng qua chat, #81: post_agent.py)
@@ -20,6 +21,7 @@ import asyncio
 import hashlib
 import itertools
 import json
+import os
 import re
 import time
 import traceback
@@ -583,6 +585,7 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
     tasks: set = set()
     mixing: dict[str, asyncio.Task] = {}  # bản dựng → việc trộn tiếng xem trước đang chạy
     mix_failed: dict[str, str] = {}  # băm → lỗi: xem trước quay về tiếng clip
+    analyzing: dict[str, asyncio.Task] = {}  # bản dựng → job phân tích đang chạy (#140: tin chat chờ đúng job này)
 
     for path in root.glob('*/render-*/job.json'):  # dịch vụ vừa khởi động: job đang dở không còn ai chạy
         job = json.loads(path.read_text())
@@ -635,6 +638,8 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         write_json(f / 'base.json', dump(edit))
         write_json(f / 'edit.json', dump(edit))
         (f / 'ops.jsonl').touch()
+        if edit.clips:
+            auto_analyze(edit.id)
         return dump(edit)
 
     @router.get('/edits/{edit_id}')
@@ -693,6 +698,8 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         log = log_of(edit_id)
         for op, state in done:
             log.emit('op', {'rev': state['rev'], 'op': op.model_dump(by_alias=True), 'edit': state, 'by': by, **extra})
+        if any(isinstance(op, ClipAdd) for op, _ in done):
+            auto_analyze(edit_id)
         return done[-1][1]
 
     @router.post('/edits/{edit_id}/ops')
@@ -763,31 +770,57 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         job, _ = start_render(edit_id, 'draft' if opts and opts.draft else 'final')
         return {'id': job['id'], 'status': job['status']}
 
-    async def analyze_job(edit_id: str, sources: list[Path], srcs: list[str], log: Events):
+    async def analyze_job(edit_id: str, sources: list[Path], srcs: list[str], log: Events) -> bool:
         import post_analyze
-        loop = asyncio.get_running_loop()
-
-        def say(text: str):
-            loop.call_soon_threadsafe(log.emit, 'step', {'text': text})
-
+        # chạy lặng (#140): bước "Đang chép lời…" không vào khung chat; lượt chat cần lời thoại tự báo khi phải chờ
         async with lock:  # chung khoá với render: một job nặng một lúc
             try:
                 result = await asyncio.to_thread(post_analyze.analyze_edit, sources, srcs,
-                                                 folder(edit_id) / 'analysis.json', say)
+                                                 folder(edit_id) / 'analysis.json', lambda text: None)
                 log.emit('done', {'analysis': True, 'clips': len(result['clips'])})
+                return True
             except Exception as exc:
                 traceback.print_exc()
                 log.emit('error', {'analysis': True, 'error': str(exc)[-400:]})
+                return False
 
-    def start_analyze(edit_id: str) -> asyncio.Task:
+    def analysed(edit_id: str) -> bool:
+        """analysis.json có đủ mọi clip (theo nguồn) của bản dựng hiện tại."""
+        path = folder(edit_id) / 'analysis.json'
+        have = {c.get('src') for c in json.loads(path.read_text()).get('clips', [])} if path.is_file() else set()
+        return {c.src for c in load(edit_id).clips} <= have
+
+    async def analyze_loop(edit_id: str, force: bool):
+        """Phân tích tới khi analysis.json đủ mọi clip hiện tại (clip thêm trong lúc chạy thì chạy tiếp cho nó);
+        post_analyze.analyze_edit dùng lại kết quả của file đã phân tích nên chỉ clip mới qua Whisper."""
+        while force or not analysed(edit_id):
+            force = False
+            srcs = [c.src for c in load(edit_id).clips]
+            try:
+                sources = [source(s) for s in srcs]
+            except HTTPException as exc:
+                log_of(edit_id).emit('error', {'analysis': True, 'error': str(exc.detail)})
+                return
+            if not srcs or not await analyze_job(edit_id, sources, srcs, log_of(edit_id)):
+                return
+
+    def start_analyze(edit_id: str, force: bool = True) -> asyncio.Task:
+        """Job phân tích của bản dựng: đang chạy thì trả đúng job đó (không chạy lại). force=False: đã đủ thì xong ngay."""
         edit = load(edit_id)
         if not edit.clips:
             raise HTTPException(422, 'Bản dựng chưa có clip nào')
-        srcs = [c.src for c in edit.clips]
-        task = asyncio.create_task(analyze_job(edit_id, [source(s) for s in srcs], srcs, log_of(edit_id)))
-        tasks.add(task)
-        task.add_done_callback(tasks.discard)
+        for c in edit.clips:
+            source(c.src)  # thiếu file nguồn: báo ngay cho POST /analyze như trước
+        task = analyzing.get(edit_id)
+        if task is None or task.done():
+            task = analyzing[edit_id] = asyncio.create_task(analyze_loop(edit_id, force))
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
         return task
+
+    def auto_analyze(edit_id: str):
+        if os.environ.get('POST_AUTO_ANALYZE', '1') != '0':
+            start_analyze(edit_id, force=False)
 
     @router.post('/edits/{edit_id}/analyze')
     async def analyze(edit_id: str):
@@ -902,4 +935,4 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
     import post_agent
     post_agent.register(router, root, post_agent.Hooks(folder=folder, load=load, log_of=log_of, plan=plan,
                                                        commit=commit, start_render=start_render,
-                                                       start_analyze=start_analyze, data=data))
+                                                       start_analyze=start_analyze, analysed=analysed, data=data))
