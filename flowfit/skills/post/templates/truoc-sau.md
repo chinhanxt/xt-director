@@ -1,8 +1,13 @@
 ---
 id: truoc-sau
 name: Trước / sau (đồ vật, trang phục)
+area: hau-ky
+description: Mẫu trước / sau: so sánh hai trạng thái thật của đồ vật hoặc trang phục (bừa/gọn, gấp/mở, đồ thường/đồ mới) bằng vạch quét chia đôi. Chỉ dùng khi footage có đủ cả hai trạng thái; không dùng trên da.
+triggers: trước sau, so sánh trước và sau, bừa với gọn, vạch quét chia đôi, before after, comparison
+inputs: cặp clip hai trạng thái cùng góc máy
+outputs: kế hoạch dựng 2–3 clip ~16 s: nhãn Trước / Sau, fx.add vạch quét
+examples: làm video trước sau cái tủ này | so sanh truoc va sau khi xep gon | ghép 2 clip kiểu before after
 category: Kinh doanh
-desc: So sánh hai trạng thái thật của đồ vật hoặc trang phục (bừa/gọn, gấp/mở, đồ thường/đồ mới) bằng vạch quét chia đôi. Chỉ dùng khi footage thật sự có cả hai trạng thái.
 duration_hint: 12-22
 fits_skills: [sale, thu-do, san-pham]
 ---

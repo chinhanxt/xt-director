@@ -1,7 +1,12 @@
 ---
 id: duck-tinh-chinh
 name: Tinh chỉnh tự hạ nhạc (ducking)
-when: Nghe nhạc "bơm" lên xuống, nuốt chữ đầu câu, hoặc không trồi lên ở khoảng nghỉ dài.
+area: hau-ky
+description: Chỉnh tự hạ nhạc khi có lời: sửa nhạc bơm lên xuống, nuốt chữ đầu câu, hoặc không trồi lên ở khoảng nghỉ dài. Dùng khi nghe bản nháp thấy nhạc nhấp nhô hay che lời.
+triggers: ducking, nhạc bơm, nhạc nhấp nhô, nhạc nuốt chữ, tự hạ nhạc, sidechain
+inputs: bản nháp, mốc lời từng clip
+outputs: audio.set duck, volume_db
+examples: nhạc cứ to nhỏ lên xuống khó chịu | nhac nuot chu dau cau | chỗ không nói sao nhạc vẫn nhỏ
 ---
 
 # Tinh chỉnh ducking

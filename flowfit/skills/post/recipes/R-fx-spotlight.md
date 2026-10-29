@@ -1,8 +1,13 @@
 ---
 id: R-fx-spotlight
 name: Spotlight sản phẩm (làm tối xung quanh)
+area: hau-ky
+description: Spotlight sản phẩm: làm tối nền xung quanh 1,5–2,5 s để kéo mắt về sản phẩm nhỏ giữa bối cảnh rối. Dùng khi bếp, phòng nhiều đồ làm sản phẩm chìm, đúng lúc lời giới thiệu sản phẩm / tính năng.
+triggers: làm tối xung quanh, rọi đèn vào sản phẩm, nổi bật sản phẩm, nền rối quá, spotlight, vignette focus
+inputs: vị trí sản phẩm (track.json nếu vật di chuyển), mốc lời giới thiệu
+outputs: thao tác `fx.add` (spotlight theo vị trí sản phẩm)
+examples: làm tối xung quanh cho nổi cái nồi | nen roi qua khong thay san pham | rọi đèn vô cái máy xay chút
 category: retention
-when: Bối cảnh rối (bếp, phòng nhiều đồ) làm sản phẩm chìm, cần kéo mắt về sản phẩm 1,5–2,5 s
 cost: vừa
 ---
 

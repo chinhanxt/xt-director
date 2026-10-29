@@ -1,8 +1,13 @@
 ---
 id: R-text-arrow-product
 name: Mũi tên chỉ sản phẩm / chi tiết
+area: hau-ky
+description: Mũi tên chỉ đúng chi tiết sản phẩm đang có trong khung (cổ áo, khoá, đế giày, vòi xịt) khi lời nhắc tới nó. Dùng khi vật gần như đứng yên (lệch dưới 200 px) trong lúc mũi tên hiện.
+triggers: mũi tên chỉ vào, chỉ vào cái khoá, chỉ chỗ này nè, mũi tên sản phẩm, pointer arrow, callout arrow
+inputs: mốc lời nhắc chi tiết, vị trí chi tiết (track.json nếu cần)
+outputs: thao tác `fx.add` (mũi tên), `text.add` (chữ ngắn kèm, nếu có)
+examples: thêm mũi tên chỉ cái khoá túi | chi vao de giay luc noi | chỗ cổ áo cho cái mũi tên vô
 category: text
-when: Lời nói tới một chi tiết cụ thể đang có trong khung (cổ áo, khoá, đế giày, vòi xịt) và vật di chuyển dưới 200 px trong đoạn
 cost: nhẹ
 ---
 

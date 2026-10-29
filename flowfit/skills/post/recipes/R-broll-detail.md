@@ -1,8 +1,13 @@
 ---
 id: R-broll-detail
 name: Chèn B-roll chi tiết khi lời nói về chi tiết
+area: hau-ky
+description: Chèn đoạn B-roll cận chi tiết (chất vải, đường may, khoá, kết cấu kem) đè lên khung người nói, giữ nguyên tiếng. Dùng khi lời nói nhắc tới một chi tiết mà hình đang là người nói, hoặc cần che jump cut sau khi cắt lặng / bỏ câu lặp.
+triggers: chèn b-roll, cảnh cận chi tiết, cho thấy chất vải, đè hình minh hoạ, che jump cut bằng b-roll, b-roll, cutaway, insert shot
+inputs: lời chép có từ chỉ chi tiết + mốc giây, clip/đoạn footage cho thấy đúng chi tiết đó
+outputs: thao tác `broll.add` (đoạn chèn t0–t1, tiếng clip chính giữ nguyên)
+examples: chỗ nói vải dày chèn cảnh cận vải vô | che chỗ nhảy hình bằng cảnh đường may | them broll chi tiet khoa tui
 category: retention
-when: Lời nói tới một chi tiết (chất vải, đường may, khoá, kết cấu kem) mà khung đang là người nói
 cost: vừa
 ---
 

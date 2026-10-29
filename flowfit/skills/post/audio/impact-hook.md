@@ -1,7 +1,12 @@
 ---
 id: impact-hook
 name: Điểm nhấn âm thanh cho hook
-when: Hook chữ đập (K05, chữ một–hai từ) ở 1,5 giây đầu, nhất là sale và không thoại.
+area: hau-ky
+description: Điểm nhấn âm thanh (tiếng đập, bùm) khi chữ hook đập vào 1,5 giây đầu. Dùng khi hook chữ 1–2 từ chưa có lời, nhất là sale và video không thoại.
+triggers: tiếng đập hook, tiếng bùm đầu video, nhấn âm hook, impact, hit sfx, boom
+inputs: chữ hook 0–1,5 s, thời điểm lời đầu tiên
+outputs: audio.set music vào ngay giây 0 (impact riêng khi có B1)
+examples: đầu video cho tiếng bùm cho mạnh | them tieng dap luc hien chu hook | hook nghe nhạt quá
 ---
 
 # Điểm nhấn cho hook

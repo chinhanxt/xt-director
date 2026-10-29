@@ -1,8 +1,13 @@
 ---
 id: sale-chot-don
 name: Sale / flash chốt đơn
+area: hau-ky
+description: Mẫu sale chốt đơn: nỗi đau → giải pháp → bằng chứng → hành động, nhịp nhanh, chữ đập ở hook và chốt, khung giá chỉ khi chinhan đưa giá, CTA rõ có cha-ching. Dùng khi luồng sale hoặc chinhan nói chốt đơn, deal.
+triggers: chốt đơn, flash sale, video bán hàng, deal sốc, giảm giá, sale, hard sell
+inputs: clip sản phẩm, giá / ưu đãi nguyên văn (nếu có)
+outputs: kế hoạch dựng: text.add hook / khung giá, CTA, audio.set chime
+examples: dựng video sale chốt đơn | lam video flash sale gia 99k | edit clip này kiểu bán hàng mạnh
 category: Kinh doanh
-desc: Nỗi đau → giải pháp → bằng chứng → hành động, nhịp nhanh, chữ đập ở hook và chốt, khung giá chỉ khi chinhan đưa giá, CTA rõ với cha-ching.
 duration_hint: 12-25
 fits_skills: [sale, san-pham, thu-do]
 ---

@@ -1,7 +1,12 @@
 ---
 id: tat-tieng
 name: Clip tắt tiếng (audio_mode off)
-when: Clip câm hoặc chỉ có tiếng môi trường rất nhỏ; cần nhạc + lớp tiếng phòng để không nghe như mất tiếng.
+area: hau-ky
+description: Lấp clip câm hoặc gần câm bằng nhạc dài hơn video và lớp tiếng phòng để không nghe như mất tiếng. Dùng khi chạy chế độ Tắt tiếng hoặc clip gốc không có track âm thanh.
+triggers: tắt tiếng, clip câm, mất tiếng, video không có tiếng, mute, silent clip
+inputs: clip câm / không track âm thanh
+outputs: audio.set music, duck false, whoosh false, chime false
+examples: clip này bị câm, thêm nhạc vào | tat tieng clip goc | video mất tiếng hết rồi
 ---
 
 # Clip tắt tiếng

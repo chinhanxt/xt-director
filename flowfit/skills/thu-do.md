@@ -1,8 +1,13 @@
 ---
 id: thu-do
 name: Thử đồ / Thay đồ
+area: dao-dien
 category: Thời trang
-desc: KOC mặc thử khoe phom, độ rủ, chất vải trên người thật; có chế độ "chớp mắt đổi đồ" (match cut). Hợp váy, áo, quần, set đồ.
+description: KOC mặc thử khoe phom, độ rủ, chất vải trên người thật; có chế độ "chớp mắt đổi đồ" (match cut). Hợp váy, áo, quần, set đồ.
+triggers: thử đồ, thay đồ, mặc thử, thử váy, đổi đồ, chớp mắt đổi đồ, xoay vòng khoe phom, try on, outfit change, outfit transition
+inputs: brief người dùng + ảnh sản phẩm (và ảnh người mẫu nếu có)
+outputs: storyboard các cảnh theo chủ đề: purpose, video_prompt, end_state, lời thoại
+examples: làm clip thử váy xoay vòng | thu do 3 bo, chop mat doi do | mặc thử quần jean khoe phom
 default_scenes: 3
 allow_match_cut: true
 ---

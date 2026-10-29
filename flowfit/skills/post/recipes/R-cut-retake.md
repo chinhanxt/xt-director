@@ -1,8 +1,13 @@
 ---
 id: R-cut-retake
 name: Bỏ câu nói vấp / câu lặp / tiếng ừm à
+area: hau-ky
+description: Bỏ câu nói vấp, câu lặp (nói lại lần hai) và tiếng ừm / à dài trên 0,4 s, giữ lần nói tốt nhất. Dùng khi lời chép có cụm lặp liền nhau, câu bỏ dở rồi nói lại.
+triggers: bỏ câu nói vấp, câu bị lặp, bỏ ừm à, nói lại hai lần, cắt chỗ nói hỏng, retake, filler words, stutter
+inputs: lời chép whisper có mốc từ, cụm lặp / ừm à
+outputs: thao tác `clip.cut_ranges`, `caption.from_words` (dựng lại phụ đề)
+examples: chỗ chị nói lặp 2 lần bỏ 1 | bo may tieng um a di | câu đầu nói vấp cắt giùm
 category: cut
-when: Lời chép có cụm lặp liền nhau, câu bỏ dở rồi nói lại, hoặc ừm/à dài trên 0,4 s
 cost: nhẹ
 ---
 

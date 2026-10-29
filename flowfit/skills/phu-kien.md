@@ -1,8 +1,13 @@
 ---
 id: phu-kien
 name: Review phụ kiện
+area: dao-dien
 category: Phụ kiện
-desc: Túi, kính, trang sức, mũ, đồng hồ — đeo hoặc cầm trên người, đưa lại gần cho ánh sáng lướt qua chất liệu, rồi lùi lại phối với outfit.
+description: Túi, kính, trang sức, mũ, đồng hồ — đeo hoặc cầm trên người, đưa lại gần cho ánh sáng lướt qua chất liệu, rồi lùi lại phối với outfit. Dùng khi sản phẩm là phụ kiện đeo hoặc cầm trên người.
+triggers: phụ kiện, túi xách, kính mát, trang sức, dây chuyền, bông tai, đồng hồ, mũ nón, accessories, jewelry
+inputs: brief người dùng + ảnh sản phẩm (và ảnh người mẫu nếu có)
+outputs: storyboard các cảnh theo chủ đề: purpose, video_prompt, end_state, lời thoại
+examples: quay review cái túi xách da này | khoe dây chuyền bạc lấp lánh dưới nắng | review kinh mat phoi voi outfit
 default_scenes: 3
 allow_match_cut: false
 ---

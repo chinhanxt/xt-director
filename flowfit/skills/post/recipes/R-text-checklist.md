@@ -1,8 +1,13 @@
 ---
 id: R-text-checklist
 name: Danh sách 2–3 điểm đã thấy (checklist)
+area: hau-ky
+description: Danh sách 2–3 điểm đã chứng minh bằng hình trong video (phom, túi trong, có size M) hiện từng dòng có dấu tích ở beat tổng kết. Dùng khi trước CTA cần tóm ý, hoặc video không thoại cần chữ thay lời.
+triggers: tóm tắt ưu điểm, liệt kê 3 ý, danh sách có dấu tích, gạch đầu dòng, checklist, bullet list, recap
+inputs: 2–3 ý sản phẩm đã có hình chứng minh, mốc beat tổng kết
+outputs: thao tác `text.add` (từng dòng), `fx.add` (dấu tích)
+examples: trước khi chốt liệt kê 3 ý chính | them checklist uu diem o cuoi | tóm lại mấy điểm hay của cái nồi
 category: text
-when: Beat tổng kết có 2–3 ý sản phẩm đã được chứng minh bằng hình trong video
 cost: nhẹ
 ---
 

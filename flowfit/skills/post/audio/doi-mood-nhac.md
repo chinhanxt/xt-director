@@ -1,7 +1,12 @@
 ---
 id: doi-mood-nhac
 name: Đổi mood nhạc giữa video (nỗi đau → giải pháp)
-when: Mẫu sale-chot-don, truoc-sau: hook nỗi đau vài giây đầu với nhạc căng, rồi sang nhạc tươi khi sản phẩm giải quyết.
+area: hau-ky
+description: Đổi nhạc giữa video: nhạc căng ở hook nỗi đau, sang nhạc tươi khi sản phẩm giải quyết. Hợp kịch bản nỗi đau → giải pháp (sale-chot-don, truoc-sau) có điểm lật rõ trên hình.
+triggers: đổi nhạc giữa video, nhạc căng rồi vui, chuyển mood nhạc, nỗi đau giải pháp, mood switch, PAS
+inputs: điểm lật trên hình, bài căng và bài tươi
+outputs: audio.set music (một bài tươi khi chưa có B5) + ghi chú trong chat
+examples: đoạn đầu nhạc căng, tới khúc sản phẩm thì vui lên | doi nhac giua video dc ko | nhạc chuyển mood ở chỗ trước sau
 ---
 
 # Đổi mood nhạc

@@ -1,8 +1,13 @@
 ---
 id: thu-do
 name: Thử đồ (try-on)
+area: hau-ky
+description: Mẫu thử đồ mặc định cho quần áo có thoại: KOC mặc thử, xoay nửa vòng, chạm vải; nhịp vừa, phụ đề karaoke, chữ chỉ phom và chất vải đang thấy. Dùng cho luồng thu-do chế độ thử đồ hoặc kol / koc-review trang phục.
+triggers: thử đồ, mặc thử, video quần áo, review đồ, try-on, try on haul
+inputs: 2–4 clip thử đồ cùng phòng có thoại
+outputs: kế hoạch dựng 3 clip ~24 s: caption karaoke, text.add phom / chất vải
+examples: Dựng video thử đồ từ 2 clip này | edit videa thu do nay | làm video mặc thử váy cho mình
 category: Thời trang
-desc: KOC mặc thử, xoay nửa vòng, chạm vải; dựng nhịp vừa, phụ đề karaoke, chữ chỉ ra phom và chất vải đang thấy. Mẫu mặc định cho quần áo có thoại.
 duration_hint: 18-30
 fits_skills: [thu-do, kol, koc-review]
 ---

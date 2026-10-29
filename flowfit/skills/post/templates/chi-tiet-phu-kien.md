@@ -1,8 +1,13 @@
 ---
 id: chi-tiet-phu-kien
 name: Chi tiết phụ kiện / giày
+area: hau-ky
+description: Mẫu dựng phụ kiện, giày: cận chất liệu với ánh sáng lướt rồi lùi ra phối đồ, spotlight và vệt sáng thay zoom, chữ cao cấp gọn. Dùng cho túi, kính, trang sức, đồng hồ, giày.
+triggers: video phụ kiện, video giày, cận chất liệu, túi xách, trang sức, đồng hồ, accessory, product detail
+inputs: clip cận sản phẩm ánh kim, clip toàn thân phối đồ
+outputs: kế hoạch dựng 3 clip ~20 s: clip.trim, text.add, fx.add vệt sáng
+examples: dựng video cái túi này cho sang | lam video giay, can chat lieu | edit clip đồng hồ nhìn cao cấp
 category: Phụ kiện
-desc: Túi, kính, trang sức, đồng hồ, giày — cận chất liệu có ánh sáng lướt, rồi lùi ra phối đồ; spotlight và vệt sáng thay cho zoom, chữ cao cấp gọn.
 duration_hint: 15-25
 fits_skills: [phu-kien, giay-dep]
 ---

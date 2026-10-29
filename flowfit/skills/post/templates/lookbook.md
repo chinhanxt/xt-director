@@ -1,8 +1,13 @@
 ---
 id: lookbook
 name: Lookbook điện ảnh
+area: hau-ky
+description: Mẫu lookbook điện ảnh: outfit dạo phố, thang cuốn, giờ vàng; ít lời, cảnh chảy vào nhau bằng nối liền và light leak, chữ mảnh, nhạc chậm. Dùng khi chinhan muốn "sang", "điện ảnh", "highlight".
+triggers: lookbook, điện ảnh, dạo phố, thang cuốn, video sang chảnh, cinematic, outfit highlight
+inputs: 2–3 clip outfit ít lời (dạo phố, thang cuốn)
+outputs: kế hoạch dựng 3 clip ~18 s: fx.add nối liền / light leak, text.add chữ mảnh
+examples: dựng lookbook điện ảnh từ mấy clip này | lam video dao pho sang sang | edit kieu cinematic cho bộ đồ này
 category: Thời trang
-desc: Outfit dạo phố, thang cuốn, giờ vàng; ít lời, nhiều hình, cảnh chảy vào nhau bằng nối liền và light leak, chữ mảnh, nhạc chậm.
 duration_hint: 12-25
 fits_skills: [dao-pho, thang-cuon, thu-do]
 ---

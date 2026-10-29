@@ -1,8 +1,13 @@
 ---
 id: R-cut-j-cut
 name: J-cut — tiếng clip sau vào trước hình
+area: hau-ky
+description: J-cut: cho tiếng clip sau vào sớm 0,2–0,5 s khi hình clip trước còn, kéo người xem sang cảnh kế. Dùng khi câu nói clip sau bắt đầu ngay đầu clip và chỗ nối cần mềm trong cùng bối cảnh.
+triggers: j-cut, j cut, tiếng vào trước hình, nghe trước thấy sau, tiếng clip sau vào sớm, audio leads
+inputs: hai clip liền nhau, mốc lời đầu clip sau, khung hình cuối clip trước
+outputs: thao tác `clip.audio_offset` (tiếng sớm), `join.set` (kiểu nối)
+examples: cho tiếng clip sau vào trước hình chút | lam j cut cho cho noi clip 2 sang 3 | nghe tiếng trước rồi mới thấy hình
 category: cut
-when: Câu nói của clip sau bắt đầu ngay đầu clip, cần chỗ nối mềm và kéo người xem sang cảnh kế
 cost: vừa
 ---
 

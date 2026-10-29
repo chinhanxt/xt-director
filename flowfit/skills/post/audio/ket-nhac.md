@@ -1,7 +1,12 @@
 ---
 id: ket-nhac
 name: Kết nhạc ở cuối video
-when: Mọi video có nhạc; quyết định cách nhạc kết dưới CTA và giây cuối.
+area: hau-ky
+description: Cho nhạc kết gọn dưới CTA và giây cuối, fade trùng câu chốt, không cụt không lê thê. Mọi video có nhạc; dùng khi đoạn cuối nghe cụt hoặc kéo dài.
+triggers: kết nhạc, nhạc tắt cụt, fade cuối, nhạc cuối video, outro nhạc, music ending
+inputs: câu chốt, thời điểm CTA, thời lượng video
+outputs: clip.trim đuôi clip cuối, nhạc fade 1,2 s
+examples: cuối video nhạc tắt cụt quá | nhac ket muot hon | cắt bớt đuôi cho nhạc hết đúng chỗ CTA
 ---
 
 # Kết nhạc

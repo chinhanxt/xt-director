@@ -1,7 +1,12 @@
 ---
 id: pop-click-chu
 name: Pop, click cho chữ và sticker
-when: Nhãn, sticker, mũi tên, khung giá bật lên; mẫu giải thích/study có ghi chú, checklist.
+area: hau-ky
+description: Tiếng pop, click khi nhãn, sticker, mũi tên, khung giá bật lên (không bao giờ cho phụ đề). Dùng khi đồ hoạ bật ở chỗ không lời, nhất là mẫu giải thích có ghi chú, checklist.
+triggers: tiếng pop, tiếng click, tiếng bật chữ, tiếng sticker, pop sfx, UI click
+inputs: thời điểm đồ hoạ bật (pop, scale-in), khoảng không lời
+outputs: chưa có tiếng (cần B1) + báo trong chat; không thêm fx.add
+examples: chữ hiện lên thêm tiếng pop | cho tieng click khi hien sticker | mũi tên bật ra có tiếng không
 ---
 
 # Pop, click cho đồ hoạ

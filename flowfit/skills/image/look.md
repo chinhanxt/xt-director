@@ -1,11 +1,16 @@
 ---
 id: look
 name: Mặc thử
+area: tao-anh
+description: Lookbook 3 dáng đứng, đi, ngồi với cùng một bộ đồ, ánh sáng tạp chí. Dùng khi muốn xem nhân vật mặc thử bộ đồ mới ở nhiều tư thế.
+triggers: mặc thử, lookbook, phối đồ, thử đồ nhiều dáng, 3 dáng, try on, outfit lookbook, fashion editorial
+inputs: ảnh nhân vật (char), trang phục (outfit, tối đa 3), phụ kiện (acc) và bối cảnh (bg) tuỳ chọn
+outputs: một ảnh 4:5 lookbook 3 dáng đứng, đi, ngồi
+examples: cho em này mặc thử bộ váy | mac thu set do nay 3 dang | lookbook đứng đi ngồi với áo blazer
 group: nguoi-mau
 aspect: 4:5
 needs: char:1, outfit:3
 optional: acc:4, bg:1
-desc: Lookbook 3 dáng đứng, đi, ngồi với cùng bộ đồ; ánh sáng tạp chí.
 ---
 # Người mẫu mặc sản phẩm (lookbook 3 dáng)
 

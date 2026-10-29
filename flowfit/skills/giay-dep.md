@@ -1,8 +1,13 @@
 ---
 id: giay-dep
 name: Review giày dép
+area: dao-dien
 category: Giày dép
-desc: Khoe giày trên chân thật — bước đi góc thấp, nghiêng chân khoe thân và đế, nâng máy lên toàn thân để thấy cách phối.
+description: Khoe giày trên chân thật — bước đi góc thấp, nghiêng chân khoe thân và đế, nâng máy lên toàn thân để thấy cách phối. Dùng khi sản phẩm là giày, dép, sneaker, sandal, giày cao gót.
+triggers: review giày, giày dép, đôi giày, mang thử giày, sneaker, sandal, giày cao gót, dép lê, shoes review, footwear
+inputs: brief người dùng + ảnh sản phẩm (và ảnh người mẫu nếu có)
+outputs: storyboard các cảnh theo chủ đề: purpose, video_prompt, end_state, lời thoại
+examples: quay review đôi sneaker trắng này | review giay cao got, khoe de giay | mang thử dép quai ngang đi vài bước
 default_scenes: 3
 allow_match_cut: false
 ---

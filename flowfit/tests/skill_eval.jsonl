@@ -1,0 +1,101 @@
+{"text": "chữ hook to hơn chút", "area": "hau-ky", "expect": ["post/recipes/R-hook-text"]}
+{"text": "them chu hook o dau video", "area": "hau-ky", "expect": ["post/recipes/R-hook-text"]}
+{"text": "đổi chữ hook thành Áo đẹp mặc mát cả ngày", "area": "hau-ky", "expect": ["post/recipes/R-hook-text"]}
+{"text": "thêm CTA mời xem giỏ hàng ở cuối video", "area": "hau-ky", "expect": ["post/recipes/R-cta-gio-hang"]}
+{"text": "cuoi video nhac bam gio hang nha", "area": "hau-ky", "expect": ["post/recipes/R-cta-gio-hang"]}
+{"text": "cuối vid kêu ng ta lưu lại đi", "area": "hau-ky", "expect": ["post/recipes/R-cta-luu-lai"]}
+{"text": "cuối video hỏi size gì comment nha", "area": "hau-ky", "expect": ["post/recipes/R-cta-binh-luan"]}
+{"text": "đầu clip đứng im lâu quá cắt bớt", "area": "hau-ky", "expect": ["post/recipes/R-cut-dead-air"]}
+{"text": "cat doan dung cho dau clip", "area": "hau-ky", "expect": ["post/recipes/R-cut-dead-air"]}
+{"text": "bỏ mấy chỗ im lặng đi cho nhanh", "area": "hau-ky", "expect": ["post/recipes/R-cut-silence-breath"]}
+{"text": "chỗ nói vấp bỏ giùm", "area": "hau-ky", "expect": ["post/recipes/R-cut-retake"]}
+{"text": "nó nói lặp 2 lần câu đầu, cắt 1 câu", "area": "hau-ky", "expect": ["post/recipes/R-cut-retake"]}
+{"text": "ghép 2 đoạn lại mượt mà", "area": "hau-ky", "expect": ["post/recipes/R-cut-on-action", "post/recipes/R-trans-chon-kieu"]}
+{"text": "làm chuyển cảnh mượt hơn", "area": "hau-ky", "expect": ["post/recipes/R-trans-chon-kieu"]}
+{"text": "doi kieu chuyen canh khac di", "area": "hau-ky", "expect": ["post/recipes/R-trans-chon-kieu"]}
+{"text": "lia nhanh qua cảnh sau", "area": "hau-ky", "expect": ["post/recipes/R-trans-whip-change"]}
+{"text": "chia doi man hinh so sanh truoc sau", "area": "hau-ky", "expect": ["post/recipes/R-trans-split-before-after", "post/templates/truoc-sau"]}
+{"text": "lúc xoay váy làm chậm lại xíu", "area": "hau-ky", "expect": ["post/recipes/R-pace-speed-ramp-twirl"]}
+{"text": "video dài quá rút còn 20s", "area": "hau-ky", "expect": ["post/recipes/R-pace-fit-length"]}
+{"text": "đoạn giữa hơi lê thê", "area": "hau-ky", "expect": ["post/recipes/R-pace-beat-length", "post/recipes/R-retention-pattern-interrupt"]}
+{"text": "khúc giữa nhàm quá thêm gì cho đỡ chán", "area": "hau-ky", "expect": ["post/recipes/R-retention-pattern-interrupt"]}
+{"text": "clip 2 tối quá tăng sáng lên", "area": "hau-ky", "expect": ["post/recipes/R-color-dark-clip"]}
+{"text": "da bị ám vàng sửa lại", "area": "hau-ky", "expect": ["post/recipes/R-color-wb-skin"]}
+{"text": "màu áo trong video khác ảnh thật", "area": "hau-ky", "expect": ["post/recipes/R-color-product-true"]}
+{"text": "2 clip mau lech nhau qua", "area": "hau-ky", "expect": ["post/recipes/R-color-match-clips"]}
+{"text": "hình đục đục tăng tương phản xíu", "area": "hau-ky", "expect": ["post/recipes/R-color-contrast-soft"]}
+{"text": "tay bị méo ở giây 5 cắt đi", "area": "hau-ky", "expect": ["post/recipes/R-fix-bad-frames"]}
+{"text": "phụ đề che mất cái túi", "area": "hau-ky", "expect": ["post/recipes/R-fix-caption-cover"]}
+{"text": "góc trên có logo lạ che đi", "area": "hau-ky", "expect": ["post/recipes/R-fix-crop-foreign"]}
+{"text": "hinh bi nhay nhay sang toi", "area": "hau-ky", "expect": ["post/recipes/R-fix-deflicker"]}
+{"text": "giữa clip bị đơ hình", "area": "hau-ky", "expect": ["post/recipes/R-fix-still-frame"]}
+{"text": "cho vệt sáng lướt qua cái túi", "area": "hau-ky", "expect": ["post/recipes/R-fx-light-sweep"]}
+{"text": "làm tối xung quanh cho nổi sản phẩm", "area": "hau-ky", "expect": ["post/recipes/R-fx-spotlight"]}
+{"text": "đưa cảnh đẹp nhất lên đầu video", "area": "hau-ky", "expect": ["post/recipes/R-hook-result-first"]}
+{"text": "lam video loop lien cuoi noi dau", "area": "hau-ky", "expect": ["post/recipes/R-loop-seamless"]}
+{"text": "thêm mũi tên chỉ vào cái khoá", "area": "hau-ky", "expect": ["post/recipes/R-text-arrow-product"]}
+{"text": "liệt kê 3 ưu điểm có dấu tích", "area": "hau-ky", "expect": ["post/recipes/R-text-checklist"]}
+{"text": "dừng hình hiện tên sản phẩm", "area": "hau-ky", "expect": ["post/recipes/R-text-freeze-label"]}
+{"text": "tô màu mấy chữ quan trọng trong phụ đề", "area": "hau-ky", "expect": ["post/recipes/R-text-keyword-caption"]}
+{"text": "khoanh vùng đường may ghi chú", "area": "hau-ky", "expect": ["post/recipes/R-text-label-detail"]}
+{"text": "hiện giá 199k gạch giá cũ", "area": "hau-ky", "expect": ["post/recipes/R-text-price-card"]}
+{"text": "chen canh can chat vai khi noi ve vai", "area": "hau-ky", "expect": ["post/recipes/R-broll-detail"]}
+{"text": "đổi đồ chớp sáng cái là xong", "area": "hau-ky", "expect": ["post/recipes/R-trans-outfit-flash", "post/templates/doi-do-chop-mat"]}
+{"text": "mở vòng tròn lộ sản phẩm", "area": "hau-ky", "expect": ["post/recipes/R-trans-iris-reveal"]}
+{"text": "bỏ nhạc", "area": "hau-ky", "expect": ["post/audio/nhac-duoi-thoai"]}
+{"text": "nhạc to quá lấn giọng", "area": "hau-ky", "expect": ["post/audio/nhac-duoi-thoai", "post/audio/duck-tinh-chinh"]}
+{"text": "thêm nhạc vui và tiếng ting ở chỗ CTA", "area": "hau-ky", "expect": ["post/audio/chime-cta", "post/audio/chon-nhac-theo-nhip"]}
+{"text": "doi bai nhac soi dong hon", "area": "hau-ky", "expect": ["post/audio/chon-nhac-theo-nhip"]}
+{"text": "nhạc cứ nhấp nhô lên xuống khó chịu", "area": "hau-ky", "expect": ["post/audio/duck-tinh-chinh"]}
+{"text": "tiếng ù ù nền giảm giùm", "area": "hau-ky", "expect": ["post/audio/giam-on"]}
+{"text": "giong nghe duc qua", "area": "hau-ky", "expect": ["post/audio/eq-giong"]}
+{"text": "clip 1 giọng to clip 2 nhỏ", "area": "hau-ky", "expect": ["post/audio/nen-giong"]}
+{"text": "cuối video nhạc tắt cái bụp", "area": "hau-ky", "expect": ["post/audio/ket-nhac"]}
+{"text": "bài nhạc hết giữa chừng bị lặp", "area": "hau-ky", "expect": ["post/audio/nhac-ngan-hon-video"]}
+{"text": "thêm tiếng vút lúc chuyển cảnh", "area": "hau-ky", "expect": ["post/audio/whoosh-chuyen-canh", "post/recipes/R-sfx-whoosh-transition"]}
+{"text": "thêm tiếng pop khi chữ hiện", "area": "hau-ky", "expect": ["post/audio/pop-click-chu", "post/recipes/R-sfx-pop-label"]}
+{"text": "chỗ cắt nghe hụt tiếng nền", "area": "hau-ky", "expect": ["post/audio/tieng-phong", "post/recipes/R-sfx-room-tone"]}
+{"text": "clip này không có tiếng", "area": "hau-ky", "expect": ["post/audio/tat-tieng"]}
+{"text": "video ko thoai chi nhac thoi", "area": "hau-ky", "expect": ["post/audio/khong-thoai"]}
+{"text": "cắt hình theo nhịp nhạc", "area": "hau-ky", "expect": ["post/audio/cat-theo-phach", "post/recipes/R-pace-music-cut"]}
+{"text": "giọng mỗi cảnh nghe như người khác", "area": "hau-ky", "expect": ["post/audio/khoa-giong"]}
+{"text": "tiếng bùm lúc chữ hook hiện", "area": "hau-ky", "expect": ["post/audio/impact-hook", "post/recipes/R-sfx-impact-hook"]}
+{"text": "Dựng video thử đồ từ 2 clip này", "area": "hau-ky", "expect": ["post/templates/thu-do"]}
+{"text": "dựng kiểu đập hộp hàng mới về", "area": "hau-ky", "expect": ["post/templates/unbox"]}
+{"text": "video flash sale chốt đơn gấp", "area": "hau-ky", "expect": ["post/templates/sale-chot-don"]}
+{"text": "dung video my pham serum", "area": "hau-ky", "expect": ["post/templates/my-pham"]}
+{"text": "làm kiểu lookbook sang chảnh", "area": "hau-ky", "expect": ["post/templates/lookbook"]}
+{"text": "video giới thiệu nhiều món một lượt", "area": "hau-ky", "expect": ["post/templates/nhieu-san-pham"]}
+{"text": "doi kieu phu de khac", "area": "hau-ky", "expect": ["post/captions"]}
+{"text": "thêm phụ đề ở giây 8", "area": "hau-ky", "expect": ["post/captions"]}
+{"text": "quay video review nồi chiên không dầu", "area": "dao-dien", "expect": ["san-pham"], "group": ""}
+{"text": "làm clip thử váy xoay vòng khoe phom", "area": "dao-dien", "expect": ["thu-do"], "group": ""}
+{"text": "ko lo mat quay guong thoi", "area": "dao-dien", "expect": ["giau-mat"], "group": ""}
+{"text": "review giay sneaker moi mua", "area": "dao-dien", "expect": ["giay-dep"], "group": ""}
+{"text": "khoe tui xach voi kinh mat", "area": "dao-dien", "expect": ["phu-kien"], "group": ""}
+{"text": "trend thang cuốn ở mall", "area": "dao-dien", "expect": ["thang-cuon"], "group": ""}
+{"text": "bóc hàng mới về dùng thử luôn", "area": "dao-dien", "expect": ["unbox"], "group": ""}
+{"text": "video sale giảm 50% chốt đơn", "area": "dao-dien", "expect": ["sale"], "group": ""}
+{"text": "giải thích mẹo gấp quần áo", "area": "dao-dien", "expect": ["study"], "group": ""}
+{"text": "đi phố giờ vàng khoe outfit", "area": "dao-dien", "expect": ["dao-pho"], "group": ""}
+{"text": "dùng ảnh người mẫu riêng của shop giới thiệu", "area": "dao-dien", "expect": ["kol"], "group": ""}
+{"text": "koc nói chuyện với người xem như bạn", "area": "dao-dien", "expect": ["koc-review"], "group": ""}
+{"text": "đồ bơi", "area": "dao-dien", "expect": ["nhom-sp/swimwear"], "group": "nhom-sp"}
+{"text": "set bikini đen ánh kim", "area": "dao-dien", "expect": ["nhom-sp/swimwear"], "group": "nhom-sp"}
+{"text": "serum duong da", "area": "dao-dien", "expect": ["nhom-sp/cosmetics"], "group": "nhom-sp"}
+{"text": "bộ dao bếp nhật", "area": "dao-dien", "expect": ["nhom-sp/blades"], "group": "nhom-sp"}
+{"text": "bim cho be so sinh", "area": "dao-dien", "expect": ["nhom-sp/kids"], "group": "nhom-sp"}
+{"text": "rượu vang đỏ làm quà", "area": "dao-dien", "expect": ["nhom-sp/alcohol"], "group": "nhom-sp"}
+{"text": "vitamin c cho ca nha", "area": "dao-dien", "expect": ["nhom-sp/health"], "group": "nhom-sp"}
+{"text": "tao anh nen trang de dang san shopee", "area": "tao-anh", "expect": ["image/studio"]}
+{"text": "chụp cái túi từ 4 phía", "area": "tao-anh", "expect": ["image/psheet"]}
+{"text": "làm ảnh sale giảm 30% dọc", "area": "tao-anh", "expect": ["image/poster"]}
+{"text": "thay cái váy này lên người mẫu kia", "area": "tao-anh", "expect": ["image/swap"]}
+{"text": "đổi nền sang quán cafe", "area": "tao-anh", "expect": ["image/bg"]}
+{"text": "làm cái bìa cho video tiktok", "area": "tao-anh", "expect": ["image/thumb"]}
+{"text": "cho người mẫu cầm chai serum đứng cạnh", "area": "tao-anh", "expect": ["image/combo"]}
+{"text": "bày quần áo phụ kiện ra sàn chụp từ trên", "area": "tao-anh", "expect": ["image/flat"]}
+{"text": "cận đường may áo thật nét", "area": "tao-anh", "expect": ["image/detail"]}
+{"text": "ảnh nhân vật xoay đủ góc giữ mặt", "area": "tao-anh", "expect": ["image/sheet"]}
+{"text": "doi mau ao thanh do", "area": "tao-anh", "expect": ["image/edit"]}
+{"text": "banner ngang cho shop", "area": "tao-anh", "expect": ["image/banner"]}

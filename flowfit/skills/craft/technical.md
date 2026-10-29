@@ -1,3 +1,14 @@
+---
+id: technical
+name: Từ vựng kỹ thuật video_prompt
+area: dao-dien
+load: always
+description: Cụm tiếng Anh chuẩn cho video_prompt: máy quay, cỡ cảnh, ánh sáng, chuyển động. Luôn nạp vào sổ tay đạo diễn khi viết video_prompt cho máy tạo video.
+triggers: góc máy, chuyển động máy, cỡ cảnh, ánh sáng, từ vựng prompt, camera movement, shot size, lighting
+inputs: ý cảnh cần quay
+outputs: cụm kỹ thuật tiếng Anh trong video_prompt
+examples: máy đẩy chậm vào | quay goc thap, anh sang gio vang | camera đứng yên, cầm tay nhẹ
+---
 # Từ vựng kỹ thuật cho `video_prompt` (bổ sung sổ tay, không lặp lại)
 
 Dùng đúng các cụm dưới đây; máy hiểu chúng ổn định hơn từ ngữ tự chế.

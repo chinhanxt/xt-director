@@ -1,8 +1,13 @@
 ---
 id: gia-dung-demo
 name: Gia dụng – trình diễn
+area: hau-ky
+description: Mẫu trình diễn gia dụng: nỗi đau → một thao tác (mở, gấp, xếp gọn, bật) → kết quả, mũi tên chỉ đúng chỗ đang dùng. Dùng cho đồ bếp, đồ sắp xếp, đồ vệ sinh có thao tác thật trong khung.
+triggers: video gia dụng, đồ bếp, đồ gia dụng, demo sản phẩm, trình diễn cách dùng, product demo, home gadget
+inputs: clip nỗi đau, clip thao tác, clip kết quả
+outputs: kế hoạch dựng 3 clip ~20 s: text.add, overlay mũi tên, CTA
+examples: dựng video cái kệ gấp gọn này | lam video do bep demo cach dung | edit clip nồi chiên cho thấy tiện
 category: Gia dụng
-desc: Một thao tác cho thấy lợi ích (mở ra, gấp lại, xếp gọn, bật lên); dựng theo nỗi đau → thao tác → kết quả, mũi tên chỉ đúng chỗ đang dùng.
 duration_hint: 15-28
 fits_skills: [san-pham, sale, review]
 ---

@@ -1,11 +1,16 @@
 ---
 id: bg
 name: Đổi nền
+area: tao-anh
+description: Đặt nhân vật vào bối cảnh mới, khớp ánh sáng và bóng đổ; giữ nguyên người và đồ đang mặc. Dùng khi chỉ muốn đổi nền, đổi địa điểm mà không đổi người hay trang phục.
+triggers: đổi nền, thay nền, đổi bối cảnh, đổi phông, ghép nền, background swap, change background, replace background
+inputs: ảnh nhân vật (char), ảnh bối cảnh mới (bg, tối đa 2)
+outputs: một ảnh 9:16 nhân vật cũ trong bối cảnh mới
+examples: đổi nền sang quán cà phê | doi nen cho em nay ra bien | giữ nguyên người, thay phông phía sau
 group: nguoi-mau
 aspect: 9:16
 needs: char:1, bg:2
 optional:
-desc: Đặt nhân vật vào bối cảnh mới, khớp ánh sáng và bóng đổ; giữ nguyên người và đồ.
 ---
 # Bối cảnh mới (đổi nền, giữ người)
 

@@ -26,9 +26,11 @@ import post_hf
 import placement
 import post_library as PL
 import skill_router as SR
+import skill_select as SS
 from post_edit import OP, Edit, OpError, starts
 
 SKILLS = Path(__file__).resolve().parent / 'skills' / 'post'
+PICK_GROUPS = ('post/recipes', 'post/audio')  # công thức tuyến plan nạp được (skill_router.recipes_block)
 MAX_ROUNDS = 3
 PAUSE = 0.15  # nghỉ giữa các thao tác để chế độ Hiện kịp vẽ lại, người xem theo kịp
 HISTORY = 12  # số tin chat gần nhất gửi kèm cho agent
@@ -212,7 +214,7 @@ def context(folder: Path, meta: dict, recipes: Optional[str] = None, tpls: Optio
     """Ngữ cảnh đưa thẳng vào prompt: agy tự mở file skill thì quá 300 s và trả rỗng (chạy thật 28/10).
     `recipes` (tuyến plan của bộ chọn skill #94): công thức đã chọn + `tpls`, ops.md bỏ phần tra recipe."""
     tpls = templates(meta)[:2] if tpls is None else tpls
-    ops = (SKILLS / 'ops.md').read_text() if recipes is None else SR.plan_ops()
+    ops = SS.front((SKILLS / 'ops.md').read_text())[1] if recipes is None else SR.plan_ops()  # bỏ front matter (#161)
     return '\n\n'.join([
         '## Trình tự thao tác (ops.md)\n' + ops,
         *([] if recipes is None else ['# CÔNG THỨC ĐÃ CHỌN CHO YÊU CẦU NÀY\n' + (recipes or '(không có)')]),
@@ -475,7 +477,6 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
     async def finished(task: asyncio.Task):
         return await asyncio.shield(task)  # hủy agent không hủy render/phân tích đang chạy dở trong thread
 
-    semantic = SR.Semantic(root / 'router-embed')
     warmed = []
 
     def warm():
@@ -483,7 +484,8 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
         if warmed or 'PYTEST_CURRENT_TEST' in os.environ:
             return
         warmed.append(True)
-        threading.Thread(target=lambda: suppress_all(semantic.search, 'khởi động', SR.recipes()), daemon=True).start()
+        threading.Thread(target=lambda: suppress_all(SS.select, 'khởi động', 'hau-ky', groups=PICK_GROUPS),
+                         daemon=True).start()
         asyncio.get_running_loop().create_task(warm_sessions())
 
     _warmers.append(warm)
@@ -514,11 +516,10 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 'library': pick['rule']}})
             light = {'route': 'direct', 'recipes': [], 'use': pick['use'], 'ops': [], 'say': pick['say'], 'model': None}
             return {'route': 'direct', 'ids': forced, 'light': light, 'ms': ms, 'semantic_skipped': True}
-        near, skipped = [], False
-        try:
-            near = await asyncio.to_thread(semantic.search, text, items)
-        except Exception:  # noqa: BLE001 — model nhúng chưa tải / hỏng: bỏ qua tầng 2, không chặn
-            skipped = True
+        # #161 System 1 chung: triggers → nhúng nhiều vector → cổng ngưỡng; model nhúng hỏng thì chỉ còn tầng luật
+        got = await asyncio.to_thread(SS.select, text, 'hau-ky', groups=PICK_GROUPS, log='hau-ky')
+        near = [p['id'] for p in got['picks'] if p['id'] in items]
+        skipped = not got['semantic']
         ms['semantic'], t = round((time.perf_counter() - t) * 1000, 1), time.perf_counter()
         picks = [items[i] for i in dict.fromkeys(forced + near) if i in items]
         asked = SR.wants_light(text)

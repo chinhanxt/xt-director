@@ -1,8 +1,13 @@
 ---
 id: dao-pho
 name: Lookbook dạo phố
+area: dao-dien
 category: Thời trang
-desc: Outfit đi phố giờ vàng — sải bước về phía máy, ngoái lại cười, gió nhẹ làm vải bay. Ít lời, nhiều hình, hợp highlight thời trang.
+description: Outfit đi phố giờ vàng — sải bước về phía máy, ngoái lại cười, gió nhẹ làm vải bay. Ít lời, nhiều hình, hợp highlight thời trang.
+triggers: dạo phố, lookbook dạo phố, outfit đi phố, đi phố giờ vàng, khoe outfit ngoài đường, street style, street lookbook, walking outfit
+inputs: brief người dùng + ảnh sản phẩm (và ảnh người mẫu nếu có)
+outputs: storyboard các cảnh theo chủ đề: purpose, video_prompt, end_state, lời thoại
+examples: quay lookbook dạo phố cái váy này | outfit di pho gio vang, it noi nhieu hinh | làm clip đi phố khoe set đồ, gió bay vải
 default_scenes: 3
 allow_match_cut: false
 ---

@@ -1,8 +1,13 @@
 ---
 id: R-pace-beat-length
 name: Đặt độ dài từng beat theo lượng thông tin
+area: hau-ky
+description: Đặt độ dài từng beat theo lượng thông tin (đủ để đọc / nhìn, không lê thê) khi kiểm nhịp cả video sau dựng thô. Dùng khi dựng thô xong, trước phụ đề, hoặc chinhan nói chậm, lê thê, nhanh quá không kịp đọc.
+triggers: nhịp chậm quá, video lê thê, nhanh quá không kịp đọc, chỉnh nhịp từng đoạn, pacing, beat length
+inputs: timeline dựng thô, lượng chữ / thông tin mỗi beat
+outputs: thao tác `clip.trim`, `clip.cut_ranges` (rút / nới từng beat)
+examples: video hơi lê thê | doan giua cham qua | khúc đầu nhanh quá không kịp đọc chữ
 category: pace
-when: Dựng thô xong, cần kiểm nhịp cả video trước khi thêm chữ và hiệu ứng
 cost: nhẹ
 ---
 

@@ -1,11 +1,16 @@
 ---
 id: edit
 name: Sửa ảnh
+area: tao-anh
+description: Sửa nhanh một chi tiết trên ảnh nhân vật (màu áo, nền, tóc…), giữ nguyên người. Dùng khi chỉ cần chỉnh một điểm nhỏ bằng câu lệnh ngắn; hợp với AIDancing.
+triggers: sửa ảnh, chỉnh ảnh, sửa chi tiết, đổi màu áo, đổi màu tóc, edit image, quick edit, retouch
+inputs: ảnh nhân vật cần sửa (char) + câu lệnh sửa
+outputs: một ảnh 9:16 đã sửa đúng chi tiết, giữ nguyên người
+examples: đổi áo sang màu đỏ | sua toc thanh mau nau | bỏ cái cốc trên bàn đi
 group: nguoi-mau
 aspect: 9:16
 needs: char:1
 optional:
-desc: Sửa nhanh một chi tiết trên ảnh nhân vật (màu áo, nền, tóc…), giữ nguyên người. Hợp với AIDancing.
 aidancing: EDIT_IMAGE
 short: yes
 ---

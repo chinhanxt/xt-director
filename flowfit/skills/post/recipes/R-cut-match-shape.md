@@ -1,8 +1,13 @@
 ---
 id: R-cut-match-shape
 name: Match cut theo hình dạng / màu / vị trí
+area: hau-ky
+description: Match cut theo hình dạng, màu hoặc vị trí: nối hai clip có vật cùng dáng / cùng chỗ trong khung để đổi đồ, đổi màu, đổi món liền mạch. Dùng khi clip match_cut cùng tư thế, cùng bố cục, chỉ đổi một thứ.
+triggers: match cut, khớp hình đổi đồ, nối cùng dáng, đổi màu váy liền mạch, morph cut, shape match
+inputs: hai clip có vật cùng dáng / màu / vị trí, khung cuối clip trước và khung đầu clip sau
+outputs: thao tác `clip.trim` (khớp khung), `join.set` (cut / match)
+examples: váy đỏ chuyển sang váy xanh cho khớp | noi 2 doi giay cung goc cho lien | đổi đồ mà hình khớp y chang
 category: cut
-when: Hai clip có vật cùng hình dạng, cùng màu hoặc cùng vị trí trong khung (đổi đồ, đổi màu, đổi món cùng kiểu)
 cost: nhẹ
 ---
 
