@@ -122,8 +122,16 @@
     return out.sort((a, b) => (sort === "old" ? a.created - b.created : b.created - a.created));
   }
 
+  // Sự kiện step của FlowFit → trạng thái thẻ ảnh (#142: phase write | gen | check | fallback; sự kiện cũ không có phase).
+  function stepState(d) {
+    const phase = d.phase || (/Tự kiểm/.test(d.text || "") ? "check" : "gen");
+    const st = phase === "check" ? "check" : phase === "fallback" ? "fb" : "gen";
+    const label = st === "check" ? "Đang tự kiểm…" : st === "fb" ? `Đang vẽ lại · lùi bậc ${d.fallback || 1}` : "Đang vẽ…";
+    return { st, label, text: d.text || "", fallback: d.fallback || 0, error: d.error || "" };
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { ROLES, GROUPS, ASPECTS, orderInputs, numbered, slotsOf, slotSub, fitZones, fitNote, thumbOf, promptBody, roleRows, missingRoles, useSlot, filterLib };
+    module.exports = { ROLES, GROUPS, ASPECTS, orderInputs, numbered, slotsOf, slotSub, fitZones, fitNote, thumbOf, promptBody, roleRows, missingRoles, useSlot, filterLib, stepState };
     return;
   }
 
@@ -450,7 +458,7 @@
     $("#igAipSub").textContent = t ? `${t.name} · ${n} ảnh tham chiếu · ${curAspect()}` : "Chọn ảnh và mẫu để AI viết";
     const body = $("#igAipBody");
     if (st.writing) {
-      body.innerHTML = `<div class="vi-sum wait">${ic("loader-circle", "spin")}<span>AI đang viết prompt theo mẫu và vai trò từng ảnh…</span></div>`;
+      body.innerHTML = `<div class="vi-sum wait">${ic("loader-circle", "spin")}<span>AI đang viết prompt theo mẫu và vai trò từng ảnh… (quá 20 giây thì dùng prompt dựng sẵn)</span></div>`;
       return;
     }
     if (st.writeErr) {
@@ -465,7 +473,7 @@
       return;
     }
     const rows = roleRows(w?.roles || []);
-    body.innerHTML = `
+    body.innerHTML = `${w?.notice ? `<div class="vi-sum" data-write-notice>${ic("timer")}<span>${esc(w.notice)}</span></div>` : ""}
       <div class="vi-sum">${ic("text-quote")}<span><b>Tóm tắt:</b> ${esc(w?.summary_vi || "Prompt đã sửa tay")}</span>
         <button class="icon-btn xs" data-rewrite title="AI viết lại theo mẫu và ảnh hiện tại">${ic("refresh-cw")}</button><button class="icon-btn xs" data-copy-prompt title="Sao chép prompt">${ic("copy")}</button></div>
       <div class="imap">${rows
@@ -567,21 +575,24 @@
       });
     on("step", (d) => {
       if (d.prompt && !st.promptEdited) {
-        st.written = { template: run.tpl, summary_vi: d.summary_vi, roles: d.roles, prompt: d.prompt };
+        st.written = { template: run.tpl, summary_vi: d.summary_vi, roles: d.roles, prompt: d.prompt, ...(d.fallback ? { notice: d.text } : {}) };
         st.promptText = d.prompt;
         renderPrompt();
       }
-      if (d.i == null) return;
+      if (d.i == null) {
+        run.note = d.text || ""; // bước của cả lượt (viết prompt) hiện ở đầu dải
+        return;
+      }
       const c = run.cards[d.i];
       if (!c || c.st === "done") return;
       if (c.st === "wait") c.started = Date.now();
-      c.st = /Tự kiểm/.test(d.text) ? "check" : "gen";
-      c.text = d.text;
+      const s = stepState(d);
+      Object.assign(c, { st: s.st, label: s.label, text: s.text, ...(s.fallback ? { fallback: s.fallback } : {}), ...(s.error ? { reason: s.error } : {}) });
     });
     on("image", (d) => {
       const c = run.cards[d.i];
       if (!c) return;
-      Object.assign(c, { st: "done", image: d.image, checks: d.checks || [], pass: d.pass, retried: d.retried });
+      Object.assign(c, { st: "done", image: d.image, checks: d.checks || [], pass: d.pass, retried: d.retried, fallback: d.fallback || 0 });
       run.newIds.push(d.image.id);
       if (!st.lib.some((x) => x.id === d.image.id)) st.lib.unshift(d.image);
       renderLib();
@@ -670,7 +681,7 @@
       const e = c.image;
       const badge = c.pass === false ? `<span class="badge warn">${ic("triangle-alert")}Bản ${k + 1} · chưa đạt</span>` : `<span class="badge">${ic("check")}Bản ${k + 1}</span>`;
       return `<div class="pc" data-card="${k}"><div class="face" style="aspect-ratio:${ratioOf(e)}"><img class="im" src="${esc(fileUrl(e.file))}" alt="" data-act="view" data-id="${e.id}" />${badge}</div>
-          <div class="meta"><b>${c.retried ? "Tạo lại 1 lần · " : ""}${secText(e.seconds)}</b><span class="acts">
+          <div class="meta"><b>${c.fallback ? `Lùi bậc ${c.fallback} · ` : ""}${c.retried ? "Tạo lại 1 lần · " : ""}${secText(e.seconds)}</b><span class="acts">
             <button class="icon-btn xs" data-act="view" data-id="${e.id}" title="Xem">${ic("eye")}</button>
             <button class="icon-btn xs" data-act="kol" data-id="${e.id}" title="Lưu vào KOL">${ic("contact-round")}</button>
             <button class="icon-btn xs" data-act="again" data-id="${e.id}" title="Tạo lại tương tự">${ic("refresh-cw")}</button></span></div>
@@ -681,8 +692,9 @@
     const wait = c.st === "wait";
     const el = c.started ? (Date.now() - c.started) / 1000 : 0;
     const p = wait ? 0 : Math.min(95, Math.round((el / EST_SEC) * 100));
-    return `<div class="pc" data-card="${k}"><div class="face gen ${wait ? "wait" : ""}" style="aspect-ratio:${curAspectOf(run)}"><div class="mid">${ic(wait ? "hourglass" : "loader-circle")}<span>${wait ? "Đang chờ" : c.st === "check" ? "Đang tự kiểm…" : "Đang vẽ…"}</span></div></div>
-        <div class="meta"><b>${esc(c.text)}</b><span>${wait ? "hàng đợi" : `${Math.round(el)} giây`}</span></div>${wait ? "" : `<div class="bar-l"><i style="width:${p}%"></i></div>`}</div>`;
+    const why = c.st === "fb" && c.reason ? `<div class="hint-line" data-fb-reason title="${esc(c.reason)}">${ic("triangle-alert")}<span>${esc(c.reason)}</span></div>` : "";
+    return `<div class="pc" data-card="${k}" data-st="${c.st}"><div class="face gen ${wait ? "wait" : ""}" style="aspect-ratio:${curAspectOf(run)}"><div class="mid">${ic(wait ? "hourglass" : "loader-circle")}<span>${wait ? "Đang chờ" : esc(c.label || "Đang vẽ…")}</span></div></div>
+        <div class="meta"><b>${esc(c.text)}</b><span>${wait ? "hàng đợi" : `${Math.round(el)} giây`}</span></div>${wait ? "" : `<div class="bar-l"><i style="width:${p}%"></i></div>`}${why}</div>`;
   }
 
   const curAspectOf = (run) => (run.aspect || st.byId[run.tpl]?.aspect || "1:1").replace(":", " / ");
@@ -703,7 +715,7 @@
     let hd;
     if (run.status === "running") {
       const done = run.cards.filter((c) => c.st === "done" || c.st === "err").length;
-      hd = `<div class="run-hd live">${ic("loader-circle")}Đang tạo · ${esc(name)}<small>${done}/${run.count} xong · tối đa 3 lệnh agy cùng lúc</small><span class="grow"></span>
+      hd = `<div class="run-hd live">${ic("loader-circle")}Đang tạo · ${esc(name)}<small>${done}/${run.count} xong · ${esc(run.note || "tối đa 3 lệnh agy cùng lúc")}</small><span class="grow"></span>
           <button class="btn btn-ghost" data-run-collapse title="${run.collapsed ? "Hiện thẻ từng ảnh" : "Ẩn dải này, vẫn tạo ở nền"}">${ic(run.collapsed ? "chevron-down" : "chevron-up")}${run.collapsed ? "Mở" : "Thu gọn"}</button></div>`;
     } else {
       const secs = Math.round(((run.finished || Date.now()) - run.started) / 1000);
@@ -1060,6 +1072,7 @@
   }
 
   async function show() {
+    api(`${API}/warm`, { method: "POST" }).catch(() => {}); // mở sẵn phiên agy viết prompt (#142), lỗi thì bỏ qua
     if (!st.loaded) {
       st.loaded = true;
       await loadTemplates();

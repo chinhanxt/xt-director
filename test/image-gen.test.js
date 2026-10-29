@@ -142,3 +142,13 @@ test("mọi icon tab Tạo ảnh có trong bảng ICONS, không emoji, dùng ch�
   assert.doesNotMatch(src, /\p{Extended_Pictographic}/u);
   assert.doesNotMatch(src, /ních/);
 });
+
+test("stepState (#142): phase của FlowFit ra đúng bước thẻ ảnh; sự kiện cũ không phase vẫn hiểu", () => {
+  assert.deepStrictEqual(G.stepState({ phase: "gen", text: "Đang vẽ ảnh 1/1" }), { st: "gen", label: "Đang vẽ…", text: "Đang vẽ ảnh 1/1", fallback: 0, error: "" });
+  assert.strictEqual(G.stepState({ phase: "check", text: "Tự kiểm ảnh 1" }).label, "Đang tự kiểm…");
+  const fb = G.stepState({ phase: "fallback", fallback: 2, text: "Lùi bậc 2: chỉ sản phẩm", error: "Công cụ ảnh từ chối tạo ảnh này. agy trả: «no»" });
+  assert.deepStrictEqual([fb.st, fb.label, fb.fallback], ["fb", "Đang vẽ lại · lùi bậc 2", 2]);
+  assert.match(fb.error, /^Công cụ ảnh từ chối/);
+  assert.strictEqual(G.stepState({ text: "Tự kiểm ảnh 2" }).st, "check");
+  assert.strictEqual(G.stepState({ text: "Đang tạo ảnh 1/3" }).st, "gen");
+});
