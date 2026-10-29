@@ -12,6 +12,12 @@ import pytest  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
+def _styles_dir(tmp_path_factory, monkeypatch):
+    """#159: phong cách học từ Video mẫu ghi vào thư mục tạm riêng từng test, không lẫn skills/post/styles/ của máy dev."""
+    monkeypatch.setenv('FLOWFIT_STYLES_DIR', str(tmp_path_factory.mktemp('styles')))
+
+
+@pytest.fixture(autouse=True)
 def _skill_stats_tmp(tmp_path, monkeypatch):
     """#161: bộ chọn skill ghi router-stats.jsonl; test không ghi vào data thật (cache nhúng thì giữ chung)."""
     import skill_select

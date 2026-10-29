@@ -18,15 +18,28 @@ SLOT = re.compile(r'^\$(t0|t1|end)([+-]\d+(?:\.\d+)?)?$')
 
 
 @lru_cache(maxsize=1)
-def library() -> dict:
+def base() -> dict:
     return json.loads(LIBRARY.read_text())
 
 
+def library() -> dict:
+    """library.json + phong cách học từ Video mẫu (#159, tab Phong cách, đọc lại mỗi lần vì học xong là có)."""
+    import style_skill
+    lib = base()
+    learned = [style_skill.item(s) for s in style_skill.all_styles()]
+    return {**lib, 'items': [*lib['items'], *learned]} if learned else lib
+
+
 def find(key: str) -> dict | None:
-    """Mục theo id; không có thì theo kiểu phụ đề ("K01" → phu-de-k01)."""
-    items = library()['items']
+    """Mục theo id; không có thì theo kiểu phụ đề ("K01" → phu-de-k01); "mau-<id>" = phong cách học từ Video mẫu."""
+    items = base()['items']
     hit = next((it for it in items if it['id'] == key), None)
-    return hit or next((it for it in items if str(it.get('style', '')).upper() == str(key).upper()), None)
+    hit = hit or next((it for it in items if str(it.get('style', '')).upper() == str(key).upper()), None)
+    if hit is None and isinstance(key, str) and key.startswith('mau-'):
+        import style_skill
+        style = style_skill.load(key)
+        hit = style_skill.item(style) if style else None
+    return hit
 
 
 def resolve(item: dict, ctx: dict) -> list[dict]:
@@ -96,6 +109,9 @@ def expand(use: dict, edit) -> list[dict]:
     item = find(key) if isinstance(key, str) else None
     if not item or item.get('off'):
         raise OpError(f'use: không có mục thư viện {key!r}')
+    if item.get('style_ref'):  # #159 phong cách học từ Video mẫu: nhịp cắt + mục thư viện theo bản dựng thật
+        import style_skill
+        return style_skill.plan_edit(style_skill.load(item['id']), edit)
     style = str((edit.caption_style or {}).get('style') or 'K01').upper()
     if item['tab'] == 'phu-de' and item.get('style') and not edit.captions:
         # chưa có phụ đề: thả kiểu nào thì tạo phụ đề tự động bằng kiểu đó (như post-library.js run())
