@@ -5,7 +5,7 @@ const assert = require("node:assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { spawn, execFileSync } = require("child_process");
+const { spawn, spawnSync, execFileSync } = require("child_process");
 const { Store } = require("../../src/store");
 const { MuseServer } = require("../../src/server");
 
@@ -276,18 +276,52 @@ async function main() {
       assert.ok(Math.abs(s.t - AT) <= 0.1 && Math.abs(s.head - AT) <= 0.1, JSON.stringify(s));
     });
 
-    await check("spike: có tiếng — clip phát qua player, không tắt tiếng, đầu phát timeline chạy theo currentTime", async () => {
+    await check("#118 tiếng xem trước = bản trộn của bản xuất: clip câm, một <audio> bản trộn chạy theo đầu phát (lệch ≤ 0,15 s khi tua)", async () => {
+      const song = (await api("GET", "/flowfit/api/post/options")).music[0].id;
+      const t = Date.now();
+      const edit = await api("POST", `/flowfit/api/post/edits/${id}/ops`, { ops: [{ op: "audio.set", music: song, duck: false }], by: "agent" });
+      const key = (await fetch(`${base}/flowfit/api/post/edits/${id}/preview/audio.m4a`)).headers.get("x-mix-key"); // chờ trộn xong
+      notes.push(`audio.set → trộn xong sau ${Date.now() - t} ms`);
+      await waitFor(`${TL}.rev===${edit.rev} && ${TL}.mix===${JSON.stringify(key)} && ${P}.ready && ${inner(`audio#mix[src="audio/${key}.m4a"]`)}`, 20000);
+      notes.push(`audio.set → bản trộn mới ${key} vào player sau ${Date.now() - t} ms`);
+      const media = `const p=${P}, d=p.iframeElement.contentDocument;
+        const media=[...(p.shadowRoot?.querySelectorAll('video,audio')||[]), ...document.querySelectorAll('body > audio, body > video'), ...d.querySelectorAll('video,audio')];`;
+      const state = (extra = "") => ev(`${media} return {paused:p.paused, t:p.currentTime, head:${TL}.t, ${extra}
+          media:media.map(m=>({tag:m.tagName, id:m.id, src:(m.currentSrc||'').split('/').pop(), muted:m.muted, vol:m.volume, paused:m.paused, t:+m.currentTime.toFixed(3)}))}`);
       await ev(`window.PostTimeline.seek(0.2); document.querySelector('#btnLivePlay').click()`);
       await sleep(1200);
-      const s = await ev(`const p=${P}, d=p.iframeElement.contentDocument;
-        const media=[...(p.shadowRoot?.querySelectorAll('video,audio')||[]), ...document.querySelectorAll('body > audio, body > video'), ...d.querySelectorAll('video,audio')];
-        return {paused:p.paused, muted:p.muted, t:p.currentTime, head:${TL}.t,
-          media:media.map(m=>({tag:m.tagName, id:m.id, src:(m.currentSrc||'').split('/').pop(), muted:m.muted, vol:m.volume, paused:m.paused, t:+m.currentTime.toFixed(2)}))}`);
-      await ev(`document.querySelector('#btnLivePlay').click()`);
+      const s = await state();
       notes.push(`âm thanh: ${JSON.stringify(s)}`);
-      assert.ok(!s.paused && !s.muted && s.t > 0.8, JSON.stringify(s));
+      assert.ok(!s.paused && s.t > 0.8, JSON.stringify(s));
       assert.ok(Math.abs(s.head - s.t) < 0.2, "đầu phát timeline theo currentTime");
-      assert.ok(s.media.some((m) => !m.paused && !m.muted && m.vol > 0 && /^0-/.test(m.src)), "clip 1 đang phát có tiếng");
+      const vids = s.media.filter((m) => m.tag === "VIDEO" && /^\d-/.test(m.src));
+      assert.ok(vids.length >= 2 && vids.every((m) => m.muted || m.vol === 0), "clip <video> câm");
+      const mix = s.media.filter((m) => m.tag === "AUDIO" && /^[0-9a-f]{12}\.m4a$/.test(m.src) && !m.paused && !m.muted && m.vol > 0);
+      assert.ok(mix.length >= 1, "<audio> bản trộn đang phát có tiếng");
+      assert.ok(!s.media.some((m) => m.tag === "AUDIO" && m.src === song), "không còn <audio> nhạc riêng");
+      const drift = [];
+      for (const to of [3.1, 0.6, 2.2]) {
+        await ev(`window.PostTimeline.seek(${to})`);
+        await sleep(500);
+        const r = await state();
+        const a = r.media.find((m) => m.tag === "AUDIO" && /^[0-9a-f]{12}\.m4a$/.test(m.src) && !m.paused);
+        assert.ok(a, `sau khi tua ${to}: ${JSON.stringify(r)}`);
+        drift.push(+Math.abs(a.t - r.t).toFixed(3));
+      }
+      await ev(`document.querySelector('#btnLivePlay').click()`);
+      const dir = path.join(dataDir, "flowfit", "post", id, "preview-audio");
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith(".m4a"));
+      const playing = s.media.find((m) => m.tag === "AUDIO" && /\.m4a$/.test(m.src)).src;
+      const loud = (f) => {
+        const err = spawnSync("ffmpeg", ["-nostats", "-i", path.join(dir, f), "-af", "ebur128", "-f", "null", "-"], { encoding: "utf8" }).stderr;
+        return Number((/I:\s+(-?[\d.]+) LUFS/.exec(err.slice(err.lastIndexOf("Summary:"))) || [])[1]);
+      };
+      const lufs = loud(playing);
+      notes.push(`bản trộn đang phát ${playing}: ${lufs} LUFS · các bản giữ lại ${JSON.stringify(files.map((f) => [f, loud(f)]))} · edit ${JSON.stringify((await api("GET", `/flowfit/api/post/edits/${id}`)).audio)}`);
+      assert.ok(Math.abs(lufs + 14) <= 1, `bản trộn ${lufs} LUFS, không câm`);
+      notes.push(`lệch <audio> bản trộn so với player sau khi tua: ${JSON.stringify(drift)} s · bản trộn giữ lại ${files.length}`);
+      assert.ok(drift.every((x) => x <= 0.15), `lệch ${JSON.stringify(drift)}`);
+      assert.ok(files.length <= 2, `giữ ${files.length} bản trộn`);
     });
 
     await check("Xuất MP4 như cũ: POST /render bản cuối (không body), toast Đang xuất MP4…", async () => {

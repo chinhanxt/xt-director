@@ -110,7 +110,7 @@ def mix(video: Path, dst: Path, cuts: list[float], spans: list[tuple[float, floa
     raw.write_bytes(out.astype(np.float32).tobytes())
     try:
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(video), '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', str(raw),
-                        '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-af', master_filter(raw),
+                        '-map', '0:v?', '-map', '1:a', '-c:v', 'copy', '-af', master_filter(raw),
                         '-ac', '2', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-shortest', str(dst)], check=True)
     finally:
         raw.unlink(missing_ok=True)

@@ -255,6 +255,7 @@
     edit: null,
     base: null,
     rev: 0,
+    mix: "", // #118: băm bản trộn tiếng xem trước vừa xong (server báo qua sự kiện audio), đổi thì player nạp lại
     chain: Promise.resolve(), // gửi tay nối tiếp, đúng thứ tự người dùng làm
     url: "", // /flowfit/api/post/edits/<id>
     mediaDir: "",
@@ -377,7 +378,7 @@
   let playRaf = 0;
   let file = ""; // MP4 đã render mở từ hàng chờ: player phát file thay cho composition
   const player = () => $("#paLive");
-  const previewSrc = () => file || (st.url && st.edit && (st.edit.clips || []).length ? `${st.url}/preview/?rev=${st.rev}` : "");
+  const previewSrc = () => file || (st.url && st.edit && (st.edit.clips || []).length ? `${st.url}/preview/?rev=${st.rev}${st.mix ? `&a=${st.mix}` : ""}` : "");
 
   function showFrame() {
     const p = player();
@@ -397,6 +398,8 @@
     st.t = clamp(t, 0, total());
     showFrame();
     paintHead();
+    const p = player();
+    if (st.playing && p && p.ready && p.paused) p.play(); // player.seek() dừng phát: đang phát thì phát tiếp từ chỗ tua (#118)
   }
 
   function play(on) {
@@ -967,7 +970,7 @@
   function load(edit, opts = {}) {
     play(false);
     const rev = (edit && edit.rev) || 0;
-    Object.assign(st, { gen: st.gen + 1, edit: edit || null, base: edit || null, rev, t: 0, sel: null, plan: [], queue: [], acting: false, hurry: false, lastUse: "", mine: new Map(), hist: [], redo: [] });
+    Object.assign(st, { gen: st.gen + 1, edit: edit || null, base: edit || null, rev, mix: "", t: 0, sel: null, plan: [], queue: [], acting: false, hurry: false, lastUse: "", mine: new Map(), hist: [], redo: [] });
     if (opts.url !== undefined) st.url = opts.url;
     if (opts.mediaDir !== undefined) st.mediaDir = opts.mediaDir;
     file = "";
@@ -983,6 +986,16 @@
     enqueue(st.queue, { rev, op: data.op, edit: data.edit, by: data.by, item: data.item, use: data.use });
     paintLock();
     pump();
+  }
+
+  // #118: bản trộn tiếng xem trước mới xong (hoặc lỗi): nạp lại player, server chọn bản trộn khớp bản dựng hiện tại
+  // (lỗi thì về tiếng clip). Gộp các sự kiện tới dồn (phát lại khi nối stream) thành một lần nạp.
+  let mixTimer = 0;
+  function onAudio(data) {
+    if (!data || !data.key || !st.edit) return;
+    st.mix = data.error ? `${data.key}-x` : data.key;
+    clearTimeout(mixTimer);
+    mixTimer = setTimeout(showFrame, 60);
   }
 
   // Kế hoạch từ say / step: [{track: txt|cap|fx|vid|au, t0, t1, label}] vẽ viền đứt tới khi agent áp thao tác trùng chỗ.
@@ -1039,7 +1052,7 @@
   const submitOps = (ops) => Array.isArray(ops) && ops.length > 0 && submit(ops);
 
   window.PostTimeline = {
-    load, onOp, setPlan, paint: refresh, seek, showFile, x, state: st, hasEdit: () => Boolean(st.edit),
+    load, onOp, onAudio, setPlan, paint: refresh, seek, showFile, x, state: st, hasEdit: () => Boolean(st.edit),
     total, layout: () => layout(st.edit), timeAt, trackAt, jointNear, hint, submitOps, fmt, snap: (t) => snapT(t, "", -1),
   };
   document.addEventListener("DOMContentLoaded", () => {
