@@ -1,8 +1,13 @@
 ---
 id: R-text-freeze-label
 name: Dừng hình + chữ (freeze frame)
+area: hau-ky
+description: Dừng hình 0,6–1,2 s ở khung đẹp nhất (sản phẩm trọn, mặt rõ) rồi đặt tên món, giá chinhan đưa hoặc nhãn lên. Dùng khi khoảnh khắc đẹp trôi quá nhanh không kịp đọc nhãn.
+triggers: dừng hình, đứng hình cho đọc tên, freeze frame, khựng lại hiện tên món, freeze label
+inputs: mốc khung đẹp nhất, chữ nhãn (tên món / giá chinhan đưa)
+outputs: thao tác `clip.split`, `clip.freeze`, `text.add`, `fx.add`
+examples: dừng hình lúc xoay xong rồi hiện tên váy | freeze cho nay ghi ten mon | khựng lại 1 giây cho người ta đọc
 category: text
-when: Có một khung đẹp nhất (sản phẩm trọn, mặt rõ) cần giữ lại để đặt tên món, giá chinhan đưa, hoặc nhãn
 cost: vừa
 ---
 

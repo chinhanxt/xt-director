@@ -1,8 +1,13 @@
 ---
 id: nhieu-san-pham
 name: Nhiều món (carousel)
+area: hau-ky
+description: Mẫu nhiều món (carousel): ghép 2–5 món thành video "top món nên có", mỗi món một beat ngắn có nhãn tên, nối whip theo hướng chuyển động, nhịp đều. Dùng khi chinhan chọn clip của nhiều sản phẩm hoặc nhiều màu.
+triggers: nhiều món, nhiều sản phẩm, top món nên có, tổng hợp sản phẩm, carousel, product roundup
+inputs: clip của 2–5 món hoặc nhiều màu một món
+outputs: kế hoạch dựng 4 món ~28 s: text.add nhãn tên, fx.add whip
+examples: ghép 4 món này thành 1 video top nên mua | lam video tong hop may mon nay | gộp mấy màu áo vào một clip
 category: Tổng hợp
-desc: Ghép 2–5 món (nhiều luồng hoặc nhiều clip) thành một video "top món nên có"; mỗi món một beat ngắn có nhãn tên, nối bằng whip theo hướng chuyển động, nhịp đều.
 duration_hint: 15-40
 fits_skills: [phu-kien, san-pham, thu-do, giay-dep]
 ---

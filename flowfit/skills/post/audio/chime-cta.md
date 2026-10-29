@@ -1,7 +1,12 @@
 ---
 id: chime-cta
 name: Tiếng chốt dưới CTA
-when: Câu thoại cuối là lời mời (giỏ hàng, lưu lại, bình luận) và CTA chữ đang hiện.
+area: hau-ky
+description: Thêm tiếng ting / cha-ching ngay sau câu mời cuối, nằm dưới chữ CTA, nhỏ hơn giọng. Dùng khi câu thoại cuối là lời mời mua, lưu, bình luận; review trung lập thì không.
+triggers: tiếng ting, tiếng chốt đơn, cha ching, ting ting cuối video, chime CTA, cash register
+inputs: câu thoại cuối, thời điểm chữ CTA hiện
+outputs: audio.set chime true / false
+examples: thêm tiếng ting ở chỗ CTA | cuoi video co tieng ting ting nha | bỏ tiếng cha ching đi
 ---
 
 # Tiếng chốt dưới CTA

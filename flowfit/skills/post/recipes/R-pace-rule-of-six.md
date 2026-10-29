@@ -1,8 +1,13 @@
 ---
 id: R-pace-rule-of-six
 name: Chọn điểm cắt khi phân vân (luật sáu của Murch)
+area: hau-ky
+description: Chọn điểm cắt khi phân vân giữa hai ba điểm cùng hợp lệ bằng luật sáu của Murch (cảm xúc, câu chuyện, nhịp, hướng nhìn, mặt phẳng 2D, không gian 3D). Dùng khi các ứng viên cách nhau 0,1–0,6 s và phải hy sinh một thứ.
+triggers: cắt chỗ nào hợp hơn, phân vân điểm cắt, chọn điểm cắt, luật sáu murch, rule of six, cut point
+inputs: 2–3 ứng viên điểm cắt (mốc giây), lời chép và động tác quanh đó
+outputs: thao tác `clip.trim` (điểm cắt đã chọn)
+examples: nên cắt ở giây 4.2 hay 4.6 | cat cho nao hop hon | chỗ nối này chọn điểm nào cho đỡ vấp
 category: pace
-when: Có hai ba điểm cắt cùng hợp lệ và không biết chọn điểm nào
 cost: nhẹ
 ---
 

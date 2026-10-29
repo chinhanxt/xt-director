@@ -1,8 +1,13 @@
 ---
 id: R-trans-chon-kieu
 name: Chọn kiểu nối cho từng chỗ nối
+area: hau-ky
+description: Chọn kiểu nối cho từng chỗ nối giữa các clip (cut, fade, liền, kiểu HyperFrames) cho mượt, tiếng không hụt, không lặp kiểu; mặc định fade 0,3 s và crossfade tiếng 0,2 s. Dùng khi bản dựng có từ 2 clip hoặc vừa thêm / xoá / dời clip.
+triggers: làm chuyển cảnh mượt hơn, đổi kiểu chuyển cảnh, mờ chéo, kiểu nối clip, transition, crossfade
+inputs: danh sách chỗ nối, nội dung hai bên mỗi chỗ nối
+outputs: thao tác `join.set` (kiểu nối, độ dài), `clip.trim`
+examples: làm chuyển cảnh mượt hơn | doi chuyen canh clip 2 thanh mo cheo | mấy chỗ nối giật quá
 category: transition
-when: Bản dựng có từ 2 clip trở lên; chọn cách nối từng chỗ cho mượt, tiếng không hụt, không lặp kiểu
 cost: nhẹ (fade, cut, lien) · vừa (kiểu HyperFrames)
 ---
 

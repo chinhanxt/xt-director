@@ -1,3 +1,13 @@
+---
+id: motion
+name: Từ vựng motion graphics
+area: hau-ky
+description: Tên khối HyperFrames có thật và luật vào / ra cho chữ hook, nhãn, CTA, hiệu ứng đồ hoạ. Dùng khi cần thêm motion graphics, chữ động hoặc hiệu ứng lên video.
+triggers: motion graphics, chữ động, hiệu ứng chữ, khối hyperframes, nhãn sản phẩm, lower third, kinetic text, overlay
+inputs: timeline video, ý hiệu ứng cần thêm
+outputs: fx.add với tên khối HyperFrames
+examples: thêm chữ động ở đầu | them hieu ung nhan san pham | làm cái CTA bay vào cuối video
+---
 # TỪ VỰNG MOTION GRAPHICS
 
 Mọi tên khối dưới đây có thật trong kho HyperFrames (`npx hyperframes catalog`). "Khối" (block) là một cảnh có timeline riêng, gắn bằng `data-composition-src`; "thành phần" (component) là đoạn HTML/CSS/JS chép vào cảnh. Hầu hết khối được thiết kế 1920×1080: khi dùng trong video dọc phải bố cục lại cho 1080×1920 (chữ ×1,35, đặt trong vùng an toàn `_base.md` mục 3). Không có khối phù hợp → ghi "tự dựng bằng HTML/GSAP" và mô tả, không bịa tên.

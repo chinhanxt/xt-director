@@ -1,8 +1,13 @@
 ---
 id: R-loop-seamless
 name: Vòng lặp liền — cuối video nối đầu video
+area: hau-ky
+description: Vòng lặp liền: cắt khung cuối khớp khung đầu và nối tiếng để TikTok phát lại không thấy đường nối. Dùng khi video không / ít thoại, khung cuối gần giống khung đầu, hoặc chinhan yêu cầu video lặp.
+triggers: video lặp lại, cuối nối với đầu, xem hoài không thấy hết, loop liền, seamless loop, infinite loop
+inputs: khung đầu và khung cuối video, bài nhạc (nếu có)
+outputs: thao tác `clip.trim` (khung cuối), `audio.set` (nhạc khớp vòng), `fx.add`
+examples: cho video lặp lại liền mạch | cuoi noi voi dau khong thay cho noi | làm loop như mấy video lookbook
 category: retention
-when: Video không thoại hoặc ít thoại, khung cuối gần giống khung đầu (cùng tư thế, cùng bố cục), muốn TikTok phát lại không thấy đường nối
 cost: vừa
 ---
 

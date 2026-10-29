@@ -1,8 +1,13 @@
 ---
 id: R-trans-outfit-flash
 name: Đổi đồ trên khung che + chớp nhẹ
+area: hau-ky
+description: Đổi đồ trên khung che (giơ áo trước người, xoay lưng) kèm chớp sáng nhẹ để giấu chỗ khớp hình chưa sạch (lệch 60–120 px). Dùng khi clip match_cut đổi trang phục / màu mà match cut thẳng không đủ khớp.
+triggers: đổi đồ chớp mắt, chớp sáng khi đổi đồ, giơ áo che rồi đổi, outfit change, flash transition, outfit swap
+inputs: hai clip đổi đồ, mốc khung che ở cuối clip trước
+outputs: thao tác `clip.trim` (đặt điểm nối giữa khung che), `join.set` (flash)
+examples: giơ áo lên che rồi đổi đồ cái chớp | doi do chop mat cho muot | đổi váy mà lệch hình, cho chớp sáng che đi
 category: transition
-when: Clip match_cut đổi trang phục/màu, khớp hình chưa sạch (lệch 60–120 px) hoặc có khung che (sản phẩm giơ trước người, xoay nửa vòng)
 cost: vừa
 ---
 

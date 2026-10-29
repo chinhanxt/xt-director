@@ -1,8 +1,13 @@
 ---
 id: giau-mat
 name: KOC giấu mặt
+area: dao-dien
 category: Thời trang
-desc: Không lộ mặt — selfie gương điện thoại che mặt, hoặc khung từ cằm trở xuống. Hợp shop không có người mẫu, khoe đồ trên người thật.
+description: Không lộ mặt — selfie gương điện thoại che mặt, hoặc khung từ cằm trở xuống. Hợp shop không có người mẫu, khoe đồ trên người thật.
+triggers: giấu mặt, không lộ mặt, che mặt, quay gương, selfie gương, quay từ cằm xuống, không có người mẫu, faceless, mirror selfie, hide face
+inputs: brief người dùng + ảnh sản phẩm (và ảnh người mẫu nếu có)
+outputs: storyboard các cảnh theo chủ đề: purpose, video_prompt, end_state, lời thoại
+examples: không lộ mặt quay gương khoe cái áo này | koc giau mat, quay tu cam tro xuong | shop ko co mau, selfie guong che mat thoi
 default_scenes: 3
 allow_match_cut: false
 ---

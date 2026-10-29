@@ -1,8 +1,13 @@
 ---
 id: study
 name: Study / Học tập
+area: dao-dien
 category: Giáo dục
-desc: Giải thích một ý nhỏ bằng một ví dụ nhìn thấy được, nhịp bình tĩnh; chỉ dùng nội dung người dùng cung cấp, không CTA bán hàng.
+description: Giải thích một ý nhỏ bằng một ví dụ nhìn thấy được, nhịp bình tĩnh; chỉ dùng nội dung người dùng cung cấp, không CTA bán hàng. Dùng khi làm video giải thích, dạy mẹo, chia sẻ kiến thức.
+triggers: học tập, giải thích, dạy học, mẹo hay, kiến thức, bài học, tutorial, explainer, education
+inputs: brief người dùng + ảnh sản phẩm (và ảnh người mẫu nếu có)
+outputs: storyboard các cảnh theo chủ đề: purpose, video_prompt, end_state, lời thoại
+examples: làm video giải thích công thức này cho dễ hiểu | day meo hoc tu vung tieng anh | clip chia sẻ kiến thức, không bán hàng
 default_scenes: 3
 allow_match_cut: true
 ---

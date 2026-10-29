@@ -1,3 +1,14 @@
+---
+id: scriptwriting
+name: Biên kịch video ngắn
+area: dao-dien
+load: always
+description: Khung biên kịch video ngắn (PAS, AIDA, nhưng / cho nên, giữ chân 3 giây đầu) để chọn cấu trúc và hook. Luôn nạp vào sổ tay đạo diễn khi dựng câu chuyện.
+triggers: biên kịch, cấu trúc kịch bản, hook 3 giây, giữ chân người xem, PAS, AIDA, storytelling, short video script
+inputs: brief, người xem mục tiêu, nỗi lo chính
+outputs: cấu trúc câu chuyện, hook và chốt cho kịch bản
+examples: hook 3 giây đầu cho cuốn | ke chuyen kieu nhung cho nen | kịch bản giữ chân người xem tới cuối
+---
 # Biên kịch video ngắn (bổ sung sổ tay và mục Viết kịch bản, không lặp lại)
 
 Rút từ các khung quen thuộc: PAS, AIDA, story spine, Save the Cat và story circle nén lại, luật "nhưng / cho nên" (Trey Parker, Matt Stone), nguyên tắc Ogilvy (cụ thể, lợi ích, trình diễn), giữ chân kiểu YouTube (đặt kỳ vọng ngay, mở vòng tò mò), hướng dẫn sáng tạo TikTok (đề xuất giá trị trong ba giây đầu, kiểu UGC). Bản dài, ví dụ đủ kịch bản: `craft/_script-library.md` (không tự nạp; mở khi cần).

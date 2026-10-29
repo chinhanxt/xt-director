@@ -1,8 +1,13 @@
 ---
 id: R-hook-text
 name: Chữ hook 0–1,5 s (8 kiểu H01–H08, có từ nhấn)
+area: hau-ky
+description: Đặt chữ hook 3–7 âm tiết trên khung 0, có từ nhấn, đọc xong trước 1,5–3 s (8 kiểu H01–H08). Dùng khi mọi video cần giữ người xem ở giây đầu, trừ khi chinhan bảo không chữ.
+triggers: chữ hook, hook đầu video, chữ mở đầu, tiêu đề đầu video, câu mở, hook text, opening title
+inputs: lời / hình hook của clip 1, mẫu dựng
+outputs: thao tác `text.add` vai trò hook (style.preset, style.emph)
+examples: chữ hook to hơn chút | thêm hook ở đầu video | doi chu hook thanh Mặc vô là ốm
 category: retention
-when: Mọi video; chữ hook phải có trên khung 0 (ảnh bìa) và đọc xong trước 1,5–3 s
 cost: nhẹ
 ---
 

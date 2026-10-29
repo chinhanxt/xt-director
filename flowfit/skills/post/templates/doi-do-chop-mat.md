@@ -1,8 +1,13 @@
 ---
 id: doi-do-chop-mat
 name: Chớp mắt đổi đồ (match cut)
+area: hau-ky
+description: Mẫu chớp mắt đổi đồ: đồ thường đổi sang sản phẩm trong một khung che, cắt thẳng đúng lúc che, vệt sáng ngắn, nhạc tươi. Chỉ dùng khi luồng quay chế độ thay đồ có cặp clip match cut.
+triggers: đổi đồ chớp mắt, biến hình thay đồ, thay đồ một phát, match cut, outfit transition, transformation
+inputs: cặp clip match_cut cùng tư thế, cùng khung
+outputs: kế hoạch dựng 3 clip ~18 s: cắt thẳng ở khung che, fx.add vệt sáng
+examples: làm kiểu chớp mắt đổi đồ | dung video bien hinh thay do | 2 clip này ghép kiểu thay đồ cái vèo
 category: Thời trang
-desc: Đồ thường đổi sang sản phẩm trong một khung che; cắt thẳng đúng khoảnh khắc che, có vệt sáng ngắn, nhạc tươi. Chỉ dùng khi luồng quay chế độ thay đồ.
 duration_hint: 12-22
 fits_skills: [thu-do, sale]
 ---

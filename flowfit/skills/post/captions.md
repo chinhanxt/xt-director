@@ -1,3 +1,13 @@
+---
+id: captions
+name: Thư viện kiểu phụ đề
+area: hau-ky
+description: Chọn và đặt phụ đề lời nói thật (Whisper) theo 16 kiểu K01–K16: nhóm chữ, ngắt dòng, tô từ khoá. Dùng khi video có lời và cần thêm hoặc đổi kiểu phụ đề.
+triggers: phụ đề, kiểu phụ đề, sub, chữ chạy theo lời, tô từ khoá, karaoke, subtitles, captions
+inputs: lời Whisper từng chữ, kiểu phụ đề muốn dùng
+outputs: caption.set với kiểu K01–K16
+examples: thêm phụ đề cho video | doi kieu sub karaoke | phụ đề to hơn, tô màu từ khoá
+---
 # THƯ VIỆN KIỂU PHỤ ĐỀ (16 kiểu)
 
 Phụ đề là lời thật nghe được (Whisper), không phải chữ chèn. Chữ hook, nhãn, CTA xem `motion.md`. Mỗi video chọn **một** kiểu phụ đề chính, tối đa thêm **một** kiểu nhấn (ví dụ K03 từ khoá đổi màu trên nền K02). Gọi bằng id `K01`…`K16` trong `caption.set`.

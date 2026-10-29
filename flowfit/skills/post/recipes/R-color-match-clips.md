@@ -1,8 +1,13 @@
 ---
 id: R-color-match-clips
 name: Đồng màu giữa các clip
+area: hau-ky
+description: Đồng màu giữa các clip nối nhau (continue / match cut) để chỗ nối không nhảy ấm sang lạnh, sáng sang tối. Dùng khi các clip Muse trôi màu và chỗ nối thấy như đổi đèn.
+triggers: đồng màu các clip, màu không đều, nhảy màu chỗ nối, cho các clip cùng tông, match color, color matching, shot matching
+inputs: hai clip liền nhau, số đo màu / độ sáng ở khung cuối clip trước và khung đầu clip sau
+outputs: thao tác `clip.grade` (chỉnh clip sau theo clip trước)
+examples: mấy clip màu không đều nhau | chỗ nối clip 2 sang 3 bị đổi màu | cho tat ca cung tong mau
 category: color
-when: Các clip continue/match_cut nối nhau nhưng nhảy màu ở chỗ nối (ấm → lạnh, sáng → tối)
 cost: vừa
 ---
 

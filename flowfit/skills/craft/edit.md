@@ -1,3 +1,14 @@
+---
+id: edit
+name: Dựng và nối cảnh
+area: dao-dien
+load: always
+description: Luật nối cảnh: end_state làm hợp đồng giữa hai clip, giữ liên tục người, sản phẩm, ánh sáng giữa các cảnh. Luôn nạp vào sổ tay đạo diễn khi viết storyboard nhiều cảnh.
+triggers: nối cảnh, end_state, khung cuối, liên tục giữa các clip, chuyển cảnh mượt, continuity, scene transition
+inputs: storyboard nhiều cảnh, end_state cảnh trước
+outputs: end_state và câu mở video_prompt khớp nhau giữa các cảnh
+examples: nối cảnh cho mượt | canh sau khop canh truoc | khung cuối đừng quay lưng
+---
 # Dựng và nối cảnh (bổ sung sổ tay, không lặp lại)
 
 ## `end_state` là hợp đồng giữa hai clip

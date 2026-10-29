@@ -1,7 +1,12 @@
 ---
 id: riser-reveal
 name: Riser dẫn vào cú lộ sản phẩm
-when: Có một khoảnh khắc lộ (mở hộp, kết quả sau, đổi đồ chớp mắt, iris-reveal) không có lời nói chèn lên.
+area: hau-ky
+description: Tiếng riser dâng lên dẫn vào cú lộ sản phẩm quan trọng nhất, tối đa một lần mỗi video. Dùng khi có khoảnh khắc lộ (mở hộp, kết quả sau, đổi đồ, iris-reveal) không có lời chèn.
+triggers: tiếng dâng lên, riser, build up, tiếng hồi hộp trước khi lộ, reveal sfx, lộ sản phẩm
+inputs: mốc cú lộ sản phẩm, khoảng không lời trước đó
+outputs: chưa có riser (cần B1): audio.set whoosh hoặc để nhạc gánh
+examples: lúc mở hộp cho tiếng hồi hộp | them riser truoc khi lo san pham | khúc đổi đồ cho tiếng dâng lên
 ---
 
 # Riser vào cú lộ

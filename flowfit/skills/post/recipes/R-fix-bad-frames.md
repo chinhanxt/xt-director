@@ -1,8 +1,13 @@
 ---
 id: R-fix-bad-frames
 name: Cắt bỏ khung lỗi (tay méo, mặt đổi, sản phẩm đổi màu)
+area: hau-ky
+description: Cắt bỏ hoặc che bằng B-roll đoạn khung lỗi AI 0,2–2 s (tay / ngón méo, mặt đổi người, sản phẩm đổi màu, vật mọc ra hoặc biến mất). Dùng khi xem khung hoặc QC / chinhan báo cảnh hỏng ở giây X.
+triggers: tay bị méo, mặt bị đổi người, cảnh này hỏng, khung lỗi ai, vật tự mọc ra, ai artifacts, glitch frames, bad frames
+inputs: mốc giây đoạn lỗi (QC hoặc chinhan báo), clip chứa đoạn lỗi
+outputs: thao tác `clip.cut_ranges` hoặc `broll.add` che đoạn lỗi
+examples: cảnh này hỏng ở giây 6, tay méo | mat doi nguoi o clip 3 cat di | cái túi tự đổi màu giữa chừng
 category: fix
-when: Xem khung thấy tay/ngón méo, mặt đổi người, sản phẩm đổi màu/hoạ tiết, vật mọc ra/biến mất trong một đoạn
 cost: nhẹ
 ---
 

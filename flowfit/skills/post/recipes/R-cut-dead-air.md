@@ -1,8 +1,13 @@
 ---
 id: R-cut-dead-air
 name: Cắt đứng chờ đầu/cuối clip
+area: hau-ky
+description: Cắt khúc người đứng chờ ở đầu hoặc cuối clip (0,3–1,5 s chưa nói, chưa động, đuôi đứng yên sau câu cuối). Dùng khi clip mở chậm vì nhịp lấy đà của Muse hoặc còn đuôi thừa ở cuối.
+triggers: cắt đoạn đứng chờ, đầu clip bị đứng yên, cắt đuôi thừa, vào thẳng luôn, dead air, trim head, trim tail
+inputs: analysis.clips[i].cuts (still / silence chạm đầu hoặc cuối clip)
+outputs: thao tác `clip.trim` (t_in, t_out)
+examples: đầu clip đứng im lâu quá, cắt bớt | vao thang luon dung cho | cuối clip 3 còn đuôi đứng yên, bỏ đi
 category: cut
-when: Đầu clip có từ 0,3 s người đứng yên, chưa nói, chưa động; hoặc cuối clip còn đuôi đứng chờ
 cost: nhẹ
 ---
 
