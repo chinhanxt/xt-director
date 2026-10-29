@@ -225,6 +225,16 @@
     (it.thumb ? `<img class="au-th" src="${THUMBS}${esc(it.thumb)}" alt="" loading="lazy" draggable="false" />` : "") +
     `<div class="nm"><b>${esc(it.name)}</b><span>${esc(it.sub || "")}</span></div>${ADD}<span class="g">${ic("grip-vertical")}</span></div>`;
 
+  // #153: ô Nguồn hiện ảnh jpg cache (FlowFit tạo một lần), lazy-load theo khung nhìn, khung xám chạy trong lúc chờ.
+  // Trước đây mỗi ô một <video preload>: 18 ô cần ~17 s mới đủ hình, tranh kết nối với xem trước nên nhiều ô trống.
+  // Ảnh đã nạp nhớ trong `shown`: vẽ lại ô không chớp. Lỗi ảnh thì ô hiện biểu tượng phim, không bao giờ trống.
+  const shown = new Set();
+  const face = (url, dir) => {
+    const src = pv()?.posterUrl ? pv().posterUrl(url, dir) : "";
+    if (!src) return `<video src="${esc(url)}#t=0.5" muted preload="metadata"></video>`;
+    return `<img class="pst${shown.has(src) ? " on" : ""}" src="${esc(src)}" alt="" loading="lazy" decoding="async" draggable="false" />${ic("film")}`;
+  };
+
   // Nguồn: clip của luồng (Sản xuất), video Thư viện, nhập từ máy
   function paneNguon() {
     const seg = `<div class="lib-tabs"><div class="seg" role="group" id="paSrcSeg">${[["row", "Luồng"], ["media", "Thư viện"], ["import", "Máy"]]
@@ -235,7 +245,7 @@
     const ctile = (url, name, row = "") => {
       const on = dir && inEdit.has(pv().sourcePath(url, dir));
       return `<div class="ctile${on ? " used" : ""}" data-clip="${esc(url)}" data-name="${esc(name)}" data-row="${esc(row)}" title="${esc(name)} · kéo vào track Video">` +
-        `<div class="ph"><video src="${esc(url)}#t=0.5" muted preload="metadata"></video><span class="d"></span></div>${on ? `<span class="ok">${ic("check")}</span>` : ""}${GRIP}${ADD}<span class="cn">${esc(name)}</span></div>`;
+        `<div class="ph">${face(url, dir)}<span class="d"></span></div>${on ? `<span class="ok">${ic("check")}</span>` : ""}${GRIP}${ADD}<span class="cn">${esc(name)}</span></div>`;
     };
     let html = "";
     if (st.src === "row") {
@@ -522,6 +532,16 @@
       const node = e.target.closest("[data-item], [data-clip]");
       if (node) e.preventDefault(), drag(e, node);
     });
+    body.addEventListener("load", (e) => {
+      const img = e.target;
+      if (!img.classList?.contains("pst")) return;
+      shown.add(img.getAttribute("src"));
+      img.classList.add("on");
+      img.closest(".ph")?.classList.remove("bad");
+    }, true);
+    body.addEventListener("error", (e) => {
+      if (e.target.classList?.contains("pst")) e.target.closest(".ph")?.classList.add("bad");
+    }, true);
     body.addEventListener("loadedmetadata", (e) => {
       const v = e.target;
       const d = v.closest(".ph")?.querySelector(".d");

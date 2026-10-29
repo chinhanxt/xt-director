@@ -469,6 +469,40 @@ def render_hf(job: dict, edit: post_edit.Edit, req: RenderIn, sources: list[Path
             shutil.rmtree(d, ignore_errors=True)
 
 
+def make_poster(src: Path, dst: Path, t: float = 1.0, width: int = 270):
+    """Một khung jpg rộng `width` ở giây t (clip ngắn hơn t thì lấy khung đầu); nice 10, ghi tạm rồi đổi tên."""
+    import os
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f'{dst.stem}.{uuid.uuid4().hex[:6]}.tmp.jpg')
+    for at in dict.fromkeys([t, 0.0]):
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{at:.2f}', '-i', str(src), '-frames:v', '1',
+                        '-vf', f'scale={width}:-2', '-q:v', '5', str(tmp)], capture_output=True, timeout=60,
+                       preexec_fn=(lambda: os.nice(10)) if os.name == 'posix' else None)
+        if tmp.is_file() and tmp.stat().st_size:
+            tmp.replace(dst)
+            return
+    tmp.unlink(missing_ok=True)
+    raise HTTPException(422, f'Không lấy được khung hình: {src.name}')
+
+
+def make_strip(src: Path, dst: Path, dur: float, fw: int = 54, fh: int = 96, most: int = 120):
+    """jpg n khung fw×fh xếp ngang, khung i ở giây (i + 0,5)·dur/n; nice 10, ghi tạm rồi đổi tên."""
+    import math
+    import os
+    n = max(1, min(most, math.ceil(max(dur, 0.1))))
+    step = max(dur, 0.1) / n
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f'{dst.stem}.{uuid.uuid4().hex[:6]}.tmp.jpg')
+    vf = (f'fps=1/{step:.4f}:start_time=-{step / 2:.4f},scale={fw}:{fh}:force_original_aspect_ratio=increase,'
+          f'crop={fw}:{fh},tile={n}x1')
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(src), '-vf', vf, '-frames:v', '1', '-q:v', '5', str(tmp)],
+                   capture_output=True, timeout=120, preexec_fn=(lambda: os.nice(10)) if os.name == 'posix' else None)
+    if not (tmp.is_file() and tmp.stat().st_size):
+        tmp.unlink(missing_ok=True)
+        raise HTTPException(422, f'Không lấy được dải khung hình: {src.name}')
+    tmp.replace(dst)
+
+
 def create_router(data: Path, assemble: Callable, probe: Callable, rel: Callable, absf: Callable) -> APIRouter:
     router = APIRouter(prefix='/api/post')
     jobs: dict[str, dict] = {}
@@ -538,6 +572,37 @@ def create_router(data: Path, assemble: Callable, probe: Callable, rel: Callable
         music = [{'id': s['id'], 'name': s['id'].removeprefix('music-').replace('-', ' ').title(),
                   'duration': s.get('duration_s', 0)} for s in audio_bed.catalog().values() if s['id'].startswith('music-')]
         return {'music': music, 'voices': voices}
+
+    posters = data / 'posters'
+    poster_gate = asyncio.Semaphore(2)  # ffmpeg cắt ảnh: 2 cái một lúc, không tranh CPU với Whisper / xem trước
+
+    @router.get('/poster')
+    async def poster(src: str, t: float = Query(1.0, ge=0, le=36000)):
+        """Ảnh đại diện jpg của clip (#153) cho ô Nguồn, avatar bản dựng: tạo một lần bằng ffmpeg, cache theo băm
+        đường dẫn + mtime + cỡ file; thay cho <video preload> ở mỗi ô (đo: 18 ô video ~17 s mới đủ hình)."""
+        path = source(src)
+        st = path.stat()
+        key = hashlib.sha1(f'{path}|{st.st_mtime_ns}|{st.st_size}|{t:.2f}'.encode()).hexdigest()[:24]
+        dst = posters / f'{key}.jpg'
+        if not dst.is_file():
+            async with poster_gate:
+                if not dst.is_file():
+                    await asyncio.to_thread(make_poster, path, dst, t)
+        return FileResponse(dst, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=604800'})
+
+    @router.get('/strip')
+    async def strip(src: str):
+        """Dải khung hình timeline (#153): mọi khung 54×96 (9:16) xếp ngang, cách đều cả file (≤ 120 khung, ≥ 1 s một
+        khung) trong một jpg; UI lấy số khung = naturalWidth / 54. Tạo một lần lúc chọn video, cache như poster."""
+        path = source(src)
+        st = path.stat()
+        key = hashlib.sha1(f'strip|{path}|{st.st_mtime_ns}|{st.st_size}'.encode()).hexdigest()[:24]
+        dst = posters / f'{key}.jpg'
+        if not dst.is_file():
+            async with poster_gate:
+                if not dst.is_file():
+                    await asyncio.to_thread(make_strip, path, dst, probe(path))
+        return FileResponse(dst, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=604800'})
 
     peaks_cache: dict = {}
 

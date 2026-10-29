@@ -107,7 +107,7 @@ test("missingRoles: mẫu cần ô chưa điền thì báo tên tiếng Việt",
 });
 
 test("useSlot: mẫu nhóm Sản phẩm / Quảng cáo vào ô Sản phẩm, Khung đầu vào ô khung đầu, còn lại ô Nhân vật", () => {
-  const T = { studio: { group: "san-pham" }, poster: { group: "quang-cao" }, frame: { group: "video" }, sheet: { group: "video" } };
+  const T = { studio: { group: "san-pham" }, poster: { group: "video-qc" }, frame: { group: "video-qc" }, sheet: { group: "nguoi-mau" } };
   assert.strictEqual(G.useSlot("studio", T), "productImage");
   assert.strictEqual(G.useSlot("poster", T), "productImage");
   assert.strictEqual(G.useSlot("frame", T), "referenceImage");
@@ -143,12 +143,22 @@ test("mọi icon tab Tạo ảnh có trong bảng ICONS, không emoji, dùng ch�
   assert.doesNotMatch(src, /ních/);
 });
 
-test("stepState (#142): phase của FlowFit ra đúng bước thẻ ảnh; sự kiện cũ không phase vẫn hiểu", () => {
-  assert.deepStrictEqual(G.stepState({ phase: "gen", text: "Đang vẽ ảnh 1/1" }), { st: "gen", label: "Đang vẽ…", text: "Đang vẽ ảnh 1/1", fallback: 0, error: "" });
+test("stepState: phase của FlowFit ra đúng bước thẻ ảnh, không còn lùi bậc (#156); sự kiện cũ không phase vẫn hiểu", () => {
+  assert.deepStrictEqual(G.stepState({ phase: "gen", text: "Đang vẽ ảnh 1/1" }), { st: "gen", label: "Đang vẽ…", text: "Đang vẽ ảnh 1/1" });
   assert.strictEqual(G.stepState({ phase: "check", text: "Tự kiểm ảnh 1" }).label, "Đang tự kiểm…");
-  const fb = G.stepState({ phase: "fallback", fallback: 2, text: "Lùi bậc 2: chỉ sản phẩm", error: "Công cụ ảnh từ chối tạo ảnh này. agy trả: «no»" });
-  assert.deepStrictEqual([fb.st, fb.label, fb.fallback], ["fb", "Đang vẽ lại · lùi bậc 2", 2]);
-  assert.match(fb.error, /^Công cụ ảnh từ chối/);
   assert.strictEqual(G.stepState({ text: "Tự kiểm ảnh 2" }).st, "check");
   assert.strictEqual(G.stepState({ text: "Đang tạo ảnh 1/3" }).st, "gen");
+  assert.doesNotMatch(src, /lùi bậc|fallback/i);
+});
+
+test("#156: 3 nhóm theo ý định, thứ tự thẻ, dòng phụ đầu vào; AIDancing chỉ mẫu có aidancing", () => {
+  assert.deepStrictEqual(G.GROUPS.map((g) => g.nm), ["Người mẫu", "Sản phẩm", "Video & quảng cáo"]);
+  assert.deepStrictEqual(G.ORDER.slice(0, 5), ["look", "swap", "edit", "sheet", "bg"]);
+  assert.strictEqual(G.needsText({ needs: ["char", "outfit"], max: { char: 1, outfit: 1 } }), "1 người + 1 đồ");
+  assert.strictEqual(G.needsText({ needs: ["char", "outfit"], max: { char: 1, outfit: 3, acc: 4 } }), "1 người + 1–3 đồ");
+  assert.deepStrictEqual(G.ENGINES.map((x) => x.nm), ["AGY", "Muse", "AIDancing"]);
+  assert.strictEqual(G.engineBlocked("aidancing", { id: "swap", aidancing: "OUTFIT_SWAP" }), "");
+  assert.match(G.engineBlocked("aidancing", { id: "look" }), /^Chỉ cho Đổi đồ \/ Sửa ảnh$/);
+  assert.strictEqual(G.engineBlocked("muse", { id: "look" }), "");
+  assert.strictEqual(G.engineBlocked("agy", null), "");
 });

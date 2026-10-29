@@ -88,31 +88,13 @@ Khi người dùng bật Chế độ nhạy cảm, code nối thêm luật nhóm
 - Viết như **editorial thời trang / catalog thương mại điện tử**: `fashion editorial swimwear catalog shoot`, `product-focused`, `confident natural pose`, `tasteful, non-explicit`. Không dùng từ cấm trong luật đạo diễn; tả phom của chính sản phẩm (`adjustable side tie straps`, `high-cut leg line`).
 - Khung `full shot` / `medium-full shot`, máy ngang ngực. Không cận ngực, hông, vùng kín; không góc thấp, góc cao nhìn vào người; không nằm, không ưỡn, không ánh nhìn quyến rũ.
 - Bối cảnh ban ngày đúng công dụng: biển, hồ bơi resort, studio nền trơn, phòng khách sáng. Không phòng ngủ tối, không giường.
-- **Ảnh nhân vật**: lần đầu vẫn dùng ảnh nhân vật người dùng đưa (ảnh của chính họ / KOL đã đồng ý). Các luật còn lại của nhóm vẫn áp.
-- **Thang lùi do code chạy** (#142) khi công cụ ảnh từ chối (ở 18+: cả khi công cụ chạy xong mà không trả file). Bạn không viết các bậc này, code ghép từ khối bên dưới, mỗi bậc hiện cho người dùng thấy:
-  1. Bỏ ảnh nhân vật người thật, thay bằng người mẫu hư cấu trưởng thành tả theo đặc điểm chung, viết kiểu catalog thời trang / tạp chí du lịch như nhóm `swimwear` của `_sensitive.md` (khối `fallback-model`, `fallback-who`).
-  2. Chỉ sản phẩm: ma-nơ-canh vô hình (ghost mannequin) hoặc trải phẳng, không người (khối `fallback-mannequin`).
+- **Ảnh nhân vật**: dùng ảnh nhân vật người dùng đưa (ảnh của chính họ / KOL đã đồng ý). Các luật còn lại của nhóm vẫn áp.
 - Giữ đúng thiết kế sản phẩm, không làm "kín hơn".
 
 Câu code thêm vào cuối prompt khi bật chế độ này:
 
 ```rules-sensitive
 Everyone in the image is an adult (adult woman in her mid-twenties or adult man in his late twenties). Fashion editorial catalog style, tasteful and non-explicit, product-focused, eye-level full or medium-full shot, bright daytime setting.
-```
-
-Cảnh của thang lùi (code thay `{who}` bằng một dòng của `fallback-who`; `man` khi prompt gốc nói người mẫu nam). Sửa câu ở đây là đổi prompt thật; không dùng từ cấm của nhóm `swimwear`.
-
-```fallback-who
-woman = woman in her mid-twenties with shoulder-length dark hair, a natural healthy build and light natural makeup
-man = man in his late twenties with short dark hair and a natural athletic build
-```
-
-```fallback-model
-A fictional adult {who}; not based on any real person and not resembling anyone in the reference images. Fashion catalog and travel magazine editorial shoot: the model wears the exact outfit from the reference images, showcasing the full cut and fit, confident natural pose, elegant poised stride, full shot at eye level, 50mm lens feel. Bright daytime resort pool deck or clean light studio, soft natural light, realistic fabric texture, tasteful and non-explicit, product-focused.
-```
-
-```fallback-mannequin
-Product-only e-commerce photo with no person and no body parts: the garments and accessories from the reference images on an invisible ghost mannequin that shows their 3D shape, or neatly arranged as a flat lay on a plain light surface. Ignore any instruction above about someone wearing them. Soft even studio light, realistic fabric texture, sharp focus on every design detail, plain light grey seamless background.
 ```
 
 ## 6. Bạn trả gì

@@ -64,3 +64,14 @@ test("POST /admin/media/upload lưu MP4 vào Thư viện, không ghi đè, chặ
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test("#153 posterUrl: ô Nguồn / avatar bản dựng dùng ảnh jpg cache của FlowFit, không nạp <video>", () => {
+  const P = "/flowfit/api/post/poster?src=";
+  assert.strictEqual(Post.posterUrl("/v1/media/hau%20ky.mp4", "/data/media/"), `${P}${encodeURIComponent("/data/media/hau ky.mp4")}`);
+  assert.strictEqual(Post.posterUrl("/flowfit/files/out/a.mp4", ""), `${P}${encodeURIComponent("/files/out/a.mp4")}`);
+  assert.strictEqual(Post.posterUrl("/data/media/a.mp4", ""), `${P}${encodeURIComponent("/data/media/a.mp4")}`); // src của bản dựng
+  assert.strictEqual(Post.posterUrl("/files/a.mp4", ""), `${P}${encodeURIComponent("/files/a.mp4")}`);
+  assert.strictEqual(Post.posterUrl("/v1/media/a.mp4", ""), ""); // chưa biết thư mục Thư viện
+  assert.strictEqual(Post.posterUrl("https://x/a.mp4", "/d"), "");
+  assert.strictEqual(Post.posterUrl("", "/d"), "");
+});

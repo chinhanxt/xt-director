@@ -1,7 +1,7 @@
 ---
 id: sheet
-name: Bảng nhân vật nhiều góc
-group: video
+name: Nhiều góc
+group: nguoi-mau
 aspect: 16:9
 needs: char:1
 optional:

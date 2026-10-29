@@ -58,8 +58,9 @@ function isOurUvicorn(pid, flowfitDir) {
 }
 
 class FlowfitService {
-  constructor({ flowfitDir, dataDir, log = () => {}, readyTimeoutMs = 60000 }) {
+  constructor({ flowfitDir, dataDir, log = () => {}, readyTimeoutMs = 60000, museUrl = null }) {
     this.flowfitDir = flowfitDir;
+    this.museUrl = museUrl;
     this.dataDir = dataDir;
     this.log = log;
     this.readyTimeoutMs = readyTimeoutMs;
@@ -117,7 +118,7 @@ class FlowfitService {
     if (this.stopped) return false;
     const child = spawn(python, ["-m", "uvicorn", "server:app", "--host", "127.0.0.1", "--port", String(this.port)], {
       cwd: this.flowfitDir,
-      env: { ...process.env, KOL_DATA_DIR: this.dataDir, CLOUD_CODE_URL: "http://127.0.0.1:18639", AGYXT_BIN: "agy", FLOWFIT_PARENT_PID: String(process.pid) },
+      env: { ...process.env, KOL_DATA_DIR: this.dataDir, CLOUD_CODE_URL: "http://127.0.0.1:18639", AGYXT_BIN: "agy", FLOWFIT_PARENT_PID: String(process.pid), ...(this.museUrl ? { FLOWFIT_MUSE_URL: this.museUrl() } : {}) },
       detached: true,
       stdio: ["ignore", "ignore", "pipe"],
     });

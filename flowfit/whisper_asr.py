@@ -42,10 +42,27 @@ def transcribe(paths: list[Path]) -> list[dict]:
     return transcribe_on(paths, 'cpu', 'int8')
 
 
+def cpu_threads() -> int:
+    """#153: số luồng CPU cho Whisper (CTranslate2 / OpenMP). Mặc định ≤ 4 (một nửa số lõi): máy 8 lõi đo được
+    tiến trình Whisper chạy 16 luồng, 235 % CPU dù đang dùng GPU — cả máy giật. Ghi đè: FLOWFIT_ASR_THREADS."""
+    try:
+        n = int(os.environ.get('FLOWFIT_ASR_THREADS') or 0)
+    except ValueError:
+        n = 0
+    return n if n > 0 else max(1, min(4, (os.cpu_count() or 2) // 2))
+
+
+def low_priority():  # tiến trình con: nhường CPU cho app / xem trước (nice 10)
+    try:
+        os.nice(10)
+    except OSError:
+        pass
+
+
 def transcribe_on(paths: list[Path], device: str, compute_type: str) -> list[dict]:
     from faster_whisper import WhisperModel
     name, _cached = pick_model()
-    model = WhisperModel(name, device=device, compute_type=compute_type)
+    model = WhisperModel(name, device=device, compute_type=compute_type, cpu_threads=cpu_threads())
     out = []
     for path in paths:
         found, info = model.transcribe(str(path), language='vi', word_timestamps=True, vad_filter=True)
@@ -77,10 +94,12 @@ def cuda_env() -> dict:
 
 
 def run(paths: list[Path], timeout: float = 900) -> list[dict]:
-    """transcribe() trong tiến trình riêng; lỗi thành RuntimeError đọc được (dòng cuối stderr)."""
+    """transcribe() trong tiến trình riêng (nice 10, luồng CPU giới hạn — #153); lỗi thành RuntimeError đọc được (dòng cuối stderr)."""
+    env = cuda_env()
+    env['OMP_NUM_THREADS'] = str(cpu_threads())
     try:
         r = subprocess.run([sys.executable, __file__, *map(str, paths)], capture_output=True, text=True, timeout=timeout,
-                           env=cuda_env())
+                           env=env, preexec_fn=low_priority if os.name == 'posix' else None)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f'Whisper chạy quá {timeout:.0f}s') from exc
     if r.returncode:

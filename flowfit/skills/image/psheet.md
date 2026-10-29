@@ -1,6 +1,6 @@
 ---
 id: psheet
-name: Bảng sản phẩm nhiều góc
+name: Nhiều góc SP
 group: san-pham
 aspect: 16:9
 needs: prod:2
