@@ -465,6 +465,32 @@ async function main() {
       assert.strictEqual(fake.calls.filter((c) => c.kind === "analyze").length, 1, "đã có lời chép: không chép lại");
     });
 
+    await check("ảnh mẫu thật (#134): thẻ Mẫu 9:16, ô Chuyển cảnh / Hiệu ứng / Hook có ảnh render, webp động chỉ khi rê chuột", async () => {
+      const loaded = (sel) => `[...document.querySelectorAll(${JSON.stringify(sel)})].length && [...document.querySelectorAll(${JSON.stringify(sel)})].every(i=>i.complete && i.naturalWidth>100)`;
+      await tab("mau");
+      await waitFor(loaded("#paLibBody .tpl-row .ph img"));
+      const m = await ev(`return [...document.querySelectorAll('#paLibBody .tpl-row')].map(r=>r.querySelector('.ph img').getAttribute('src')===\`/assets/thumbs/\${r.dataset.item}.jpg\`)`);
+      assert.deepStrictEqual(m, Array(13).fill(true));
+      await shot("134-hau-ky-mau.png");
+      await tab("chuyen");
+      await waitFor(loaded("#paLibBody .lt .face.shot-face img.shot"));
+      const j = await ev(`return {n:document.querySelectorAll('#paLibBody .lt .shot-face').length, anim:[...document.querySelectorAll('#paLibBody img.anim')].filter(i=>i.getAttribute('src')).length}`);
+      assert.deepStrictEqual(j, { n: 10, anim: 0 });
+      const r = await rect('#paLibBody [data-item="noi-fade"] .face');
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: r.x, y: r.y });
+      await waitFor(`document.querySelector('#paLibBody [data-item="noi-fade"] img.anim').complete && document.querySelector('#paLibBody [data-item="noi-fade"] img.anim').naturalWidth>100`);
+      assert.strictEqual(await ev(`return getComputedStyle(document.querySelector('#paLibBody [data-item="noi-fade"] img.anim')).display`), "block");
+      await shot("134-hau-ky-chuyen-canh.png");
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+      await tab("hieu-ung");
+      await waitFor(loaded("#paLibBody .lt .face.shot-face img.shot"));
+      await shot("134-hau-ky-hieu-ung.png");
+      await tab("chu");
+      await waitFor(loaded("#paLibBody .lt .face.shot-face img.shot"));
+      assert.strictEqual(await ev(`return document.querySelectorAll('#paLibBody .lt .shot-face').length`), 8);
+      await shot("134-hau-ky-hook.png");
+    });
+
     await check("Xuất MP4: nút đổi thành Đang xuất x%, bảng tiến độ (khung, còn khoảng); xong lưu vào Thư viện", async () => {
       const all = Math.round((await ev(`return window.PostTimeline.total()`)) * 24);
       await ev(`document.querySelector('#btnPaExport').click()`);

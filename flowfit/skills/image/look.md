@@ -3,7 +3,8 @@ id: look
 name: Người mẫu mặc sản phẩm
 group: video
 aspect: 4:5
-needs: char, outfit
+needs: char:1, outfit:3
+optional: acc:4, bg:1
 desc: Lookbook 3 dáng đứng, đi, ngồi với cùng bộ đồ; ánh sáng tạp chí.
 ---
 # Người mẫu mặc sản phẩm (lookbook 3 dáng)

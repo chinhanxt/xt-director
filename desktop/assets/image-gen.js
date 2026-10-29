@@ -1,7 +1,9 @@
 "use strict";
 /* Tạo ảnh (#124): ảnh đầu vào theo vai trò, mẫu ảnh, AI viết prompt, tạo song song bằng agy qua FlowFit /api/images,
    thẻ tiến độ từng ảnh, Kho ảnh ẩn / hiện (nhớ trạng thái), "Dùng cho Sản xuất" gắn ảnh vào luồng đang chọn.
-   Mockup chinhan duyệt 29/10: docs/mockups/tao-anh.html (10–10f). */
+   Mockup chinhan duyệt 29/10: docs/mockups/tao-anh.html (10–10f).
+   #134: bước 1 chọn mẫu (ảnh mẫu thật desktop/assets/thumbs/img-<id>.webp), bước 2 chỉ hiện ô ảnh mẫu đó dùng
+   (front matter needs / optional + số tối đa, GET /api/images/templates). */
 (() => {
   // Thứ tự ô = thứ tự ảnh gửi AI (Reference image N). Mã vai trò khớp flowfit/image_gen.py ROLES.
   const ROLES = [
@@ -39,14 +41,44 @@
 
   const filledRoles = (zones) => new Set(ROLES.filter((r) => (zones[r.k] || []).length).map((r) => r.k));
 
-  // giống image_gen.auto_template (trả null thay vì 422)
-  function autoTemplate(roles) {
-    if (roles.size >= 2 && roles.has("char")) return "combo";
-    if (roles.has("char")) return "sheet";
-    if (roles.has("prod")) return "studio";
-    if (roles.has("outfit") && roles.has("acc")) return "flat";
-    return null;
+  // Ô ảnh của mẫu (#134): vai trò trong needs (bắt buộc) + optional (tùy chọn), số tối đa theo mẫu, theo thứ tự ROLES
+  function slotsOf(tpl) {
+    if (!tpl) return [];
+    const needs = tpl.needs || [];
+    const use = new Set([...needs, ...(tpl.optional || [])]);
+    return ROLES.filter((r) => use.has(r.k)).map((r) => ({ ...r, max: tpl.max?.[r.k] ?? r.max, req: needs.includes(r.k) }));
   }
+
+  const slotSub = (s) => (s.req ? `bắt buộc · cần ${s.max > 1 ? `1–${s.max}` : "1"} ảnh` : `tùy chọn · 0–${s.max} ảnh`);
+
+  // Đổi mẫu: giữ ảnh ở ô trùng vai trò (cắt bớt theo số tối đa mới), bỏ ảnh ở ô mẫu mới không dùng
+  function fitZones(zones, tpl) {
+    const max = new Map(slotsOf(tpl).map((x) => [x.k, x.max]));
+    const out = emptyZones();
+    const dropped = [];
+    const trimmed = [];
+    for (const r of ROLES) {
+      const items = zones[r.k] || [];
+      if (!items.length) continue;
+      if (!max.has(r.k)) {
+        dropped.push(r.short);
+        continue;
+      }
+      out[r.k] = items.slice(0, max.get(r.k));
+      if (items.length > max.get(r.k)) trimmed.push(`${max.get(r.k)} ảnh ${r.short.toLowerCase()}`);
+    }
+    return { zones: out, dropped, trimmed };
+  }
+
+  const fitNote = ({ dropped, trimmed }) =>
+    [
+      dropped.length ? `Mẫu này không dùng ảnh ${dropped.map((x) => x.toLowerCase()).join(", ")}, đã bỏ ra` : "",
+      trimmed.length ? `Mẫu này nhận tối đa ${trimmed.join(", ")}, đã bỏ bớt` : "",
+    ]
+      .filter(Boolean)
+      .join(". ");
+
+  const thumbOf = (id) => `/assets/thumbs/img-${id}.webp`;
 
   function promptBody({ zones, tpl, note, aspect, count, sensitive }) {
     return {
@@ -91,7 +123,7 @@
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { ROLES, GROUPS, ASPECTS, orderInputs, numbered, autoTemplate, promptBody, roleRows, missingRoles, useSlot, filterLib };
+    module.exports = { ROLES, GROUPS, ASPECTS, orderInputs, numbered, slotsOf, slotSub, fitZones, fitNote, thumbOf, promptBody, roleRows, missingRoles, useSlot, filterLib };
     return;
   }
 
@@ -113,7 +145,6 @@
     templates: [],
     byId: {},
     tpl: null,
-    tplManual: false,
     tplTab: "video",
     note: "",
     ai: true,
@@ -177,40 +208,10 @@
   };
   const isToday = (t) => new Date((t || 0) * 1000).toDateString() === new Date().toDateString();
 
-  // ---------- hình thu nhỏ của mẫu (vẽ bằng CSS, như mockup) ----------
-  function pv(k) {
-    switch (k) {
-      case "combo":
-        return `<div class="pv"><div class="stack"><div class="ph c"></div><div class="ph e sp"></div><div class="ph d"></div></div>${ic("arrow-right", "arr")}<div class="ph tall"></div></div>`;
-      case "sheet":
-        return `<div class="pv grey"><div class="ph fig"></div><div class="ph fig"></div><div class="ph fig"></div><div class="ph fig"></div><div class="col"><i></i><i></i><i></i></div></div>`;
-      case "look":
-        return `<div class="pv"><div class="ph c tall"></div><div class="ph tall"></div><div class="ph b tall"></div></div>`;
-      case "thumb":
-        return `<div class="pv"><div class="v916 ph c"><div class="ttl"><i></i><i style="width:70%"></i></div></div></div>`;
-      case "frame":
-        return `<div class="pv"><div class="v916 ph b">${ic("circle-play")}</div></div>`;
-      case "bg":
-        return `<div class="pv"><span class="split-a"></span><span class="split-b"></span><span class="split-l"></span></div>`;
-      case "psheet":
-        return `<div class="pv grey"><div class="ph e sp bx"></div><div class="ph e sp bx"></div><div class="ph e sp bx"></div><div class="col"><i></i><i></i></div></div>`;
-      case "studio":
-        return `<div class="pv" style="background:linear-gradient(180deg,#e6e4df,#c9c6bf)"><div class="ph e sp bx lg"></div><span class="shadow"></span></div>`;
-      case "flat":
-        return `<div class="pv cream"><span class="lay ph c" style="left:14%;top:14%;width:34%;height:72%"></span><span class="lay ph b" style="left:54%;top:12%;width:18%;height:34%"></span><span class="lay ph d" style="left:56%;top:54%;width:28%;height:30%"></span><span class="lay ph e" style="left:76%;top:16%;width:12%;height:26%;border-radius:50%"></span></div>`;
-      case "detail":
-        return `<div class="pv"><span class="lay ph e" style="inset:0;border-radius:0"></span><span class="lens"></span></div>`;
-      case "poster":
-        return `<div class="pv" style="background:#8c4a3f;justify-content:flex-start"><div class="ph c tall" style="width:30%"></div><div class="tx"><i class="b"></i><i></i><i class="s"></i></div><span class="tag">-30%</span></div>`;
-      case "banner":
-        return `<div class="pv" style="background:#2f4a5c"><div class="tx"><i class="b"></i><i class="s"></i></div><div class="ph e sp bx lg"></div><span class="tag">-50%</span></div>`;
-      case "info":
-        return `<div class="pv grey"><div class="ph e sp bx" style="height:70%;width:18%"></div><span class="ifx" style="left:40%;top:30%;width:14%"></span><span class="ifl" style="left:56%;top:27%"></span><span class="ifx" style="left:40%;top:68%;width:14%"></span><span class="ifl" style="left:56%;top:65%"></span><span class="ifl" style="left:14%;top:46%"></span></div>`;
-    }
-    return `<div class="pv grey">${ic("image")}</div>`;
-  }
+  // ảnh mẫu thật (#134): kết quả agy của đúng mẫu, tạo bằng flowfit/tools/make_thumbs.py images
+  const pv = (k) => `<span class="pv shot"><img src="${thumbOf(k)}" alt="" loading="lazy" draggable="false" /></span>`;
 
-  // ==================== 1. ẢNH ĐẦU VÀO ====================
+  // ==================== 2. ẢNH ĐẦU VÀO ====================
   function srcMenu(role) {
     return `<div class="menu" role="menu" style="min-width:170px">
         <button class="menu-item" data-src="kol" data-role="${role}">${ic("contact-round")}<span>KOL</span></button>
@@ -219,49 +220,64 @@
       </div>`;
   }
 
+  const maxOf = (role) => slotsOf(curTpl()).find((x) => x.k === role)?.max || 0;
+
   function renderZones() {
+    const t = curTpl();
+    const slots = slotsOf(t);
     const nums = numbered(st.zones);
     let n = 0;
-    $("#igZones").innerHTML = ROLES.map((r) => {
-      const items = st.zones[r.k];
-      const filled = items.length > 0;
-      const cards = items
-        .map((it, idx) => {
-          n++;
-          const th = `<div class="th" title="${esc(it.name || r.short)} · từ ${esc(it.src || "Máy")}"><img src="${esc(it.url)}" alt="" draggable="false" /><span class="no">${n}</span><button class="x" data-rm="${r.k}" data-idx="${idx}" title="Bỏ ảnh">${ic("x")}</button></div>`;
-          if (r.k !== "outfit") return th;
-          return `<div class="oitem">${th}<div class="omode" role="radiogroup" title="Ảnh này là gì?">
+    $("#igZones").innerHTML = slots
+      .map((r) => {
+        const items = st.zones[r.k];
+        const filled = items.length > 0;
+        const cards = items
+          .map((it, idx) => {
+            n++;
+            const th = `<div class="th" title="${esc(it.name || r.short)} · từ ${esc(it.src || "Máy")}"><img src="${esc(it.url)}" alt="" draggable="false" /><span class="no">${n}</span><button class="x" data-rm="${r.k}" data-idx="${idx}" title="Bỏ ảnh">${ic("x")}</button></div>`;
+            if (r.k !== "outfit") return th;
+            return `<div class="oitem">${th}<div class="omode" role="radiogroup" title="Ảnh này là gì?">
               <button class="${it.mode !== "worn" ? "on" : ""}" data-omode="product" data-idx="${idx}" title="Ảnh trải phẳng / treo móc: lấy đúng thiết kế">Ảnh sản phẩm</button>
               <button class="${it.mode === "worn" ? "on" : ""}" data-omode="worn" data-idx="${idx}" title="AI chỉ lấy trang phục, không lấy mặt người trong ảnh">Người khác mặc<em>chỉ lấy đồ</em></button>
             </div></div>`;
-        })
-        .join("");
-      const add =
-        items.length < r.max
-          ? `<div class="menu-wrap">${
-              filled
-                ? `<button class="zadd" data-menu-trigger title="Thêm ảnh ${r.short.toLowerCase()} · từ KOL, Thư viện, Máy">${ic("plus")}</button>`
-                : `<button class="zdrop" data-menu-trigger title="Thả ảnh vào đây hoặc bấm để chọn">${ic("plus")}<span>Thả hoặc chọn ảnh</span></button>`
-            }${srcMenu(r.k)}</div>`
-          : "";
-      return `<div class="zone ${filled ? "filled" : "empty"}" data-zone="${r.k}">
-          <div class="zl"><span class="role ${r.cls}">${ic(r.ic)}${r.short}</span><span class="zc">${items.length}/${r.max}</span><small>${r.sub}</small></div>
+          })
+          .join("");
+        const add =
+          items.length < r.max
+            ? `<div class="menu-wrap">${
+                filled
+                  ? `<button class="zadd" data-menu-trigger title="Thêm ảnh ${r.short.toLowerCase()} · từ KOL, Thư viện, Máy">${ic("plus")}</button>`
+                  : `<button class="zdrop" data-menu-trigger title="Thả ảnh vào đây hoặc bấm để chọn">${ic("plus")}<span>Thả hoặc chọn ảnh</span></button>`
+              }${srcMenu(r.k)}</div>`
+            : "";
+        const mark = r.req ? `<span class="req${filled ? " ok" : ""}" title="Ô bắt buộc">*</span>` : "";
+        return `<div class="zone ${filled ? "filled" : "empty"}${r.req ? " need" : ""}" data-zone="${r.k}">
+          <div class="zl"><span class="role ${r.cls}">${ic(r.ic)}${r.short}</span>${mark}<span class="zc">${items.length}/${r.max}</span><small>${slotSub(r)}</small></div>
           <div class="zi">${cards}${add}</div>
         </div>`;
-    }).join("");
-    const roles = filledRoles(st.zones).size;
-    $("#igInCount").textContent = `${nums.length} ảnh · ${roles} ô`;
-    $("#igHint").innerHTML =
-      roles >= 2
-        ? `${ic("combine")}<span>Có <b>${roles} ô</b> đã điền, nên tự chọn mẫu <b>Kết hợp nhiều ảnh</b>. Số trên ảnh là thứ tự AI đọc.</span>`
-        : `${ic("info")}<span>Điền từ <b>2 ô</b> trở lên sẽ tự chọn mẫu <b>Kết hợp nhiều ảnh</b>. Số trên ảnh là thứ tự AI đọc.</span>`;
+      })
+      .join("");
+    $("#igZones").classList.toggle("hidden", !t);
+    $("#igSrcBtns").classList.toggle("hidden", !t);
+    $("#igInCount").textContent = t ? `${nums.length} ảnh · ${slots.length} ô` : "";
+    const miss = t ? missingRoles(t, filledRoles(st.zones)) : [];
+    $("#igHint").innerHTML = !t
+      ? `${ic("layout-template")}<span>Chọn mẫu ở bước 1, các ô ảnh mẫu đó cần sẽ hiện ở đây.</span>`
+      : miss.length
+        ? `${ic("info")}<span>Mẫu <b>${esc(t.name)}</b> cần ảnh <b>${esc(miss.join(", "))}</b>. Số trên ảnh là thứ tự AI đọc.</span>`
+        : `${ic("check")}<span>Đủ ảnh bắt buộc cho mẫu <b>${esc(t.name)}</b>. Số trên ảnh là thứ tự AI đọc.</span>`;
   }
 
   function addInput(role, item) {
     const r = R[role];
     if (!r) return false;
-    if (st.zones[role].length >= r.max) {
-      toast(`Ô ${r.short} đã đủ ${r.max} ảnh`, true);
+    const max = maxOf(role);
+    if (!max) {
+      toast(curTpl() ? `Mẫu ${curTpl().name} không dùng ảnh ${r.short.toLowerCase()}` : "Chọn mẫu ảnh trước", true);
+      return false;
+    }
+    if (st.zones[role].length >= max) {
+      toast(`Ô ${r.short} đã đủ ${max} ảnh`, true);
       return false;
     }
     st.zones[role].push({ mode: role === "outfit" ? "product" : undefined, ...item, url: item.url || fileUrl(item.path) });
@@ -271,26 +287,18 @@
   }
 
   function inputsChanged() {
-    const roles = filledRoles(st.zones);
-    const before = st.lastRoleCount || 0;
-    if (roles.size >= 2 && before < 2) st.tplManual = false; // vừa đủ 2 ô: tự chọn Kết hợp, có nút Đổi mẫu
-    st.lastRoleCount = roles.size;
-    if (!st.tplManual) {
-      const auto = autoTemplate(roles);
-      if (auto && auto !== st.tpl) {
-        st.tpl = auto;
-        st.aspect = "";
-      }
-    }
     renderZones();
     renderTpl();
     renderOpts();
     queueWrite();
   }
 
+  // ô nhận ảnh khi bấm nguồn ở tiêu đề bước 2: KOL vào Nhân vật nếu mẫu có ô đó, còn lại ô trống đầu tiên
   function firstFreeRole(src) {
-    if (src === "kol" && st.zones.char.length < 1) return "char";
-    return (ROLES.find((r) => st.zones[r.k].length < r.max) || ROLES[0]).k;
+    const slots = slotsOf(curTpl());
+    const char = slots.find((x) => x.k === "char");
+    if (src === "kol" && char && st.zones.char.length < char.max) return "char";
+    return (slots.find((x) => st.zones[x.k].length < x.max) || slots[0])?.k || "";
   }
 
   async function uploadFile(file) {
@@ -302,8 +310,8 @@
   async function addFiles(role, files) {
     for (const f of files) {
       if (!/^image\//.test(f.type || "") && !/\.(png|jpe?g|webp)$/i.test(f.name || "")) continue;
-      if (st.zones[role].length >= R[role].max) {
-        toast(`Ô ${R[role].short} đã đủ ${R[role].max} ảnh`, true);
+      if (st.zones[role].length >= maxOf(role)) {
+        toast(maxOf(role) ? `Ô ${R[role].short} đã đủ ${maxOf(role)} ảnh` : "Chọn mẫu ảnh trước", true);
         break;
       }
       try {
@@ -316,24 +324,15 @@
     }
   }
 
-  // ==================== 2. MẪU ẢNH ====================
+  // ==================== 1. CHỌN MẪU ====================
   function renderTpl() {
     const box = $("#igTpl");
     if (!st.templates.length) {
-      box.innerHTML = `<div class="sec-hd"><span class="stepn">2</span>Mẫu ảnh</div><div class="hint-line">${ic("info")}<span>${st.ff ? "Đang tải mẫu ảnh…" : "Tạo ảnh cần dịch vụ FlowFit, hiện chưa chạy."}</span></div>`;
-      return;
-    }
-    const t = curTpl();
-    const roles = filledRoles(st.zones);
-    if (t && st.tpl === "combo" && !st.tplManual && roles.size >= 2) {
-      box.innerHTML = `<div class="sec-hd"><span class="stepn">2</span>Mẫu ảnh
-          <span class="tchip" title="${esc(t.desc)}"><span class="pvw">${pv(t.id)}</span><b>${esc(t.name)}</b></span><small>tự chọn vì có từ 2 ô · ${esc(curAspect())}</small><span class="grow"></span>
-          <button class="btn xs btn-ghost" data-open-picker title="Mở bảng chọn mẫu">${ic("layout-grid")}Đổi mẫu</button></div>`;
+      box.innerHTML = `<div class="sec-hd"><span class="stepn">1</span>Chọn mẫu</div><div class="hint-line">${ic("info")}<span>${st.ff ? "Đang tải mẫu ảnh…" : "Tạo ảnh cần dịch vụ FlowFit, hiện chưa chạy."}</span></div>`;
       return;
     }
     const list = st.templates.filter((x) => x.group === st.tplTab);
-    const miss = t && roles.size ? missingRoles(t, roles) : [];
-    box.innerHTML = `<div class="sec-hd"><span class="stepn">2</span>Mẫu ảnh<span class="grow"></span>
+    box.innerHTML = `<div class="sec-hd"><span class="stepn">1</span>Chọn mẫu<span class="grow"></span>
         <div class="seg">${GROUPS.map((g) => `<button class="seg-btn ${g.k === st.tplTab ? "is-active" : ""}" data-tpl-tab="${g.k}">${g.nm}</button>`).join("")}</div>
         <button class="btn xs btn-ghost" data-open-picker title="Mở bảng chọn mẫu đầy đủ">${ic("layout-grid")}Tất cả ${st.templates.length}</button></div>
       <div class="tgrid">${list
@@ -341,17 +340,22 @@
           (x) =>
             `<button class="tcard ${x.id === st.tpl ? "on" : ""}" data-tpl="${x.id}" title="${esc(x.desc)}"><span class="ok">${ic("check")}</span>${pv(x.id)}<span class="nm">${esc(x.name)}</span><span class="sub">${esc(x.needs.map((k) => R[k]?.short || k).join(" + "))} · ${esc(x.aspect)}</span></button>`
         )
-        .join("")}</div>
-      ${miss.length ? `<div class="hint-line warn">${ic("triangle-alert")}<span>Mẫu <b>${esc(t.name)}</b> cần thêm ảnh <b>${esc(miss.join(", "))}</b></span></div>` : ""}`;
+        .join("")}</div>`;
   }
 
-  function pickTemplate(id, manual = true) {
+  function pickTemplate(id) {
     if (!st.byId[id]) return;
+    if (id !== st.tpl) {
+      const fit = fitZones(st.zones, st.byId[id]);
+      st.zones = fit.zones;
+      const note = fitNote(fit);
+      if (note) toast(note);
+      st.aspect = "";
+      st.promptEdited = false;
+    }
     st.tpl = id;
-    st.tplManual = manual;
-    st.aspect = "";
     st.tplTab = st.byId[id].group || st.tplTab;
-    st.promptEdited = false;
+    renderZones();
     renderTpl();
     renderOpts();
     queueWrite();
@@ -384,7 +388,8 @@
             if (!list.length) return "";
             return `<div class="gsec">${g.nm}</div><div class="tp-grid">${list
               .map((t) => {
-                const need = t.needs.map((k) => `<span class="role ${R[k]?.cls || ""}">${ic(R[k]?.ic || "image")}${R[k]?.short || k}${roles.has(k) ? "" : " · chưa có"}</span>`).join("");
+                const need = t.needs.map((k) => `<span class="role ${R[k]?.cls || ""}">${ic(R[k]?.ic || "image")}${R[k]?.short || k}${roles.has(k) ? "" : " · chưa có"}</span>`).join("") +
+                  (t.optional || []).map((k) => `<span class="role opt" title="Tùy chọn">${ic(R[k]?.ic || "image")}${R[k]?.short || k}</span>`).join("");
                 return `<button class="tbig ${t.id === p.tpl ? "on" : ""}" data-pick-tpl="${t.id}"><span class="ok">${ic("check")}</span>${pv(t.id)}<div class="t"><b>${esc(t.name)}</b><span class="muted-badge">${esc(t.aspect)}</span></div><p>${esc(t.desc)}</p><div class="need">${need}</div></button>`;
               })
               .join("")}</div>`;
@@ -496,9 +501,9 @@
 
   function goBlocked() {
     const roles = filledRoles(st.zones);
-    if (!roles.size) return "Thêm ít nhất một ảnh đầu vào";
     const t = curTpl();
-    if (!t) return "Chọn mẫu ảnh";
+    if (!t) return "Chọn mẫu ảnh ở bước 1";
+    if (!roles.size) return "Thêm ảnh đầu vào";
     const miss = missingRoles(t, roles);
     if (miss.length) return `Mẫu ${t.name} cần ảnh ${miss.join(", ")}`;
     if (!st.ai && !st.note.trim()) return "Tắt AI viết prompt thì Mô tả thêm là prompt gửi agy";
@@ -883,12 +888,11 @@
   function again(entry) {
     st.zones = emptyZones();
     for (const x of entry.inputs || []) if (R[x.role]) st.zones[x.role].push({ path: x.path, url: fileUrl(x.path), name: `Ảnh ${x.n}`, src: "Kho ảnh", mode: x.mode });
-    st.lastRoleCount = filledRoles(st.zones).size;
     if (st.byId[entry.template]) {
       st.tpl = entry.template;
-      st.tplManual = true;
       st.tplTab = st.byId[entry.template].group || st.tplTab;
     }
+    st.zones = fitZones(st.zones, curTpl()).zones;
     st.aspect = entry.aspect && ASPECTS.includes(entry.aspect) ? entry.aspect : "";
     st.written = { template: entry.template, summary_vi: entry.summary_vi, roles: (entry.inputs || []).map((x) => ({ n: x.n, role: x.role, take: "như lần trước" })), prompt: entry.prompt };
     st.promptText = String(entry.prompt || "").replace(/\n\nFix from the previous attempt:[\s\S]*$/, "");
@@ -973,7 +977,7 @@
       <div class="pick-modal" role="dialog" aria-label="Chọn ảnh">
         <div class="hd">${ic(p.src === "kol" ? "contact-round" : "images")}<b>${p.src === "kol" ? "Chọn chân dung KOL" : "Chọn từ Thư viện / Kho ảnh"}</b>
           <span class="grow"></span><small>Đưa vào ô</small>
-          <div class="seg">${ROLES.map((x) => `<button class="seg-btn ${x.k === p.role ? "is-active" : ""}" data-pick-role="${x.k}">${x.short} ${st.zones[x.k].length}/${x.max}</button>`).join("")}</div>
+          <div class="seg">${slotsOf(curTpl()).map((x) => `<button class="seg-btn ${x.k === p.role ? "is-active" : ""}" data-pick-role="${x.k}">${x.short} ${st.zones[x.k].length}/${x.max}</button>`).join("")}</div>
           <button class="icon-btn sm" data-close-pick title="Đóng (Esc)">${ic("x")}</button></div>
         <div class="bd">${
           p.loading
@@ -986,7 +990,7 @@
                     .map((it) => `<button class="pk ${it.path && used.has(it.path) ? "on" : ""}" data-pick="${esc(it.key)}" title="${esc(it.name)} · ${it.src}"><img src="${esc(it.url)}" alt="" loading="lazy" /><span>${esc(it.name)}</span></button>`)
                     .join("")}</div>`
         }</div>
-        <div class="ft"><span>Bấm ảnh để thêm vào ô <b>${r.short}</b> (${st.zones[p.role].length}/${r.max})</span><span class="grow"></span><button class="btn btn-primary" data-close-pick>${ic("check")}Xong</button></div>
+        <div class="ft"><span>Bấm ảnh để thêm vào ô <b>${r.short}</b> (${st.zones[p.role].length}/${maxOf(p.role)})</span><span class="grow"></span><button class="btn btn-primary" data-close-pick>${ic("check")}Xong</button></div>
       </div>`;
     p.items = items;
   }
@@ -1005,8 +1009,8 @@
       }
     }
     if (addInput(p.role, { path, name: it.name, src: it.src })) {
-      if (st.zones[p.role].length >= R[p.role].max) {
-        const next = ROLES.find((x) => st.zones[x.k].length < x.max);
+      if (st.zones[p.role].length >= maxOf(p.role)) {
+        const next = slotsOf(curTpl()).find((x) => st.zones[x.k].length < x.max);
         if (p.src === "kol" || !next) {
           st.pick = null;
           return renderPick();
@@ -1035,10 +1039,10 @@
       st.templates = (await api(`${API}/templates`)).sort((a, b) => rank(a.id) - rank(b.id));
       st.byId = Object.fromEntries(st.templates.map((t) => [t.id, t]));
       st.ff = true;
-      if (!st.tpl) st.tpl = "sheet";
     } catch (err) {
       st.ff = false;
     }
+    renderZones();
     renderTpl();
     renderOpts();
     renderLib();
@@ -1082,6 +1086,7 @@
       if ((el = q("[data-src]"))) {
         const src = el.dataset.src;
         const role = el.dataset.role || firstFreeRole(src);
+        if (!role) return toast("Chọn mẫu ảnh ở bước 1 trước", true);
         if (src === "pc") {
           const input = $("#igFileInput");
           input.dataset.role = role;

@@ -3,7 +3,8 @@ id: frame
 name: Khung đầu cho clip
 group: video
 aspect: 9:16
-needs: char
+needs: char:1
+optional: outfit:3, prod:2, bg:1
 desc: Khung hình đầu tiên đúng bố cục cảnh, dùng làm ảnh tham chiếu gửi Muse khi Sản xuất.
 ---
 # Khung đầu cho clip (ảnh mở cảnh gửi Muse)

@@ -3,7 +3,8 @@ id: poster
 name: Poster bán hàng
 group: quang-cao
 aspect: 4:5
-needs: prod
+needs: prod:2
+optional: char:1, bg:1
 desc: Bố cục quảng cáo có khoảng trống cho tiêu đề, giá, nhãn giảm giá.
 ---
 # Poster bán hàng

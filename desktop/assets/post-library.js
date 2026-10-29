@@ -116,8 +116,15 @@
     paintChips();
   }
 
+  // Ảnh mẫu thật (#134, flowfit/tools/make_thumbs.py): khung render HyperFrames trên clip mẫu; chuyển cảnh / hiệu ứng có
+  // thêm webp động, chỉ tải và chạy khi rê chuột (đứng yên hiện khung giữa).
+  const THUMBS = "/assets/thumbs/";
+  const shot = (it) =>
+    `<img class="shot" src="${THUMBS}${esc(it.thumb)}" alt="" loading="lazy" draggable="false" />` +
+    (it.anim ? `<img class="anim" data-anim="${THUMBS}${esc(it.anim)}" alt="" draggable="false" />` : "");
+
   const tile = (it, face, faceCls = "") =>
-    `<div class="lt${it.off ? " off" : ""}${used(it) ? " used" : ""}" data-item="${esc(it.id)}" title="${esc(it.name)}${it.sub ? ` · ${esc(it.sub)}` : ""}${it.off ? " · chưa có" : " · kéo vào timeline"}">` +
+    `<div class="lt${it.off ? " off" : ""}${used(it) ? " used" : ""}${it.thumb ? " has-shot" : ""}" data-item="${esc(it.id)}" title="${esc(it.name)}${it.sub ? ` · ${esc(it.sub)}` : ""}${it.off ? " · chưa có" : " · kéo vào timeline"}">` +
     `<div class="face ${faceCls}">${face}</div>${it.off ? "" : GRIP + ADD}<span class="nm"><b>${esc(it.name)}</b>${esc(it.sub || "")}</span></div>`;
 
   function used(it) {
@@ -145,7 +152,10 @@
 
   function pane(tab) {
     const list = items(tab);
-    if (tab === "chu") return groups(list).map(({ g, list: l }) => `<div class="grp">${esc(g)}</div><div class="tiles">${l.map((it) => tile(it, it.preview)).join("")}</div>`).join("");
+    if (tab === "chu")
+      return groups(list)
+        .map(({ g, list: l }) => `<div class="grp">${esc(g)}</div><div class="tiles">${l.map((it) => (it.thumb ? tile(it, shot(it), "shot-face") : tile(it, it.preview))).join("")}</div>`)
+        .join("");
     if (tab === "phu-de") {
       const auto = list.find((it) => it.needs === "analysis");
       const style = String(edit()?.caption_style?.style || "K01").toUpperCase();
@@ -156,11 +166,11 @@
         `<p class="lib-note">K03 là lớp nhấn: kéo đè lên phụ đề đang có. K16 cần mặt nạ tách người (GĐ H6), tạm chưa dùng. Bản xuất vẽ đúng K01–K15 như ô mẫu.</p>`;
     }
     if (tab === "hieu-ung")
-      return `<div class="grp">Khối đã cài</div><div class="tiles">${list.map((it) => tile(it, `<span class="dur">${String(it.dur).replace(".", ",")} s</span>`, `fx-face fx-${esc(it.block)}`)).join("")}</div>` +
+      return `<div class="grp">Khối đã cài</div><div class="tiles">${list.map((it) => tile(it, `${it.thumb ? shot(it) : ""}<span class="dur">${String(it.dur).replace(".", ",")} s</span>`, `fx-face fx-${esc(it.block)}${it.thumb ? " shot-face" : ""}`)).join("")}</div>` +
         `<p class="lib-note">Chỉ hiện khối HyperFrames đã cài trong máy. Kéo vào track Hiệu ứng đúng giây cần.</p>`;
     if (tab === "chuyen")
       return `<p class="lib-note">Kéo thả vào điểm nối giữa hai clip trên track Video.</p><div class="tiles">${list
-        .map((it) => tile(it, `<span class="a"></span><span class="b"></span>${ic(it.preview)}`, "tr-face"))
+        .map((it) => (it.thumb ? tile(it, shot(it), "tr-face shot-face") : tile(it, `<span class="a"></span><span class="b"></span>${ic(it.preview)}`, "tr-face")))
         .join("")}</div>`;
     if (tab === "am-thanh") {
       const duck = edit()?.audio?.duck !== false;
@@ -169,7 +179,12 @@
     }
     if (tab === "mau")
       return `<p class="lib-note">Áp mẫu đặt sẵn phụ đề, hook, CTA và nhạc lên timeline. Hoàn tác bằng nút hoàn tác trên timeline.</p><div class="tpl-list">${list
-        .map((it) => `<div class="tpl-row" data-item="${esc(it.id)}" title="${esc(it.name)} · kéo vào timeline hoặc bấm Áp mẫu"><span class="ph"></span><div class="nm"><b>${esc(it.name)}</b><span>${esc(it.sub)}</span></div><button class="btn" data-run="${esc(it.id)}" title="Áp mẫu lên timeline">Áp mẫu</button></div>`)
+        .map(
+          (it) =>
+            `<div class="tpl-row" data-item="${esc(it.id)}" title="${esc(it.name)} · ${esc(it.preview)} · kéo vào timeline hoặc bấm Áp mẫu">` +
+            `<span class="ph">${it.thumb ? `<img src="${THUMBS}${esc(it.thumb)}" alt="" loading="lazy" draggable="false" />` : ""}<button class="btn" data-run="${esc(it.id)}" title="Áp mẫu lên timeline">Áp mẫu</button></span>` +
+            `<div class="nm"><b>${esc(it.name)}</b><span>${esc(it.sub)}</span></div></div>`
+        )
         .join("")}</div>`;
     return "";
   }
@@ -405,6 +420,10 @@
         const it = t.closest("[data-item]");
         if (it) return run(it.dataset.item);
       }
+    });
+    body.addEventListener("pointerover", (e) => {
+      const a = e.target.closest?.(".lt")?.querySelector("img.anim[data-anim]");
+      if (a && !a.getAttribute("src")) a.src = a.dataset.anim;
     });
     body.addEventListener("change", (e) => {
       if (e.target.id === "paLibDuck" && edit()) tl().submitOps([{ op: "audio.set", duck: e.target.checked }]) || paint();

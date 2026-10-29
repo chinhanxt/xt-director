@@ -505,7 +505,9 @@ class MuseServer {
 
     if (req.method === "GET" && pathname.startsWith("/assets/")) {
       const safeName = path.basename(pathname);
-      const assetPath = path.join(this.desktopDir, "assets", safeName);
+      // ảnh mẫu thư viện / Tạo ảnh (#134) nằm trong assets/thumbs/; còn lại chỉ phẳng trong assets/
+      const sub = pathname.startsWith("/assets/thumbs/") ? "thumbs" : "";
+      const assetPath = path.join(this.desktopDir, "assets", sub, safeName);
       if (fs.existsSync(assetPath)) {
         const ext = path.extname(assetPath).toLowerCase();
         res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });

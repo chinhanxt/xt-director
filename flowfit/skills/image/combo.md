@@ -3,7 +3,8 @@ id: combo
 name: Kết hợp nhiều ảnh
 group: video
 aspect: 9:16
-needs: char
+needs: char:1
+optional: outfit:3, prod:2, acc:4, bg:2
 desc: Ghép nhân vật, trang phục, sản phẩm, phụ kiện, bối cảnh thành một ảnh. Giữ mặt, đúng thiết kế đồ và sản phẩm.
 ---
 # Kết hợp nhiều ảnh

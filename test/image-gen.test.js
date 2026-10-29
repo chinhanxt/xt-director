@@ -32,12 +32,46 @@ test("orderInputs: đánh số theo thứ tự ô, trang phục mang mode (mặc
   assert.deepStrictEqual(G.numbered(z).map((x) => [x.role, x.n]), [["char", 1], ["outfit", 2], ["outfit", 3], ["prod", 4], ["acc", 5]]);
 });
 
-test("autoTemplate giống FlowFit: ≥ 2 ô có nhân vật thì Kết hợp; chỉ nhân vật thì Bảng nhân vật", () => {
-  assert.strictEqual(G.autoTemplate(new Set(["char", "prod"])), "combo");
-  assert.strictEqual(G.autoTemplate(new Set(["char"])), "sheet");
-  assert.strictEqual(G.autoTemplate(new Set(["prod", "acc"])), "studio");
-  assert.strictEqual(G.autoTemplate(new Set(["outfit", "acc"])), "flat");
-  assert.strictEqual(G.autoTemplate(new Set(["bg"])), null);
+// mẫu như GET /api/images/templates (#134): needs bắt buộc, optional tùy chọn, max số ảnh từng vai trò
+const SHEET = { id: "sheet", needs: ["char"], optional: [], max: { char: 1 } };
+const STUDIO = { id: "studio", needs: ["prod"], optional: ["bg"], max: { prod: 2, bg: 2 } };
+const COMBO = { id: "combo", needs: ["char"], optional: ["outfit", "prod", "acc", "bg"], max: { char: 1, outfit: 3, prod: 2, acc: 4, bg: 2 } };
+const INFO = { id: "info", needs: ["prod"], optional: [], max: { prod: 1 } };
+
+test("slotsOf: chỉ các ô mẫu dùng, theo thứ tự vai trò, ô bắt buộc có dấu và số ảnh cần", () => {
+  assert.deepStrictEqual(G.slotsOf(null), []);
+  assert.deepStrictEqual(G.slotsOf(SHEET).map((x) => [x.k, x.max, x.req]), [["char", 1, true]]);
+  assert.deepStrictEqual(G.slotsOf(STUDIO).map((x) => [x.k, x.max, x.req]), [["prod", 2, true], ["bg", 2, false]]);
+  assert.deepStrictEqual(G.slotsOf(COMBO).map((x) => x.k), ["char", "outfit", "prod", "acc", "bg"]);
+  assert.strictEqual(G.slotSub(G.slotsOf(SHEET)[0]), "bắt buộc · cần 1 ảnh");
+  assert.strictEqual(G.slotSub(G.slotsOf(STUDIO)[0]), "bắt buộc · cần 1–2 ảnh");
+  assert.strictEqual(G.slotSub(G.slotsOf(STUDIO)[1]), "tùy chọn · 0–2 ảnh");
+});
+
+test("fitZones: đổi mẫu giữ ảnh ô trùng vai trò, bỏ ô mẫu mới không dùng và báo", () => {
+  const z = zones({ char: [img("linh")], prod: [img("tui"), img("vi")], acc: [img("kinh")] });
+  const toSheet = G.fitZones(z, SHEET);
+  assert.deepStrictEqual(Object.entries(toSheet.zones).filter(([, v]) => v.length).map(([k, v]) => [k, v.length]), [["char", 1]]);
+  assert.deepStrictEqual(toSheet.dropped, ["Sản phẩm", "Phụ kiện"]);
+  assert.strictEqual(G.fitNote(toSheet), "Mẫu này không dùng ảnh sản phẩm, phụ kiện, đã bỏ ra");
+  const toInfo = G.fitZones(z, INFO);
+  assert.deepStrictEqual(toInfo.zones.prod.map((x) => x.name), ["tui"]);
+  assert.strictEqual(G.fitNote(toInfo), "Mẫu này không dùng ảnh nhân vật, phụ kiện, đã bỏ ra. Mẫu này nhận tối đa 1 ảnh sản phẩm, đã bỏ bớt");
+  const keep = G.fitZones(z, COMBO);
+  assert.deepStrictEqual(keep.dropped, []);
+  assert.strictEqual(G.fitNote(keep), "");
+  assert.strictEqual(keep.zones.prod.length, 2);
+});
+
+test("không còn tự đổi mẫu theo số ô đã điền (autoTemplate), thẻ mẫu dùng ảnh mẫu thật", () => {
+  assert.strictEqual(G.autoTemplate, undefined);
+  assert.doesNotMatch(src, /autoTemplate|tplManual/);
+  assert.strictEqual(G.thumbOf("sheet"), "/assets/thumbs/img-sheet.webp");
+  for (const id of ["combo", "sheet", "look", "thumb", "frame", "bg", "psheet", "studio", "flat", "detail", "poster", "banner", "info"]) {
+    const f = path.join(__dirname, "../desktop", G.thumbOf(id));
+    assert.ok(fs.existsSync(f), f);
+    assert.ok(fs.statSync(f).size <= 80000, f);
+  }
 });
 
 test("promptBody: tắt 18+ thì không gửi sensitive; tỉ lệ rỗng để FlowFit lấy theo mẫu", () => {

@@ -134,6 +134,53 @@ def test_thirteen_templates_with_full_front_matter():
     assert set(roles) == {"char", "outfit.product", "outfit.worn", "prod", "acc", "bg"} == set(image_gen.block_map("roles-vi"))
 
 
+def test_every_template_has_valid_needs_and_optional_with_max_counts():
+    """#134: front matter `needs` (bắt buộc) và `optional` (tùy chọn) dạng `vai-trò:số tối đa`; Tạo ảnh chỉ hiện các ô này."""
+    sys.path.insert(0, str(ROOT))
+    import image_gen
+    for path in sorted((ROOT / "skills" / "image").glob("*.md")):
+        if path.name.startswith("_") or path.name == "README.md":
+            continue
+        head = path.read_text().split("---")[1]
+        assert re.search(r"^needs: \w", head, re.M) and re.search(r"^optional:", head, re.M), path.name
+    for t in image_gen.load_templates():
+        assert t["needs"] and set(t["needs"]) <= set(image_gen.ROLES), t["id"]
+        assert set(t["optional"]) <= set(image_gen.ROLES) and not set(t["optional"]) & set(t["needs"]), t["id"]
+        assert set(t["max"]) == set(t["needs"]) | set(t["optional"]), t["id"]
+        assert all(isinstance(n, int) and 1 <= n <= 4 for n in t["max"].values()), t["id"]
+    by = {t["id"]: t for t in image_gen.load_templates()}
+    assert by["sheet"]["needs"] == ["char"] and by["sheet"]["optional"] == []
+    assert by["studio"]["needs"] == ["prod"] and by["studio"]["optional"] == ["bg"]
+    assert set(by["combo"]["needs"]) | set(by["combo"]["optional"]) == set(image_gen.ROLES)
+
+
+@pytest.mark.asyncio
+async def test_templates_api_returns_needs_optional_and_max(api):
+    module, client, respond, calls = api
+    async with client:
+        r = await client.get("/api/images/templates")
+    assert r.status_code == 200
+    rows = {t["id"]: t for t in r.json()}
+    assert len(rows) == 13
+    for t in rows.values():
+        assert {"needs", "optional", "max"} <= set(t), t["id"]
+    assert rows["combo"]["max"] == {"char": 1, "outfit": 3, "prod": 2, "acc": 4, "bg": 2}
+    assert rows["look"]["needs"] == ["char", "outfit"] and rows["look"]["optional"] == ["acc", "bg"]
+
+
+@pytest.mark.asyncio
+async def test_jobs_rejects_role_the_template_does_not_use_or_too_many(api):
+    module, client, respond, calls = api
+    async with client:
+        extra = await client.post("/api/images/jobs", json={"template": "sheet", "inputs": FOUR_ROLES[:3], "prompt": "x"})
+        many = await client.post("/api/images/jobs", json={"template": "info", "prompt": "x", "inputs": [
+            {"role": "prod", "path": "/files/uploads/bag.jpg"}, {"role": "prod", "path": "/files/uploads/glasses.jpg"}]})
+    assert extra.status_code == 422
+    assert extra.json()["detail"] == "Mẫu «Bảng nhân vật nhiều góc» không dùng ảnh Trang phục, Sản phẩm"
+    assert many.status_code == 422 and many.json()["detail"] == "Mẫu «Infographic tính năng» nhận tối đa 1 ảnh Sản phẩm"
+    assert calls() == []
+
+
 @pytest.mark.asyncio
 async def test_prompt_numbers_roles_in_order_and_auto_picks_combo(api):
     module, client, respond, calls = api

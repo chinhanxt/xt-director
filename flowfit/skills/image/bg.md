@@ -3,7 +3,8 @@ id: bg
 name: Bối cảnh mới
 group: video
 aspect: 9:16
-needs: char, bg
+needs: char:1, bg:2
+optional:
 desc: Đặt nhân vật vào bối cảnh mới, khớp ánh sáng và bóng đổ; giữ nguyên người và đồ.
 ---
 # Bối cảnh mới (đổi nền, giữ người)

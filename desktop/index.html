@@ -776,20 +776,22 @@
             <div class="card mk-card">
               <div class="mk-body" id="igBody">
                 <div id="igRunMk"></div>
+                <div class="sec" id="igTpl"></div>
+
                 <div class="sec">
                   <div class="sec-hd">
-                    <span class="stepn">1</span>Ảnh đầu vào<small id="igInCount">0 ảnh</small>
+                    <span class="stepn">2</span>Ảnh đầu vào<small id="igInCount"></small>
                     <span class="grow"></span>
-                    <small>Lấy từ</small>
-                    <button class="btn xs btn-dark-soft" data-src="kol" title="Chọn chân dung trong thư viện KOL"><i data-lucide="contact-round"></i>KOL</button>
-                    <button class="btn xs btn-dark-soft" data-src="lib" title="Chọn từ Thư viện / Kho ảnh"><i data-lucide="images"></i>Thư viện</button>
-                    <button class="btn xs btn-dark-soft" data-src="pc" title="Chọn file trên máy"><i data-lucide="upload"></i>Máy</button>
+                    <span class="src-btns hidden" id="igSrcBtns">
+                      <small>Lấy từ</small>
+                      <button class="btn xs btn-dark-soft" data-src="kol" title="Chọn chân dung trong thư viện KOL"><i data-lucide="contact-round"></i>KOL</button>
+                      <button class="btn xs btn-dark-soft" data-src="lib" title="Chọn từ Thư viện / Kho ảnh"><i data-lucide="images"></i>Thư viện</button>
+                      <button class="btn xs btn-dark-soft" data-src="pc" title="Chọn file trên máy"><i data-lucide="upload"></i>Máy</button>
+                    </span>
                   </div>
-                  <div class="zones" id="igZones"></div>
+                  <div class="zones hidden" id="igZones"></div>
                   <div class="hint-line" id="igHint"></div>
                 </div>
-
-                <div class="sec" id="igTpl"></div>
 
                 <div class="sec">
                   <div class="sec-hd"><span class="stepn">3</span>Mô tả thêm<small>(không bắt buộc)</small></div>

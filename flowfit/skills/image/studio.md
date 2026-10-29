@@ -3,7 +3,8 @@ id: studio
 name: Ảnh sản phẩm studio
 group: san-pham
 aspect: 1:1
-needs: prod
+needs: prod:2
+optional: bg:2
 desc: Ảnh catalogue sạch, ánh sáng softbox, bóng đổ tự nhiên; dùng làm ảnh chính sàn TMĐT.
 ---
 # Ảnh sản phẩm studio

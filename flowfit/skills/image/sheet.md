@@ -3,7 +3,8 @@ id: sheet
 name: Bảng nhân vật nhiều góc
 group: video
 aspect: 16:9
-needs: char
+needs: char:1
+optional:
 desc: Trước, nghiêng, ba phần tư, sau, A-pose; cận mặt và chi tiết đồ. Giữ nhân vật đồng nhất giữa các clip.
 ---
 # Bảng nhân vật nhiều góc

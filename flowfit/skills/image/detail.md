@@ -3,7 +3,8 @@ id: detail
 name: Cận chất liệu / chi tiết
 group: san-pham
 aspect: 1:1
-needs: prod
+needs: prod:2
+optional:
 desc: Macro chất liệu và chi tiết hoàn thiện (vải, đường may, khoá) cho cảnh chèn trong video.
 ---
 # Cận chất liệu / chi tiết
