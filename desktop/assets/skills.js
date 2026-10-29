@@ -210,7 +210,10 @@
       const b = e.target.closest("[data-key]");
       if (b) open(b.dataset.key);
     });
-    $("#skText").addEventListener("input", () => ($("#skSave").disabled = $("#skText").value === st.text));
+    $("#skText").addEventListener("input", () => {
+      $("#skSave").disabled = $("#skText").value === st.text;
+      $("#skLint").innerHTML = ""; // lỗi cũ không còn đúng với nội dung đang sửa
+    });
     $("#skSave").addEventListener("click", save);
     $("#skOn").addEventListener("change", toggle);
     $("#skTryBtn").addEventListener("click", tryText);
