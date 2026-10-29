@@ -526,7 +526,10 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
         folder = h.folder(edit_id)
         if not h.load(edit_id).clips:
             raise AI.DirectorError('Bản dựng chưa có clip nào')
-        h.start_analyze(edit_id, False)  # đang chạy thì dùng lại job đó; đủ rồi thì xong ngay
+        try:
+            h.start_analyze(edit_id, False)  # đang chạy thì dùng lại job đó; đủ rồi thì xong ngay
+        except HTTPException:
+            pass  # thiếu file nguồn: yêu cầu không cần lời vẫn làm; cần lời thì speech() báo lỗi
 
         async def speech():
             if h.analysed(edit_id):
