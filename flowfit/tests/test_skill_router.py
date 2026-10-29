@@ -117,7 +117,7 @@ def test_small_request_goes_direct_and_big_model_is_not_called(api, fakes):
     assert client.post(f'/api/post/edits/{eid}/ops',
                        json={'ops': [{'op': 'audio.set', 'music': 'music-lofi-tea'}]}).is_success
     fakes['routes'] = [route('direct', [], [{'op': 'audio.set', 'music': ''}], 'Đã bỏ nhạc.')]
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'bỏ nhạc'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'bỏ nhạc, ồn quá'})
     evs = wait_agent(server, eid)
 
     assert fakes['agent'] == [] and fakes['qc'] == []  # model lớn không được gọi
@@ -128,9 +128,9 @@ def test_small_request_goes_direct_and_big_model_is_not_called(api, fakes):
     assert client.get(f'/api/post/edits/{eid}').json()['audio']['music'] == ''
     assert evs[-1]['event'] == 'done' and evs[-1]['data']['route'] == 'direct' and fakes['renders'] == []
     step = router_step(server, eid)
-    assert step['route'] == 'direct' and set(step['ms']) == {'rules', 'semantic', 'light'}
+    assert step['route'] == 'direct' and set(step['ms']) == {'rules', 'library', 'semantic', 'light'}
     stats = [json.loads(line) for line in (server.DATA / 'post' / 'router-stats.jsonl').read_text().splitlines()]
-    assert stats[-1]['handled'] == 'direct' and stats[-1]['text'] == 'bỏ nhạc'
+    assert stats[-1]['handled'] == 'direct' and stats[-1]['text'] == 'bỏ nhạc, ồn quá'
 
 
 def prompt_97(server, eid) -> str:
@@ -169,7 +169,7 @@ def test_invalid_direct_ops_fall_back_to_big_model(api, fakes):
     client, server, eid = api
     fakes['routes'] = [route('direct', [], [{'op': 'text.update', 'index': 9, 'text': 'x'}], 'Sửa.')]
     fakes['replies'] = [reply('Không có chữ số 9.', [])]
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'chữ to hơn'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'chữ to hơn cho dễ đọc'})
     evs = wait_agent(server, eid)
     assert len(fakes['agent']) == 1 and evs[-1]['event'] == 'done'
     assert client.get(f'/api/post/edits/{eid}').json()['rev'] == 1
@@ -202,7 +202,7 @@ def test_no_light_model_in_agy_models_goes_straight_to_the_old_path(api, fakes):
     client, server, eid = api
     fakes['models'] = ['gemini-3.8-flash-high', 'claude-opus-5-5-low']
     fakes['replies'] = [reply('Ổn rồi.', [])]
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'bỏ nhạc'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'bỏ nhạc, ồn quá'})
     evs = wait_agent(server, eid)
     assert evs[-1]['event'] == 'done' and fakes['light'] == []
     assert router_step(server, eid)['route'] == 'old' and len(fakes['agent']) == 1
@@ -307,7 +307,7 @@ def test_direct_route_use_library_item_applies_with_item_on_op_event(api, fakes)
     client, server, eid = api
     fakes['routes'] = ['```json\n' + json.dumps({'route': 'direct', 'recipes': [], 'use': [{'item': 'chu-hook', 'at': 0}],
                                                   'say': 'Đã thêm hook.'}) + '\n```']
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'Thêm hook'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'Thêm hook ngắn gọn'})
     evs = wait_agent(server, eid)
     assert evs[-1]['data']['route'] == 'direct' and fakes['agent'] == []
     ops = [e['data'] for e in evs if e['event'] == 'op' and e['data']['rev'] > 1]

@@ -28,6 +28,11 @@ Chọn theo bảng, đi từ trên xuống, dừng ở dòng đầu tiên khớp
 | Mở / đóng một phần mềm mại (lookbook, cozy) | `fade-through` | 0,5 |
 | Lộ kết quả (mở hộp, trước/sau) | `iris` | 0,5 |
 | Vào chi tiết sản phẩm, đúng một lần | `zoom` | 0,5 |
+| Liệt kê nhiều món / sang bước tiếp (#141) | `push` hoặc `slide` | 0,4 / 0,45 |
+| So sánh trước / sau, đổi màu | `wipe` hoặc `mask` | 0,4 / 0,5 |
+| Cùng dáng, đổi đồ thật mềm | `morph` | 0,5 |
+| Đồ công nghệ, nhịp trẻ (nhẹ, không lạm dụng) | `glitch` | 0,3 |
+| Cao trào, đúng một lần | `spin` | 0,5 |
 
 ```json
 {"op": "join.set", "index": <i>, "type": "<type>", "dur": <dur>}
@@ -39,13 +44,13 @@ Chọn theo bảng, đi từ trên xuống, dừng ở dòng đầu tiên khớp
 
 ## Số liệu
 - Không quá 2 lần liền cùng một kiểu chuyển cảnh (`cut`, `lien` không tính): lần thứ 3 bị 422, chọn kiểu khác.
-- `zoom` tối đa 1 lần mỗi video (chinhan ghét zoom ra vào lặp): lần thứ 2 bị 422.
+- `zoom` và `spin` tối đa 1 lần mỗi video (chinhan ghét zoom / xoay lặp): lần thứ 2 bị 422.
 - `dur` 0,2–0,8 s, mặc định theo bảng. Tổng độ dài video = tổng clip − tổng `dur` các chỗ nối chồng hình.
 - Tiếng: crossfade đẳng công suất 0,2 s ở mọi chỗ nối (kể cả `cut`), lấy phần dư tối đa 1,2 s ngoài `in` / `out` của file gốc.
 
 ## HyperFrames
 Kiểu ngoài `cut` / `lien` / `fade` vẽ trên lớp clip của composition (`post_hf.clip_layer`), xem trước và bản xuất dùng cùng lệnh GSAP:
-`blur` (transitions-blur), `fade-through` (component fade-through), `flash` (flash-through-white + khối `editorial-flash-overlay`), `light-leak` (light-leak + khối `organic-light-leak-overlay`), `whip` (component whip-pan-cut), `iris` (component iris-reveal), `zoom` (cinematic-zoom).
+`blur` (transitions-blur), `fade-through` (component fade-through), `flash` (flash-through-white + khối `editorial-flash-overlay`), `light-leak` (light-leak + khối `organic-light-leak-overlay`), `whip` (component whip-pan-cut), `iris` (component iris-reveal), `zoom` (cinematic-zoom), `push` / `slide` (directional-wipe, page-slide), `wipe` (directional-wipe), `mask` (colorama-wipe), `morph` (morph-swap), `glitch` (chromatic-aberration-wipe), `spin` (xoay nhẹ một lần).
 Khối shader gốc (`light-leak`, `flash-through-white`, `cinematic-zoom`, `whip-pan`, `sdf-iris`) chụp DOM tĩnh thành texture một lần nên không lấy được khung video: dựng lại bằng filter / transform / clip-path, chạy được trong `<hyperframes-player>` và khi render.
 
 ## Kiểm tra sau khi làm

@@ -242,9 +242,15 @@ def new_caption_parts(edit, style: str, accent: str, keywords: list[str]) -> tup
     return markup, js
 
 
+ROLES = ('hook', 'cta', 'label', 'price', 'note', 'bullets', 'chapter')  # #141: nhãn giá, chú thích, gạch đầu dòng, chương
+CTA_LOOKS = ('dark', 'outline', 'arrow')  # kiểu CTA khác nền vàng mặc định (style.look)
+CHECK = ('<svg class="ck" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" /><path d="M7 12.5l3.2 3.2L17 9" /></svg>')
+ARROW = '<svg class="ar" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6" /></svg>'
+
+
 def text_role(t) -> str:
     role = str(t.style.get('role') or '').lower()
-    if role in ('hook', 'cta', 'label'):
+    if role in ROLES:
         return role
     return {'top': 'hook', 'bottom': 'cta'}.get(t.pos, 'label')
 
@@ -471,7 +477,23 @@ def text_parts(edit, warn: Callable[[str], None] = print) -> tuple[list[str], li
             if t.style.get('accent'):
                 css.append(f'--acc: {esc(str(t.style["accent"]))}')
             cls, body = f'hook {preset.lower()}', hook_markup(preset, words, marks, lines)
-        elif isinstance(t.style.get('size'), (int, float)):
+        elif role == 'price':  # giá mới to trên nhãn màu nhấn, giá cũ (style.old) gạch ngang phía trên
+            old = str(t.style.get('old') or '').strip()
+            body = (f'<s class="old">{esc(old)}</s>' if old else '') + f'<span class="now">{esc(t.text)}</span>'
+        elif role == 'bullets':  # mỗi dòng một ý (xuống dòng hoặc " · "), dấu tích SVG, hiện lần lượt
+            rows = [r.strip() for r in re.split(r'\n|\s+·\s+|\s+\|\s+', t.text) if r.strip()]
+            body = ''.join(f'<span class="li">{CHECK}<span>{esc(r)}</span></span>' for r in rows)
+        elif role == 'chapter':  # "01 · Chất liệu": số / nhãn nhỏ màu nhấn + tiêu đề, gạch chân vẽ ra
+            head, _, rest = t.text.partition(' · ')
+            body = (f'<span class="no">{esc(head)}</span><span class="ti">{esc(rest)}</span>' if rest
+                    else f'<span class="ti">{esc(head)}</span>') + '<span class="rule"></span>'
+        elif role == 'cta':
+            look = str(t.style.get('look') or '').lower()
+            if look in CTA_LOOKS:
+                cls = f'cta {look}'
+                if look == 'arrow':
+                    body += ARROW
+        if role != 'hook' and isinstance(t.style.get('size'), (int, float)):
             css.append(f'font-size: {max(40, min(160, int(t.style["size"])))}px')
         inner_style = f' style="{"; ".join(css)}"' if css else ''
         band = 'hookband ' if role == 'hook' and pos == 'top' else ''
@@ -481,6 +503,22 @@ def text_parts(edit, warn: Callable[[str], None] = print) -> tuple[list[str], li
         if role == 'cta':
             js.append(f'tl.fromTo("{sel}", {{opacity: 0, scale: 0.9}}, {{opacity: 1, scale: 1, duration: 0.2, '
                       f'ease: "back.out(1.4)"}}, {num(t.t0)});')
+        elif role == 'price':  # vào một lần: trượt lên, nghiêng về góc đứng yên
+            js.append(f'tl.fromTo("{sel}", {{opacity: 0, y: 40, rotation: -8}}, {{opacity: 1, y: 0, rotation: -3, '
+                      f'duration: 0.3, ease: "back.out(1.3)"}}, {num(t.t0)});')
+        elif role == 'note':  # quét lộ từ trái
+            js.append(f'tl.set("{sel}", {{opacity: 1}}, {num(t.t0)});')
+            js.append(f'tl.fromTo("{sel}", {{clipPath: "inset(0% 100% 0% 0%)"}}, {{clipPath: "inset(0% 0% 0% 0%)", '
+                      f'duration: 0.28, ease: "power2.out"}}, {num(t.t0)});')
+        elif role == 'bullets':
+            js.append(f'tl.set("{sel}", {{opacity: 1}}, {num(t.t0)});')
+            js.append(f'tl.fromTo("{sel} .li", {{opacity: 0, x: -30}}, {{opacity: 1, x: 0, duration: 0.25, stagger: 0.18, '
+                      f'ease: "power2.out"}}, {num(t.t0)});')
+        elif role == 'chapter':
+            js.append(f'tl.fromTo("{sel}", {{opacity: 0, y: 24}}, {{opacity: 1, y: 0, duration: 0.3, ease: "power3.out"}}, '
+                      f'{num(t.t0)});')
+            js.append(f'tl.fromTo("{sel} .rule", {{scaleX: 0}}, {{scaleX: 1, duration: 0.4, ease: "power2.out"}}, '
+                      f'{num(t.t0 + 0.15)});')
         elif role == 'hook':  # hook mở video: có sẵn từ khung đầu (ảnh bìa), chỉ phần nhấn chạy vào
             accent = esc(str(t.style.get('accent') or edit.caption_style.get('accent') or ACCENT))
             js += [s.replace('{accent}', accent) for s in hook_js(preset, sel, 0 if t.t0 < 0.05 else t.t0, t.t0 < 0.05)]
@@ -556,6 +594,43 @@ html, body { width: %(w)spx; height: %(h)spx; overflow: hidden; background: #000
 .txt-in.label { font-weight: 700; font-size: 48px; background: rgba(17,17,17,.72); border-radius: 20px;
   padding: 12px 24px; }
 """
+ROLE_CSS = {  # #141: CSS riêng của vai chữ mới / kiểu CTA, chỉ gắn khi bản dựng dùng
+    'price': """.txt-in.price { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; font-weight: 900;
+  color: #111; background: %(accent)s; border-radius: 22px; padding: 14px 40px 18px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.txt-in.price .now { font-size: 112px; line-height: 1; letter-spacing: -0.02em; }
+.txt-in.price .old { font-size: 46px; font-weight: 700; color: rgba(17,17,17,.6); text-decoration-thickness: 5px; }""",
+    'note': """.txt-in.note { font-weight: 600; font-size: 44px; text-align: left; background: rgba(17,17,17,.78);
+  border-left: 10px solid %(accent)s; border-radius: 6px 18px 18px 6px; padding: 14px 26px; max-width: 760px; }""",
+    'bullets': """.txt-in.bullets { display: inline-flex; flex-direction: column; gap: 14px; text-align: left; font-weight: 700;
+  font-size: 54px; background: rgba(17,17,17,.72); border-radius: 26px; padding: 26px 36px; }
+.txt-in.bullets .li { display: flex; align-items: center; gap: 18px; }
+.txt-in.bullets .ck { width: 1em; height: 1em; flex: none; }
+.txt-in.bullets .ck circle { fill: %(accent)s; }
+.txt-in.bullets .ck path { fill: none; stroke: #111; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }""",
+    'chapter': """.txt-in.chapter { display: inline-flex; flex-direction: column; align-items: center; font-weight: 800; color: #fff;
+  -webkit-text-stroke: 8px #111; paint-order: stroke fill; text-shadow: 0 4px 14px rgba(0,0,0,.45); }
+.txt-in.chapter .no { font-size: 46px; color: %(accent)s; letter-spacing: 0.12em; }
+.txt-in.chapter .ti { font-size: 92px; line-height: 1.1; }
+.txt-in.chapter .rule { display: block; width: 60%%; height: 10px; margin-top: 12px; background: %(accent)s; border-radius: 5px;
+  transform-origin: 0 50%%; }""",
+    'dark': """.txt-in.cta.dark { color: #fff; background: #111; border: 4px solid %(accent)s; }""",
+    'outline': """.txt-in.cta.outline { color: #fff; background: rgba(17,17,17,.25); border: 6px solid #fff;
+  -webkit-text-stroke: 6px #111; paint-order: stroke fill; }""",
+    'arrow': """.txt-in.cta.arrow { display: inline-flex; align-items: center; gap: 16px; }
+.txt-in.cta .ar { width: 0.9em; height: 0.9em; }
+.txt-in.cta .ar path { fill: none; stroke: #111; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }""",
+}
+
+
+def roles_used(edit) -> list[str]:
+    """Khoá ROLE_CSS cần gắn: vai chữ mới + kiểu CTA (look) bản dựng có dùng."""
+    out = set()
+    for t in edit.texts:
+        role = text_role(t)
+        out.add(role)
+        if role == 'cta':
+            out.add(str(t.style.get('look') or '').lower())
+    return sorted(out & set(ROLE_CSS))
 
 
 STYLE_CSS = {  # CSS riêng của K04, K06–K15, chỉ gắn khi kiểu đó dùng (K01–K05 giữ nguyên HTML)
@@ -675,6 +750,8 @@ def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str],
     if style in STYLE_CSS:
         bar = edit.caption_style.get('accent') or K14_BAR
         css += STYLE_CSS[style] % {'s': num(scale), 'accent': esc(str(accent)), 'bar': esc(str(bar))} + '\n'
+    for key in roles_used(edit):
+        css += ROLE_CSS[key] % {'accent': esc(str(accent))} + '\n'
     hooks = hook_presets_used(edit)
     if hooks:
         css += '\n'.join([HOOK_BASE_CSS.replace('{acc}', esc(str(accent)))] + [HOOK_CSS[p] for p in hooks]) + '\n'
@@ -784,6 +861,37 @@ def join_tweens(kind: str, a: str, b: str, t: float, d: float, scale: float, was
                 f'duration: {D}, {no}}}, {T});',
                 f'tl.fromTo("{b}", {{clipPath: "circle(0% at 50% 50%)"}}, {{clipPath: "circle(75% at 50% 50%)", '
                 f'duration: {D}, ease: "power2.inOut"}}, {T});']
+    if kind == 'push':  # directional-wipe / page-slide: hình sau đẩy hình trước ra trái, không nhoè
+        return [f'tl.fromTo("{a}", {{xPercent: 0}}, {{xPercent: -100, duration: {D}, ease: "power2.inOut", {no}}}, {T});',
+                f'tl.fromTo("{b}", {{xPercent: 100}}, {{xPercent: 0, duration: {D}, ease: "power2.inOut"}}, {T});']
+    if kind == 'slide':  # page-slide dọc: hình sau trượt từ dưới lên phủ hình trước, hình trước tối nhẹ
+        return [f'tl.fromTo("{a}", {{filter: "brightness(1)"}}, {{filter: "brightness(0.75)", duration: {D}, {no}}}, {T});',
+                f'tl.fromTo("{b}", {{yPercent: 100}}, {{yPercent: 0, duration: {D}, ease: "power3.out"}}, {T});']
+    if kind == 'wipe':  # directional-wipe: mép quét trái → phải lộ hình sau
+        return [f'tl.fromTo("{b}", {{clipPath: "inset(0% 100% 0% 0%)"}}, {{clipPath: "inset(0% 0% 0% 0%)", '
+                f'duration: {D}, ease: "power2.inOut"}}, {T});']
+    if kind == 'mask':  # mặt nạ chéo (colorama-wipe): mép nghiêng quét qua khung
+        return [f'tl.fromTo("{b}", {{clipPath: "polygon(0% 0%, 0% 0%, -40% 100%, 0% 100%)"}}, '
+                f'{{clipPath: "polygon(0% 0%, 140% 0%, 100% 100%, 0% 100%)", duration: {D}, ease: "power2.inOut"}}, {T});']
+    if kind == 'morph':  # morph-swap: hình trước nhoè tan, hình sau hiện từ nhoè, co giãn rất nhẹ một lần
+        return [f'tl.fromTo("{a}", {{scale: 1, filter: {blur(0)}}}, {{scale: 1.04, filter: {blur(18)}, duration: {D}, '
+                f'ease: "sine.in", {no}}}, {T});',
+                f'tl.fromTo("{b}", {{opacity: 0, scale: 0.97, filter: {blur(18)}}}, {{opacity: 1, scale: 1, '
+                f'filter: {blur(0)}, duration: {D}, ease: "sine.out"}}, {T});']
+    if kind == 'glitch':  # chromatic-aberration-wipe nhẹ: vài khung lệch ngang + đổi màu, đổi hình ở giữa
+        px = lambda v: num(v * scale)  # noqa: E731
+        steps = [(a, 14, 'hue-rotate(20deg) contrast(1.2)'), (a, -10, 'hue-rotate(-25deg) saturate(1.4)'),
+                 (b, 12, 'hue-rotate(25deg) contrast(1.2)'), (b, -8, 'hue-rotate(-15deg)'), (b, 0, 'none')]
+        out = [f'tl.fromTo("{b}", {{opacity: 0}}, {{opacity: 1, duration: 0.01}}, {num(t + d * 0.45)});']
+        for k, (el, x, f) in enumerate(steps):
+            out.append(f'tl.set("{el}", {{x: {px(x)}, filter: "{f}"}}, {num(t + d * k / 5)});')
+        out.append(f'tl.set("{a}", {{x: 0, filter: "none"}}, {num(t + d * 0.45)});')
+        return out
+    if kind == 'spin':  # xoay nhẹ một lần (tối đa 1 lần mỗi video): phóng vừa đủ che góc khi nghiêng
+        return [f'tl.fromTo("{a}", {{rotation: 0, scale: 1, filter: {blur(0)}}}, {{rotation: 7, scale: 1.18, '
+                f'filter: {blur(16)}, duration: {D}, ease: "power2.in", {no}}}, {T});',
+                f'tl.fromTo("{b}", {{opacity: 0, rotation: -7, scale: 1.18, filter: {blur(16)}}}, {{opacity: 1, rotation: 0, '
+                f'scale: 1, filter: {blur(0)}, duration: {D}, ease: "power2.out"}}, {T});']
     if kind == 'zoom':  # cinematic-zoom: phóng vào nhoè rồi hiện hình sau (tối đa 1 lần mỗi video)
         return [f'tl.fromTo("{a}", {{scale: 1, filter: {blur(0)}}}, {{scale: 1.35, filter: {blur(24)}, duration: {D}, '
                 f'ease: "power2.in", {no}}}, {T});',

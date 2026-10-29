@@ -30,7 +30,8 @@ def find(key: str) -> dict | None:
 
 
 def resolve(item: dict, ctx: dict) -> list[dict]:
-    """Điền $t0 / $t1 / $end±k / $join / $style / $scale*k / $merge. ctx: {t0, end, join, style, caption_style}."""
+    """Điền $t0 / $t1 / $end±k / $join / $style / $scale*k / $merge / $each. ctx: {t0, end, join, joins?, style,
+    caption_style}; `"index": "$each"` (kiểu edit #141) = một thao tác cho mỗi chỗ nối, `type` là danh sách quay vòng."""
     t0, end = ctx['t0'], ctx['end']
     dur = item.get('dur', 2)
     cs = ctx.get('caption_style') or {}
@@ -54,7 +55,14 @@ def resolve(item: dict, ctx: dict) -> list[dict]:
             return [val(x) for x in v]
         return v
 
-    ops = [val(op) for op in item['ops']]
+    ops = []
+    for raw in item['ops']:
+        if raw.get('index') == '$each':
+            types = raw['type'] if isinstance(raw['type'], list) else [raw['type']]
+            ops += [{**val({k: v for k, v in raw.items() if k not in ('index', 'type')}), 'index': i,
+                     'type': types[i % len(types)]} for i in range(int(ctx.get('joins') or 0))]
+        else:
+            ops.append(val(raw))
     for op in ops:
         if 't0' in op and 't1' in op and end > 0:
             op['t1'] = min(op['t1'], end)
@@ -107,7 +115,8 @@ def expand(use: dict, edit) -> list[dict]:
     join = joint_near(starts, t0)
     if item['tab'] == 'chuyen' and join < 0:
         raise OpError(f'use {key}: cần ít nhất 2 clip để đặt chuyển cảnh')
-    ops = resolve(item, {'t0': t0, 'end': end, 'join': join, 'style': style, 'caption_style': edit.caption_style})
+    ops = resolve(item, {'t0': t0, 'end': end, 'join': join, 'joins': max(len(edit.clips) - 1, 0), 'style': style,
+                         'caption_style': edit.caption_style})
     params = use.get('params') or {}
     if not isinstance(params, dict):
         raise OpError(f'use {key}: params phải là object')
@@ -118,17 +127,19 @@ def expand(use: dict, edit) -> list[dict]:
 
 @lru_cache(maxsize=1)
 def brief() -> str:
-    """Danh sách mục thư viện cho prompt agent + bộ điều phối: gọn, một dòng mỗi tab."""
+    """Danh sách mục thư viện cho prompt agent + bộ điều phối: gọn, một dòng mỗi tab, mỗi mục id + 1–2 cách gọi (#141)."""
     lib = library()
     names = {k: n for k, n, _ in lib['tabs']} | {'nhanh': 'Nhanh'}
 
     def one(it):
-        extra = [x for x in (it.get('sub'), f"{str(it['dur']).replace('.', ',')} s" if it.get('dur') else '') if x]
-        return f"{it['id']} {it['name']}" + (f" ({', '.join(extra)})" if extra else '')
+        said = [a for a in it.get('aliases') or [] if a.lower() != it['name'].lower()][:1]
+        return f"{it['id']} {it['name']}" + (f" ({said[0]})" if said else '')
 
     lines = []
     for tab in [t[0] for t in lib['tabs']] + ['nhanh']:
         items = [it for it in lib['items'] if it['tab'] == tab and not it.get('off')]
+        kho = [it for it in items if str(it.get('group') or '').startswith('Kho SFX')]  # 92 SFX còn lại: chỉ nêu họ id
+        items = [it for it in items if it not in kho]
         if not items:
             continue
         styles = [it for it in items if it.get('style')]
@@ -136,9 +147,14 @@ def brief() -> str:
         if styles:
             rest.append('kiểu ' + ', '.join(f"{it['style']} {it['name']}" for it in styles)
                         + ' (chưa có phụ đề thì thả kiểu = tạo phụ đề kiểu đó)')
+        if kho:
+            fams = list(dict.fromkeys(it['preview'].rstrip('0123456789s').rstrip('-').split('-')[0] for it in kho))
+            rest.append(f'kho {len(kho)} SFX CC0: sfx-<id catalog> ({", ".join(f + "-*" for f in fams)})')
         lines.append(f'- {names[tab]}: ' + ' · '.join(rest))
     return ('## Thư viện (ưu tiên `use`; chỉ viết `ops` thô cho việc thư viện không có: cắt, xoá, sửa chữ)\n'
             + '\n'.join(lines)
             + '\n`use`: [{"item": "<id hoặc K01…>", "at": <giây thả trên timeline>, "params"?: {"text": "..."}}]'
             ' · params ghi đè trường của thao tác (text, pos, style, music) · chuyển cảnh: at = giây chỗ nối'
-            ' · CTA cuối: bỏ trống at (tự đặt sát cuối video), KHÔNG ghi at = 0')
+            ' · CTA cuối: bỏ trống at (tự đặt sát cuối video), KHÔNG ghi at = 0 · SFX (sfx-*): at = giây phát'
+            '\nYêu cầu chung chung ("thêm hiệu ứng", "mượt hơn", "sinh động hơn"): TỰ CHỌN mục hợp mẫu / ngành theo'
+            ' _pro-pass.md, làm luôn, `say` nói ngắn đã chọn gì; KHÔNG hỏi lại.')

@@ -341,6 +341,29 @@ async function main() {
       await waitFor(`document.querySelector('#btnPaCancel').disabled && document.querySelector('#btnPaCancel').offsetParent===null`);
     });
 
+    await check("#141: câu say hiện dần từng ký tự có con trỏ mảnh, cuối cùng đủ chữ; giảm chuyển động thì hiện ngay", async () => {
+      const text = "Đã chọn vệt sáng lướt ở 3,2 giây và chuyển cảnh lia nhanh / đẩy ngang hợp kiểu sale.";
+      await ev(`window.PostAgent.state.revealMs = 30`);
+      fake.push("say", { text });
+      await waitFor(`document.querySelector('#paMsgs .m-agent.typing .caret')`);
+      const mid = await ev(`return document.querySelector('#paMsgs .m-agent.typing .say').textContent`);
+      assert.ok(mid.length > 0 && mid.length < text.length && text.startsWith(mid), mid);
+      const caret = await ev(`const c=document.querySelector('#paMsgs .m-agent.typing .caret'); return c.getBoundingClientRect().width`);
+      assert.ok(caret > 0 && caret <= 3, `con trỏ mảnh: ${caret}px`);
+      await waitFor(`!document.querySelector('#paMsgs .caret')`, 8000);
+      const says = await ev(`return [...document.querySelectorAll('#paMsgs .m-agent .say')].map(s=>s.textContent)`);
+      assert.strictEqual(says.at(-1), text);
+      await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      const t2 = "Giảm chuyển động: câu này hiện ngay cả câu, không gõ từng chữ.";
+      fake.push("say", { text: t2 });
+      await waitFor(`[...document.querySelectorAll('#paMsgs .m-agent .say')].some(s=>s.textContent.length>0 && ${JSON.stringify(t2)}.startsWith(s.textContent) && s.textContent.startsWith('Giảm'))`);
+      const first = await ev(`return [...document.querySelectorAll('#paMsgs .m-agent .say')].at(-1).textContent`);
+      assert.strictEqual(first, t2, "giảm chuyển động: lần vẽ đầu đã đủ câu");
+      assert.strictEqual(await ev(`return document.querySelectorAll('#paMsgs .caret').length`), 0);
+      await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+      await ev(`window.PostAgent.state.revealMs = 5`);
+    });
+
     await check("Dựng tay mở giao diện cũ (post.js) như trước; Agent dựng quay lại", async () => {
       await ev(`document.querySelector('[data-pa-mode="nen"]').click()`);
       await ev(`document.querySelector('#btnPaNew').click()`);

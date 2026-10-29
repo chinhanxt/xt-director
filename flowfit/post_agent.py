@@ -41,7 +41,7 @@ OPS_SPEC = """Thao tác hợp lệ (schema thật của server, mốc giờ tín
 - {"op": "clip.trim", "index": i, "in": s, "out": s}  (mốc trên file gốc của clip)
 - {"op": "clip.move", "index": i, "to": j} · {"op": "clip.split", "index": i, "t": s} · {"op": "clip.remove", "index": i}
 - {"op": "clip.cut_ranges", "index": i, "ranges": [[t0, t1], ...]}  (mốc file gốc, thường lấy từ `cuts` của analysis.json)
-- {"op": "join.set", "index": i, "type": "cut" | "fade" | "lien"}  (chỗ nối clip i với i+1)
+- {"op": "join.set", "index": i, "type": "cut" | "fade" | "lien" | …}  (chỗ nối clip i với i+1; kiểu khác: mục noi-*)
 - {"op": "caption.from_words", "style": "K01"}  (server tự nhóm chữ Whisper thành phụ đề)
 - {"op": "caption.set", "captions": [{"t0": s, "t1": s, "text": "...", "words": []}]} · {"op": "caption.style", "style": {...}}
 - {"op": "text.add", "t0": s, "t1": s, "text": "...", "style": {}, "pos": "top" | "center" | "bottom"}
@@ -50,6 +50,7 @@ OPS_SPEC = """Thao tác hợp lệ (schema thật của server, mốc giờ tín
 - {"op": "text.update", "index": i, ...} · {"op": "text.remove", "index": i}
 - {"op": "fx.add", "t0": s, "t1": s, "block": "<tên khối motion.md>", "params": {}} · {"op": "fx.update", "index": i, ...} · {"op": "fx.remove", "index": i}
 - {"op": "audio.set", "music": "<id nhạc>", "volume_db": 0, "duck": true, "whoosh": false, "chime": false}
+- {"op": "sfx.add", "id": "<id SFX catalog>", "at": s} · {"op": "sfx.remove", "index": i}  (thường dùng mục sfx-* của thư viện)
 - {"op": "undo"}  (lùi một thao tác)
 Mốc của text/fx/caption tính trên timeline SAU dựng thô."""
 
@@ -273,8 +274,9 @@ def self_check(edit, words: bool, text: str = '') -> list[str]:
         if types[i] not in ('cut', 'lien') and types[i] == types[i + 1] == types[i + 2]:
             out.append(f'kiểu nối {types[i]} lặp 3 lần liền (chỗ nối {i}–{i + 2}): đổi chỗ {i + 1} sang kiểu khác')
             break
-    if types.count('zoom') > 1:
-        out.append(f'zoom {types.count("zoom")} lần (tối đa 1): đổi các chỗ zoom sau sang fade / blur / light-leak')
+    for once in ('zoom', 'spin'):
+        if types.count(once) > 1:
+            out.append(f'{once} {types.count(once)} lần (tối đa 1): đổi các chỗ {once} sau sang fade / blur / light-leak')
     return out
 
 
@@ -414,6 +416,14 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
             log.emit('step', {'text': f"Bộ chọn skill: luật {ms['rules']:.0f} ms → lượt dựng chuyên nghiệp", 'router': {
                 'route': 'pro', 'recipes': forced, 'ms': ms, 'semantic_skipped': True, 'model': None}})
             return {'route': 'pro', 'ids': forced, 'light': None, 'ms': ms, 'semantic_skipped': True}
+        pick = SR.library_pick(text, edit, analysis)  # #141 tầng 0: gọi tên mục / yêu cầu chung chung, không gọi model
+        ms['library'], t = round((time.perf_counter() - t) * 1000, 1), time.perf_counter()
+        if pick:
+            log.emit('step', {'text': f"Bộ chọn skill: thư viện {ms['library']:.0f} ms → làm luôn", 'router': {
+                'route': 'direct', 'recipes': forced, 'ms': ms, 'semantic_skipped': True, 'model': None,
+                'library': pick['rule']}})
+            light = {'route': 'direct', 'recipes': [], 'use': pick['use'], 'ops': [], 'say': pick['say'], 'model': None}
+            return {'route': 'direct', 'ids': forced, 'light': light, 'ms': ms, 'semantic_skipped': True}
         near, skipped = [], False
         try:
             near = await asyncio.to_thread(semantic.search, text, items)
@@ -427,7 +437,7 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
         ms['light'] = round((time.perf_counter() - t) * 1000, 1)
         ids = list(dict.fromkeys(forced + (light['recipes'] if light else []) + near))[:SR.MAX_RECIPES]
         route = light['route'] if light else ('old' if asked else 'plan')  # tin dài: luật + nghĩa → thẳng plan
-        names = {'rules': 'luật', 'semantic': 'nghĩa', 'light': 'điều phối'}
+        names = {'rules': 'luật', 'library': 'thư viện', 'semantic': 'nghĩa', 'light': 'điều phối'}
         took = ' · '.join(f'{names[k]} {v:.0f} ms' for k, v in ms.items())
         verdict = {'direct': 'làm luôn', 'plan': 'chuyển model lớn' if asked else 'tin dài, chuyển thẳng model lớn',
                    'old': 'điều phối lỗi, về cách cũ'}[route]

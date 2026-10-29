@@ -1,0 +1,34 @@
+<!-- em-bong-block: fx-light-sweep · tự dựng cho Hậu kỳ (#141), dựa trên light-sweep-pass của HyperFrames registry -->
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; margin: 0; overflow: hidden; background: transparent; }
+      #fx-light-sweep { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; }
+      #xlight-sweep { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; pointer-events: none; }
+      #xlight-sweep svg.full { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+      #xlight-sweep .w { position: absolute; left: -60%; top: -20%; width: 70%; height: 140%; background: linear-gradient(100deg, transparent 0%, rgba(255, 250, 235, 0.08) 30%, rgba(255, 252, 240, 0.62) 50%, rgba(255, 250, 235, 0.08) 70%, transparent 100%); mix-blend-mode: screen; transform: rotate(8deg); }
+    </style>
+  </head>
+  <body>
+    <div id="fx-light-sweep" data-composition-id="fx-light-sweep" data-start="0" data-duration="1.6" data-width="1080" data-height="1920">
+      <div id="xlight-sweep" aria-hidden="true">
+        <div class="w"></div>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      var root = document.getElementById("xlight-sweep");
+      var host = root && root.closest("[data-composition-id]");
+      if (!host) throw new Error("fx-light-sweep: không thấy composition host");
+      var D = Number(host.getAttribute("data-duration")) || 1.6;
+      var tl = gsap.timeline({ paused: true });
+      tl.to({}, { duration: D, ease: "none" }, 0);
+      tl.fromTo("#xlight-sweep .w", { xPercent: 0 }, { xPercent: 260, duration: D, ease: "power1.inOut" }, 0);
+      window.__timelines[host.getAttribute("data-composition-id")] = tl;
+    </script>
+  </body>
+</html>
