@@ -169,14 +169,18 @@ def test_library_tiles_have_real_small_thumbnails():
 
 
 def test_library_thumbs_come_only_from_self_made_neutral_sources():
-    """#136: thumb Hậu kỳ dựng trên ảnh nền tự tạo (flowfit/tools/thumb-src/), không lấy clip / ảnh trong data/."""
+    """#136, #138: thumb Hậu kỳ và ảnh mẫu Tạo ảnh dựng trên ảnh nền tự tạo (flowfit/tools/thumb-src/), không lấy clip /
+    ảnh trong data/."""
+    import image_gen
     srcs = json.loads((THUMBS / 'sources.json').read_text())
     pool = ROOT / 'tools' / 'thumb-src'
     made = sorted(pool.glob('*.jpg'))
-    assert 6 <= len(made) <= 10
+    assert 6 <= len(made) <= 11
     for it in LIB['items']:
         for name in filter(None, (it.get('thumb'), it.get('anim'))):
             assert srcs.get(name), name
+    for t in image_gen.load_templates():
+        assert srcs.get(f"img-{t['id']}.webp"), t['id']
     for name, used in srcs.items():
         assert (THUMBS / name).is_file(), name
         for u in used:
@@ -192,3 +196,24 @@ def test_image_templates_have_real_small_thumbnails():
         f = THUMBS / f"img-{t['id']}.webp"
         assert f.is_file(), f.name
         assert 1000 < f.stat().st_size <= 80_000, (f.name, f.stat().st_size)
+
+
+def test_make_thumbs_images_use_only_thumb_src_and_meet_each_template():
+    """#138: lệnh `images` của make_thumbs.py: mỗi mẫu Tạo ảnh một bộ đầu vào lấy từ thumb-src/, đủ vai trò bắt buộc,
+    không quá số ảnh tối đa của vai trò."""
+    import sys
+    import image_gen
+    sys.path.insert(0, str(ROOT / 'tools'))
+    import make_thumbs as M
+    ids = {t['id'] for t in image_gen.load_templates()}
+    assert set(M.IMAGES) == ids
+    for tid, (spec, _note) in M.IMAGES.items():
+        tpl = image_gen.get_template(tid)
+        roles = [r for r, _, _ in spec]
+        for r in tpl['needs']:
+            assert r in roles, (tid, r)
+        for r in set(roles):
+            assert r in tpl['needs'] + tpl['optional'], (tid, r)
+            assert roles.count(r) <= tpl['max'][r], (tid, r)
+        for _, sid, _ in spec:
+            assert sid in M.SOURCES, (tid, sid)

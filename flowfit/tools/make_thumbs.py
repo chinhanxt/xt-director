@@ -1,17 +1,19 @@
-"""Ảnh mẫu cho thư viện Hậu kỳ (#134, #136) → desktop/assets/thumbs/.
+"""Ảnh mẫu cho thư viện Hậu kỳ (#134, #136) và tab Tạo ảnh (#138) → desktop/assets/thumbs/.
 
   flowfit/.venv/bin/python flowfit/tools/make_thumbs.py sources [--only id,id]  # ảnh nền tự dựng bằng agy → thumb-src/
   flowfit/.venv/bin/python flowfit/tools/make_thumbs.py render [--only id,id]   # khung HyperFrames thật trên ảnh nền
+  flowfit/.venv/bin/python flowfit/tools/make_thumbs.py images [--only id,id]   # 13 ảnh mẫu Tạo ảnh bằng agy
 
-- sources: 10 ảnh studio trung tính do agy tạo từ prompt viết sẵn (SOURCES): người mẫu hư cấu trưởng thành ăn mặc kín
-  đáo và sản phẩm trung tính, nền pastel. Không dùng clip / ảnh nào trong data/. Tối đa 3 ảnh song song (proxy :18639,
+- sources: 11 ảnh studio trung tính do agy tạo từ prompt viết sẵn (SOURCES): người mẫu hư cấu trưởng thành ăn mặc kín
+  đáo, sản phẩm trung tính, nền pastel, một bối cảnh phố không người. Không dùng clip / ảnh nào trong data/. Tối đa 3 ảnh song song (proxy :18639,
   proxy tắt thì agy dùng tài khoản đăng nhập sẵn).
 - render: mỗi mục một dự án HyperFrames nháp 540×960 (post_hf.composition + lớp clip như bản xem trước) trên clip tĩnh
   dựng từ ảnh nền, chụp bằng `hyperframes snapshot --at`; mẫu Hậu kỳ = hook trung tính + phụ đề + CTA theo ops trong
   library.json; chuyển cảnh = webp động quanh chỗ nối hai ảnh nền khác nhau + jpg khung giữa; hiệu ứng = khung giữa
   khối; hook H01–H08 = khung khi hook đã hiện đủ. Ghi sources.json: thumb → ảnh nền đã dùng.
   Mỗi lần một snapshot (máy chỉ chạy 1 trình duyệt headless): chờ khi có render / Chrome headless khác.
-- Ảnh mẫu tab Tạo ảnh (img-*.webp) giữ nguyên của #135, script này không tạo lại.
+- images: mỗi mẫu Tạo ảnh (flowfit/skills/image/*.md) viết prompt bằng image_gen.write_prompt với đầu vào chỉ lấy từ
+  thumb-src/ (IMAGES), tạo bằng image_gen.generate_one qua agy, tối đa 3 ảnh song song → img-<id>.webp; ghi sources.json.
 - Mọi thumb ≤ 80 KB (webp / jpg); file tạm trong /tmp, xoá khi xong.
 """
 import argparse
@@ -367,6 +369,8 @@ SOURCES = {
                                 bg='warm cream'),
     'sp-dong-ho': PRODUCT.format(what='A minimalist round wristwatch with a cream dial and tan leather strap resting on a '
                                       'beige travertine block.', bg='pastel beige'),
+    'bg-pho': ('A quiet sunny street corner in front of a small cafe: cream plaster facade, large glass windows, a wooden '
+               'bench and potted olive trees on a clean sidewalk, soft morning daylight. No people. No signage. '),
 }
 SOURCES = {k: v + COMMON for k, v in SOURCES.items()}
 
@@ -400,10 +404,77 @@ async def sources_all(only: set[str]):
             print(f'[src] {sid}: LỖI {r}', flush=True)
 
 
+# ─── ảnh mẫu tab Tạo ảnh (agy) ────────────────────────────────────────────────
+
+# id mẫu → (đầu vào [(vai trò, ảnh nền thumb-src, mode trang phục)], mô tả thêm như người dùng gõ)
+IMAGES = {
+    'combo': ([('char', 'nguoi-blazer', None), ('prod', 'sp-tui', None), ('acc', 'sp-dong-ho', None)],
+              'Anh cầm túi da ở tay phải ngang hông, đeo đồng hồ ở cổ tay trái, nền studio xanh nhạt.'),
+    'sheet': ([('char', 'nguoi-midi', None)], ''),
+    'look': ([('char', 'nguoi-somi', None), ('outfit', 'nguoi-somi', 'worn')],
+             'Lookbook studio nền đào nhạt, bộ sơ mi lụa kem và quần âu be.'),
+    'thumb': ([('char', 'nguoi-somi', None), ('prod', 'sp-tui', None)],
+              'Cô ấy cầm túi da ngang ngực, cười tươi; người ở nửa dưới khung, chừa nửa trên trống để thêm chữ ở Hậu kỳ. '
+              'Không có chữ.'),
+    'frame': ([('char', 'nguoi-len', None)],
+              'Đứng trong studio sáng có ghế gỗ và cây xanh, hai tay cầm cốc gốm ngang ngực, sắp bước tới.'),
+    'bg': ([('char', 'nguoi-midi', None), ('bg', 'bg-pho', None)], 'Đứng trước quán cà phê trên phố, nắng sáng.'),
+    'psheet': ([('prod', 'sp-giay', None)], ''),
+    'studio': ([('prod', 'sp-son', None)], 'Nền kem ấm, bóng mềm.'),
+    'flat': ([('outfit', 'sp-ao-moc', 'product'), ('acc', 'sp-tui', None), ('acc', 'sp-dong-ho', None)],
+             'Trên vải lanh màu kem.'),
+    'detail': ([('prod', 'nguoi-len', None)], 'Cận sợi len đan của áo len tím nhạt, chỉ thấy vải, không thấy người.'),
+    'poster': ([('prod', 'sp-noi-chien', None)], 'Tiêu đề "NỒI CHIÊN KHÔNG DẦU", khối giá "-30%".'),
+    'banner': ([('prod', 'sp-tui', None)], 'Tiêu đề "Sale cuối tuần", nhãn "-50%".'),
+    'info': ([('prod', 'sp-dong-ho', None)], 'Các điểm nổi bật: "Mặt kính mỏng", "Dây da mềm", "Chống nước".'),
+}
+IMG_LONG = 480  # cạnh dài ảnh mẫu Tạo ảnh
+
+
+def small_image(src: Path, dst: Path):
+    """Ảnh kết quả agy → webp cạnh dài IMG_LONG, giữ tỉ lệ, ≤ MAX_BYTES."""
+    for q in (80, 70, 60, 50, 40):
+        ffmpeg('-i', str(src), '-frames:v', '1', '-vf',
+               f'scale={IMG_LONG}:{IMG_LONG}:force_original_aspect_ratio=decrease:flags=lanczos',
+               '-c:v', 'libwebp', '-quality', str(q), str(dst))
+        if dst.stat().st_size <= MAX_BYTES:
+            return
+    raise RuntimeError(f'{dst.name} vẫn lớn hơn {MAX_BYTES} byte')
+
+
+async def images_all(only: set[str]):
+    import image_gen as G
+    sem = asyncio.Semaphore(3)
+
+    async def one(tid: str):
+        spec, note = IMAGES[tid]
+        tpl = G.get_template(tid)
+        inputs = [{'n': n, 'role': role, 'mode': (mode or 'product') if role == 'outfit' else None,
+                   'path': SRC / f'{sid}.jpg', 'url': f'/files/{sid}.jpg'} for n, (role, sid, mode) in enumerate(spec, 1)]
+        async with sem:
+            t = time.time()
+            w = await G.write_prompt(tpl, inputs, note, tpl.get('aspect') or '1:1', 1, False)
+            with tempfile.TemporaryDirectory(prefix='thumbimg_') as tmp:
+                dest = Path(tmp) / 'out.png'
+                await G.generate_one(w['prompt'], G.ref_files(inputs), dest)
+                small_image(dest, OUT / f'img-{tid}.webp')
+            print(f'[img] {tid}: {time.time() - t:.0f} s · {w["summary_vi"]}', flush=True)
+        return sorted({f'flowfit/tools/thumb-src/{sid}.jpg' for _, sid, _ in spec})
+
+    todo = [t for t in IMAGES if not only or t in only]
+    srcs = json.loads(SOURCES_JSON.read_text()) if SOURCES_JSON.is_file() else {}
+    for tid, r in zip(todo, await asyncio.gather(*(one(t) for t in todo), return_exceptions=True)):
+        if isinstance(r, BaseException):
+            print(f'[img] {tid}: LỖI {r}', flush=True)
+        else:
+            srcs[f'img-{tid}.webp'] = r
+    SOURCES_JSON.write_text(json.dumps(dict(sorted(srcs.items())), ensure_ascii=False, indent=1) + '\n')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('what', choices=['sources', 'render'])
-    ap.add_argument('--only', default='', help='id cách nhau bằng dấu phẩy (ảnh nền / mục library.json)')
+    ap.add_argument('what', choices=['sources', 'render', 'images'])
+    ap.add_argument('--only', default='', help='id cách nhau bằng dấu phẩy (ảnh nền / mục library.json / mẫu ảnh)')
     a = ap.parse_args()
     only = {x.strip() for x in a.only.split(',') if x.strip()}
     if a.what == 'sources':
@@ -412,6 +483,9 @@ def main():
     missing = [s for s in SOURCES if not (SRC / f'{s}.jpg').is_file()]
     if missing:
         sys.exit(f'Thiếu ảnh nền {missing}: chạy `make_thumbs.py sources` trước')
+    if a.what == 'images':
+        asyncio.run(images_all(only))
+        return
     render_all(only)
 
 

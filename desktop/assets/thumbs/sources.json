@@ -35,6 +35,51 @@
  "fx-organic-light-leak-overlay.webp": [
   "flowfit/tools/thumb-src/nguoi-somi.jpg"
  ],
+ "img-banner.webp": [
+  "flowfit/tools/thumb-src/sp-tui.jpg"
+ ],
+ "img-bg.webp": [
+  "flowfit/tools/thumb-src/bg-pho.jpg",
+  "flowfit/tools/thumb-src/nguoi-midi.jpg"
+ ],
+ "img-combo.webp": [
+  "flowfit/tools/thumb-src/nguoi-blazer.jpg",
+  "flowfit/tools/thumb-src/sp-dong-ho.jpg",
+  "flowfit/tools/thumb-src/sp-tui.jpg"
+ ],
+ "img-detail.webp": [
+  "flowfit/tools/thumb-src/nguoi-len.jpg"
+ ],
+ "img-flat.webp": [
+  "flowfit/tools/thumb-src/sp-ao-moc.jpg",
+  "flowfit/tools/thumb-src/sp-dong-ho.jpg",
+  "flowfit/tools/thumb-src/sp-tui.jpg"
+ ],
+ "img-frame.webp": [
+  "flowfit/tools/thumb-src/nguoi-len.jpg"
+ ],
+ "img-info.webp": [
+  "flowfit/tools/thumb-src/sp-dong-ho.jpg"
+ ],
+ "img-look.webp": [
+  "flowfit/tools/thumb-src/nguoi-somi.jpg"
+ ],
+ "img-poster.webp": [
+  "flowfit/tools/thumb-src/sp-noi-chien.jpg"
+ ],
+ "img-psheet.webp": [
+  "flowfit/tools/thumb-src/sp-giay.jpg"
+ ],
+ "img-sheet.webp": [
+  "flowfit/tools/thumb-src/nguoi-midi.jpg"
+ ],
+ "img-studio.webp": [
+  "flowfit/tools/thumb-src/sp-son.jpg"
+ ],
+ "img-thumb.webp": [
+  "flowfit/tools/thumb-src/nguoi-somi.jpg",
+  "flowfit/tools/thumb-src/sp-tui.jpg"
+ ],
  "mau-chi-tiet-phu-kien.jpg": [
   "flowfit/tools/thumb-src/sp-dong-ho.jpg"
  ],

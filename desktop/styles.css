@@ -1303,14 +1303,14 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 #view-image .hint-line svg.lucide { width: 13px; height: 13px; color: var(--faint); flex-shrink: 0; }
 #view-image .hint-line b { color: var(--ink-2); font-weight: 600; }
 /* mẫu ảnh */
-#view-image .tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 84px)); gap: 8px; } /* #136: thẻ nhỏ ~80 px, 6–7 thẻ một hàng ở 1440 */
+#view-image .tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; } /* #138: thẻ 92–100 px cho tên đủ 2 dòng, vẫn 6 thẻ một hàng ở 1440 */
 #view-image .tcard { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 4px 4px 5px; border: 1px solid var(--outline); border-radius: var(--r-md); background: var(--surface); text-align: left; min-width: 0; }
 #view-image .tcard:hover { border-color: var(--faint); }
 #view-image .tcard.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
 #view-image .tcard .ok { position: absolute; right: 7px; top: 7px; z-index: 2; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); color: var(--on-primary); display: none; place-items: center; }
 #view-image .tcard .ok svg.lucide { width: 11px; height: 11px; }
 #view-image .tcard.on .ok { display: grid; }
-#view-image .tcard .nm { font-size: 11px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
+#view-image .tcard .nm { font-size: 11px; line-height: 1.25; min-height: 2.5em; font-weight: 600; color: var(--ink); overflow-wrap: break-word; padding: 0 2px; } /* #138: tên đủ, tối đa 2 dòng, không "…" */
 #view-image .tcard .sub { display: none; } /* #136: thẻ chỉ còn tên một dòng; vai trò + tỉ lệ ở bảng Tất cả */
 /* hình thu nhỏ của mẫu (vẽ bằng CSS) */
 #view-image .pv { position: relative; height: 56px; border-radius: 7px; overflow: hidden; background: #3a3833; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 6px; }
