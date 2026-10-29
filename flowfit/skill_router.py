@@ -67,6 +67,15 @@ def rules() -> list[dict]:
     return json.loads(RULES.read_text())['rules']
 
 
+def pro_pass(text: str, first: bool) -> bool:
+    """Luật cứng #121: tin đầu kiểu "dựng", "làm đẹp", "edit giúp" hoặc cụm luôn-luôn (nút "Dựng chuyên nghiệp")
+    → lượt dựng chuyên nghiệp. Khớp nguyên cụm từ, không khớp giữa từ khác."""
+    table = json.loads(RULES.read_text()).get('pro_pass') or {}
+    low = ' '.join(text.lower().split())
+    words = list(table.get('always') or []) + (list(table.get('first') or []) if first else [])
+    return any(re.search(rf'(?<!\w){re.escape(w)}(?!\w)', low) for w in words)
+
+
 def _cut_hits(cond: dict, clip: dict) -> bool:
     words = clip.get('words') or []
     for c in clip.get('cuts') or []:

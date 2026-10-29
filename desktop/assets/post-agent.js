@@ -767,7 +767,7 @@
     });
   }
 
-  window.PostAgent = { show, state: st, setMode, manual: () => setMode("manual"), openClips, ensureAnalysis, blank };
+  window.PostAgent = { show, state: st, setMode, manual: () => setMode("manual"), openClips, ensureAnalysis, blank, sendChat };
   document.addEventListener("DOMContentLoaded", () => {
     if (!$("#postAgent")) return;
     bind();

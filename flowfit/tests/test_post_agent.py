@@ -111,7 +111,7 @@ def wait_agent(server, edit_id, count: int = 1, kinds=('done', 'error')) -> list
 def test_chat_applies_ops_in_order_without_any_render_or_qc(api, fakes):
     client, server, eid = api
     fakes['replies'] = [reply('Thêm hook trên đầu. Thêm phụ đề karaoke.', [HOOK, CAPS, FX, CTA])]
-    r = client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng kiểu thử đồ', 'model': 'gemini-x'})
+    r = client.post(f'/api/post/edits/{eid}/chat', json={'text': 'theo mẫu thử đồ', 'model': 'gemini-x'})
     assert r.status_code == 200, r.text
 
     evs = wait_agent(server, eid)
@@ -133,11 +133,11 @@ def test_chat_applies_ops_in_order_without_any_render_or_qc(api, fakes):
     assert [c['text'] for c in edit['captions']] == ['Xin chào'] and edit['fx'][0]['block'] == 'light-sweep-pass'
 
     call = fakes['agent'][0]
-    assert call['model'] == 'gemini-x' and 'dựng kiểu thử đồ' in call['prompt']
+    assert call['model'] == 'gemini-x' and 'theo mẫu thử đồ' in call['prompt']
     assert call['files'] == []  # vòng 1 không gửi file: ngữ cảnh nằm sẵn trong prompt (agy tự mở file thì quá giờ)
     assert '## edit.json' in call['prompt'] and 'Trình tự thao tác' in call['prompt'] and 'Lời Whisper' in call['prompt']
     chat = client.get(f'/api/post/edits/{eid}/chat').json()['messages']
-    assert [m['role'] for m in chat][:2] == ['user', 'agent'] and chat[0]['text'] == 'dựng kiểu thử đồ'
+    assert [m['role'] for m in chat][:2] == ['user', 'agent'] and chat[0]['text'] == 'theo mẫu thử đồ'
 
 
 def test_bad_op_is_reported_back_as_422_and_nothing_half_applied(api, fakes):
@@ -231,7 +231,7 @@ def test_closing_stream_midway_job_still_finishes_and_resume_sees_all(live, serv
     fakes['replies'] = [reply('Thêm hook.', [HOOK, CTA])]
     fakes['verdicts'] = [{'pass': True, 'issues': ''}]
     fakes['gate'] = threading.Event()
-    httpx.post(f'{live}/api/post/edits/{eid}/chat', json={'text': 'dựng'})
+    httpx.post(f'{live}/api/post/edits/{eid}/chat', json={'text': 'thêm hook và CTA'})
 
     seen = []
     with httpx.stream('GET', f'{live}/api/post/edits/{eid}/stream', timeout=10) as r:
@@ -262,7 +262,7 @@ def test_manual_op_during_agent_apply_is_not_lost(api, fakes, monkeypatch):
     monkeypatch.setattr(post_agent, 'PAUSE', 0.4)
     fakes['replies'] = [reply('Thêm hook và CTA.', [HOOK, CTA])]
     fakes['verdicts'] = [{'pass': True, 'issues': ''}]
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook và CTA'})
     for _ in range(200):  # chờ agent áp xong thao tác đầu, đang nghỉ trước thao tác hai
         if any(e['event'] == 'op' and e['data']['rev'] > 1 for e in events(server, eid)):
             break
@@ -296,7 +296,7 @@ def test_cancel_between_two_ops_keeps_the_applied_one(api, fakes, monkeypatch):
     client, server, eid = api
     monkeypatch.setattr(post_agent, 'PAUSE', 0.4)
     fakes['replies'] = [reply('Thêm hook và CTA.', [HOOK, CTA])]
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook và CTA'})
     for _ in range(200):
         if any(e['event'] == 'op' and e['data']['rev'] > 1 for e in events(server, eid)):
             break
@@ -365,7 +365,7 @@ def test_use_library_item_expands_to_ops_and_op_events_carry_item(api, fakes):
     fakes['replies'] = ['```json\n' + json.dumps({'say': 'Đặt phụ đề K01.', 'use': [{'item': 'K01', 'at': 0},
                         {'item': 'chu-hook', 'at': 0, 'params': {'text': 'Váy lụa xanh'}}],
                         'ops': [{'op': 'audio.set', 'music': ''}]}, ensure_ascii=False) + '\n```']
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng lại cả video với phụ đề karaoke và hook thật đẹp nha bạn ơi'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'làm lại cả video với phụ đề karaoke và hook thật đẹp nha bạn ơi'})
     evs = wait_agent(server, eid)
     assert evs[-1]['event'] == 'done', evs[-1]
     ops = [e['data'] for e in evs if e['event'] == 'op' and e['data']['rev'] > 1]
@@ -381,7 +381,7 @@ def test_use_library_item_expands_to_ops_and_op_events_carry_item(api, fakes):
 def test_unknown_library_item_goes_back_to_agent_as_422(api, fakes):
     client, server, eid = api
     fakes['replies'] = ['```json\n{"say": "Thêm.", "use": [{"item": "khong-co"}]}\n```', reply('Thêm hook.', [HOOK])]
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng lại cả video với một hook thật đẹp ở đầu nha bạn ơi'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'làm lại cả video với một hook thật đẹp ở đầu nha bạn ơi'})
     evs = wait_agent(server, eid)
     assert evs[-1]['event'] == 'done' and len(fakes['agent']) == 2
     assert "không có mục thư viện 'khong-co'" in fakes['agent'][1]['prompt']
@@ -407,3 +407,169 @@ def test_fake_agent_three_clips_without_join_type_gets_smooth_joins_and_rules(ap
     routed = [e['data']['router']['recipes'] for e in events(server, eid) if e['event'] == 'step' and 'router' in e['data']]
     assert 'R-trans-chon-kieu' in routed[-1]  # luật cứng noi-clip: bản dựng ≥ 2 clip
     assert [j['type'] for j in client.get(f'/api/post/edits/{eid}').json()['joins']] == ['zoom', 'light-leak']
+
+
+# --- Lượt dựng chuyên nghiệp (#121) ---
+
+def use_reply(say: str, use: list[dict], ops: list[dict] | None = None) -> str:
+    return '```json\n' + json.dumps({'say': say, 'use': use, 'ops': ops or []}, ensure_ascii=False) + '\n```'
+
+
+PRO_USE = [{'item': 'chu-hook', 'at': 0, 'params': {'text': 'Bikini tôn dáng',
+                                                    'style': {'role': 'hook', 'preset': 'H02', 'emph': 'tôn dáng'}}},
+           {'item': 'K03'}, {'item': 'noi-fade', 'at': 4.0}, {'item': 'nhac-lofi-chill-loop'}, {'item': 'am-chime'},
+           {'item': 'chu-cta'}]
+
+
+@pytest.fixture
+def api2(api, tmp_path):
+    """Bản dựng 2 clip (có một chỗ nối) cho lượt dựng chuyên nghiệp."""
+    client, server, eid = api
+    b = tmp_path / 'b.mp4'
+    clip(b, 4.0)
+    assert client.post(f'/api/post/edits/{eid}/ops', json={'ops': [{'op': 'clip.add', 'src': str(b)}]}).is_success
+    return client, server, eid
+
+
+def test_pro_pass_first_message_full_edit_in_one_turn(api2, fakes):
+    client, server, eid = api2
+    fakes['replies'] = [use_reply('Dựng trọn video.', PRO_USE)]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng giúp mình'})
+    evs = wait_agent(server, eid)
+    assert evs[-1]['event'] == 'done', evs[-1]
+
+    router = next(e['data']['router'] for e in evs if e['event'] == 'step' and 'router' in e['data'])
+    assert router['route'] == 'pro' and fakes['light'] == []  # luật cứng: không tốn lượt model nhẹ
+    assert len(fakes['agent']) == 1
+    prompt = fakes['agent'][0]['prompt']
+    assert 'LƯỢT DỰNG CHUYÊN NGHIỆP' in prompt and 'K01 Karaoke' in prompt and 'noi-fade' in prompt
+    assert 'Trình tự thao tác (ops.md)' not in prompt  # prompt gọn: không kèm ops.md dài
+    assert 'Chỗ nối 0 ở 3.70 s (fade, lời sát mép 0.10 s → noi-cut)' in prompt  # mờ chéo mặc định 0,3 s (#120)
+    assert any(e['event'] == 'step' and e['data']['text'].startswith('Tự kiểm: đạt') for e in evs)
+
+    edit = client.get(f'/api/post/edits/{eid}').json()
+    hook = edit['texts'][0]
+    assert hook['style']['role'] == 'hook' and hook['style']['preset'] == 'H02' and hook['style']['emph'] == 'tôn dáng'
+    assert edit['captions'] and edit['caption_style']['style'] == 'K03'
+    assert edit['joins'] == [{'type': 'fade'}]
+    ops = [e['data']['op']['op'] for e in evs if e['event'] == 'op' and e['data']['rev'] > 2]
+    assert ops.index('join.set') < ops.index('caption.from_words')  # nối (đổi timeline) áp trước phụ đề
+    assert edit['audio']['music'] == 'music-lofi-chill-loop' and edit['audio']['chime'] is True
+    assert edit['texts'][1]['style']['role'] == 'cta' and edit['texts'][1]['t1'] == pytest.approx(8.0, abs=0.3)
+
+
+def test_pro_pass_self_check_returns_overlap_to_agent_then_passes(api2, fakes):
+    client, server, eid = api2
+    bad = [{'item': 'K05'}, *PRO_USE[2:]]  # phụ đề K05 giữa khung
+    center_hook = {'op': 'text.add', 't0': 0, 't1': 1.5, 'text': 'Bikini tôn dáng', 'pos': 'center',
+                   'style': {'role': 'hook', 'preset': 'H02', 'emph': 'tôn dáng'}}
+    fix = {'op': 'text.update', 'index': 1, 'pos': 'top'}  # chữ 0 là CTA (use áp trước ops)
+    fakes['replies'] = [use_reply('Dựng.', bad, [center_hook]), reply('Dời hook lên trên.', [fix])]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'làm đẹp video này'})
+    evs = wait_agent(server, eid)
+    assert evs[-1]['event'] == 'done', evs[-1]
+    assert len(fakes['agent']) == 2 and fakes['renders'] == [] and fakes['qc'] == []
+    second = fakes['agent'][1]['prompt']
+    assert 'TỰ KIỂM' in second and 'phụ đề đè hook' in second
+    assert client.get(f'/api/post/edits/{eid}').json()['texts'][-1]['pos'] == 'top'
+
+
+def test_pro_pass_self_check_returns_at_most_twice(api2, fakes):
+    client, server, eid = api2
+    no_cta = [u for u in PRO_USE if u['item'] != 'chu-cta']
+    fakes['replies'] = [use_reply('Dựng.', no_cta), reply('Chưa sửa.', []), reply('Vẫn chưa.', []), reply('x', [])]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'Dựng chuyên nghiệp video này'})
+    evs = wait_agent(server, eid)
+    assert evs[-1]['event'] == 'done', evs[-1]
+    assert len(fakes['agent']) == 3  # 1 lượt + tối đa 2 lần trả lại
+    assert 'thiếu CTA' in fakes['agent'][1]['prompt']
+    assert any(e['event'] == 'step' and e['data']['text'].startswith('Tự kiểm còn') for e in evs)
+
+
+def test_self_check_catches_overlap_repeated_joins_and_double_zoom():
+    import post_agent
+    import post_edit as PE
+    clips = [PE.Clip(src=f'/{i}.mp4', out=3.0, dur=3.0) for i in range(5)]
+    caps = [PE.Caption(t0=0.2, t1=1.4, text='xin chào')]
+    hook = PE.Text(t0=0, t1=1.5, text='Bikini tôn dáng', pos='center', style={'role': 'hook', 'preset': 'H02'})
+    cta = PE.Text(t0=12.0, t1=15.0, text='Xem giỏ hàng nha', pos='bottom', style={'role': 'cta'})
+    e = PE.Edit(id='x', clips=clips, captions=caps, caption_style={'style': 'K05'}, texts=[hook, cta],
+                joins=[PE.Join(type='blur')] * 3 + [PE.Join(type='cut')], audio=PE.Audio(music='music-calm-loop'))
+    issues = ' | '.join(post_agent.self_check(e, words=True))
+    assert 'phụ đề đè hook' in issues and 'blur lặp 3 lần liền' in issues
+    e2 = e.model_copy(update={'joins': [PE.Join(type='zoom'), PE.Join(type='fade'), PE.Join(type='zoom'),
+                                        PE.Join(type='cut')], 'caption_style': {'style': 'K01'},
+                              'texts': [hook.model_copy(update={'pos': 'top'}), cta]})
+    issues = post_agent.self_check(e2, words=True)
+    assert len(issues) == 1 and 'zoom 2 lần' in issues[0]
+    two_hooks = e2.model_copy(update={'joins': [PE.Join(type='fade')] * 2 + [PE.Join(type='blur')] * 2,
+                                      'texts': [hook.model_copy(update={'pos': 'top'})] * 2 + [cta]})
+    assert any('cùng vùng' in i for i in post_agent.self_check(two_hooks, words=True))
+    assert post_agent.self_check(e2.model_copy(update={'joins': [PE.Join(type='fade'), PE.Join(type='blur')] * 2}),
+                                 words=True) == []
+
+
+def test_add_hook_without_style_gets_preset_and_emph(api, fakes):
+    client, server, eid = api
+    fakes['replies'] = [reply('Thêm hook.', [{'op': 'text.add', 't0': 0, 't1': 1.5, 'text': 'Set bikini tôn dáng nè',
+                                               'pos': 'top'}])]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook'})
+    evs = wait_agent(server, eid)
+    assert evs[-1]['event'] == 'done', evs[-1]
+    style = client.get(f'/api/post/edits/{eid}').json()['texts'][0]['style']
+    assert style['role'] == 'hook' and style['preset'] in {f'H0{i}' for i in range(1, 9)}
+    assert style['emph'] and style['emph'] in 'Set bikini tôn dáng nè' and style['emph'] != 'nè'
+
+
+def test_caption_style_given_as_string_is_fixed_not_422(api, fakes):
+    """Chạy thật 29/10: agent gửi {"op": "caption.style", "style": "K01"} → 422 tốn một vòng ~5 s."""
+    client, server, eid = api
+    fakes['replies'] = [reply('Đổi kiểu.', [CAPS, {'op': 'caption.style', 'style': 'K03'}])]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'phụ đề kiểu từ khoá'})
+    wait_agent(server, eid)
+    assert len(fakes['agent']) == 1
+    assert client.get(f'/api/post/edits/{eid}').json()['caption_style']['style'] == 'K03'
+
+
+def test_rough_clip_ops_apply_before_use_items(api, fakes):
+    """#121 chạy thật: agent cắt (ops) sau khi thả phụ đề (use) → phụ đề còn chữ đã cắt. Cắt / dời clip áp trước `use`."""
+    client, server, eid = api
+    fakes['replies'] = [use_reply('Cắt rồi thêm phụ đề.', [{'item': 'K03'}, {'item': 'chu-cta'}],
+                                  [{'op': 'clip.trim', 'index': 0, 'out': 3.0}])]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'cắt đuôi, thêm phụ đề và CTA giúp mình với nhé bạn ơi cảm ơn nhiều lắm nha'})
+    evs = wait_agent(server, eid)
+    assert evs[-1]['event'] == 'done', evs[-1]
+    ops = [e['data']['op']['op'] for e in evs if e['event'] == 'op' and e['data']['rev'] > 1]
+    assert ops[0] == 'clip.trim' and ops[1:] == ['caption.from_words', 'caption.style', 'text.add']
+    cta = client.get(f'/api/post/edits/{eid}').json()['texts'][0]
+    assert cta['t1'] == pytest.approx(3.0, abs=0.05)  # CTA sát cuối video đã cắt, không treo quá cuối
+
+
+def test_self_check_catches_two_clips_speech_overlapping_at_a_crossfade_join():
+    """Chạy thật 29/10: nối fade 0,3 s khi lời chạm mép clip → "tinh tế nè" và "Chất liệu" chồng nhau (chữ lẫn giọng)."""
+    import post_agent
+    import post_edit as PE
+    e = PE.Edit(id='x', clips=[PE.Clip(src='/a.mp4', out=4.0, dur=4.0), PE.Clip(src='/b.mp4', out=4.0, dur=4.0)],
+                joins=[PE.Join(type='fade', dur=0.3)],
+                captions=[PE.Caption(t0=2.6, t1=3.86, text='tinh tế nè'), PE.Caption(t0=3.7, t1=4.6, text='Chất liệu')])
+    issues = post_agent.self_check(e, words=True)
+    assert any('đè nhau ở chỗ nối 0 (fade)' in i and 'noi-cut' in i for i in issues), issues
+
+
+def test_pro_pass_join_change_after_captions_regroups_captions(api2, fakes):
+    """Đổi kiểu nối sau khi đã có phụ đề (vòng sửa): mốc clip sau dời, server tự tạo lại phụ đề theo timeline mới."""
+    client, server, eid = api2
+    fakes['replies'] = [use_reply('Dựng.', PRO_USE)]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'dựng giúp mình'})
+    wait_agent(server, eid)
+    before = client.get(f'/api/post/edits/{eid}').json()
+    fakes['replies'] = [reply('Nối cắt thẳng.', [{'op': 'join.set', 'index': 0, 'type': 'cut'}])]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'Dựng chuyên nghiệp video này'})
+    evs = wait_agent(server, eid, 2)
+    assert evs[-1]['event'] == 'done', evs[-1]
+    ops = [e['data']['op']['op'] for e in evs if e['event'] == 'op' and e['data']['rev'] > before['rev']]
+    assert ops == ['join.set', 'caption.from_words']
+    after = client.get(f'/api/post/edits/{eid}').json()
+    assert after['caption_style']['style'] == 'K03'  # giữ kiểu
+    last = lambda e: e['captions'][-1]['words'][-1]['t0']  # noqa: E731 — chữ cuối nằm ở clip 2
+    assert last(after) == pytest.approx(last(before) + 0.25, abs=0.02)  # bỏ mờ chéo 0,25 s của noi-fade

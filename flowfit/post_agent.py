@@ -22,14 +22,20 @@ from pydantic import BaseModel, Field, ValidationError
 
 import agy_session as S
 import director as AI
+import post_hf
 import post_library as PL
 import skill_router as SR
-from post_edit import OP, Edit, OpError
+from post_edit import OP, Edit, OpError, starts
 
 SKILLS = Path(__file__).resolve().parent / 'skills' / 'post'
 MAX_ROUNDS = 3
 PAUSE = 0.15  # nghỉ giữa các thao tác để chế độ Hiện kịp vẽ lại, người xem theo kịp
 HISTORY = 12  # số tin chat gần nhất gửi kèm cho agent
+PRO_CHECKS = 2  # lượt dựng chuyên nghiệp (#121): tự kiểm edit.json trả lại agent tối đa chừng này lần
+# Kiểu hook theo mẫu dựng (recipes/R-hook-text.md), dùng khi agent thêm hook mà không ghi kiểu
+HOOK_BY_TEMPLATE = {'thu-do': 'H02', 'koc-noi': 'H01', 'giai-thich': 'H01', 'nhieu-san-pham': 'H01', 'truoc-sau': 'H03',
+                    'gia-dung-demo': 'H03', 'sale-chot-don': 'H04', 'giau-mat': 'H04', 'unbox': 'H05',
+                    'chi-tiet-phu-kien': 'H06', 'doi-do-chop-mat': 'H07', 'lookbook': 'H08', 'my-pham': 'H08'}
 
 OPS_SPEC = """Thao tác hợp lệ (schema thật của server, mốc giờ tính bằng giây):
 - {"op": "clip.trim", "index": i, "in": s, "out": s}  (mốc trên file gốc của clip)
@@ -137,9 +143,6 @@ POST_MODEL = os.environ.get('POST_AGENT_MODEL', 'gemini-3.8-flash-low')  # 28/10
 def context(folder: Path, meta: dict, recipes: Optional[str] = None, tpls: Optional[list[Path]] = None) -> str:
     """Ngữ cảnh đưa thẳng vào prompt: agy tự mở file skill thì quá 300 s và trả rỗng (chạy thật 28/10).
     `recipes` (tuyến plan của bộ chọn skill #94): công thức đã chọn + `tpls`, ops.md bỏ phần tra recipe."""
-    an = json.loads((folder / 'analysis.json').read_text()) if (folder / 'analysis.json').is_file() else {'clips': []}
-    words = [{'clip': c.get('index'), 'words': ' '.join(f"{w['w']}@{w['t0']:.2f}" for w in c.get('words', [])),
-              'cuts': c.get('cuts', [])} for c in an.get('clips', [])]
     tpls = templates(meta)[:2] if tpls is None else tpls
     ops = (SKILLS / 'ops.md').read_text() if recipes is None else SR.plan_ops()
     return '\n\n'.join([
@@ -147,7 +150,7 @@ def context(folder: Path, meta: dict, recipes: Optional[str] = None, tpls: Optio
         *([] if recipes is None else ['# CÔNG THỨC ĐÃ CHỌN CHO YÊU CẦU NÀY\n' + (recipes or '(không có)')]),
         *[f'## Mẫu dựng {p.stem}\n' + p.read_text() for p in tpls],
         '## edit.json\n' + (folder / 'edit.json').read_text(),
-        '## Lời Whisper (chữ@giây) + khoảng cắt đề xuất\n' + json.dumps(words, ensure_ascii=False),
+        whisper_block(folder),
     ])
 
 
@@ -179,6 +182,120 @@ def plan_context(folder: Path, meta: dict, ids: list[str], text: str) -> tuple[s
         if len(ctx) < limit or not ids:
             return ctx, ids
         ids = ids[:-1]
+
+
+def polish(op: dict, edit) -> dict:
+    """Mặc định thông minh cho thao tác lẻ (#121): hook không ghi kiểu → kiểu theo mẫu + từ nhấn có trong câu;
+    caption.style ghi chuỗi "K03" → giữ caption_style đang có, đổi kiểu (khỏi 422 tốn một vòng)."""
+    if not isinstance(op, dict):
+        return op
+    if op.get('op') == 'caption.style' and isinstance(op.get('style'), str):
+        return {**op, 'style': {**(edit.caption_style or {}), 'style': op['style'].upper()}}
+    if op.get('op') != 'text.add' or not isinstance(op.get('style') or {}, dict):
+        return op
+    style = dict(op.get('style') or {})
+    if style.get('role', 'hook' if op.get('pos') == 'top' else '') != 'hook':
+        return op
+    text = str(op.get('text') or '')
+    if style.get('preset') not in post_hf.HOOK_PRESETS:
+        style['preset'] = HOOK_BY_TEMPLATE.get(SR.template_of(edit.meta), post_hf.HOOK_DEFAULT)
+    emph = str(style.get('emph') or '')
+    if not emph or not post_hf.emph_marks(text.split(), emph):
+        style['emph'] = post_hf.auto_emph(text)
+    return {**op, 'pos': op.get('pos') or 'top', 'style': {**style, 'role': 'hook'}}
+
+
+def zone(t) -> str:
+    """Vùng của chữ chèn trên khung như post_hf (dải hook trên, giữa khung, trên phụ đề)."""
+    role = post_hf.text_role(t)
+    pos = t.pos if t.pos in ('top', 'center', 'middle', 'bottom') else {'hook': 'top', 'cta': 'bottom'}.get(role, 'center')
+    return 'center' if pos == 'middle' else pos
+
+
+def video_end(edit) -> float:
+    at = starts(edit) if edit.clips else [0.0]
+    return at[-1] + (edit.clips[-1].out - edit.clips[-1].in_ if edit.clips else 0.0)
+
+
+def self_check(edit, words: bool, text: str = '') -> list[str]:
+    """Tự kiểm lượt dựng chuyên nghiệp bằng dữ liệu edit.json, không render: đủ phần, không hai lớp chữ cùng vùng
+    cùng lúc (phụ đề đè hook, 2 hook), lời hai clip không đè nhau ở chỗ nối, nối không lặp kiểu 3 lần, zoom ≤ 1. Trả danh sách lỗi tiếng Việt."""
+    out, end, texts = [], video_end(edit), list(edit.texts)
+    roles = [post_hf.text_role(t) for t in texts]
+    if not any(r == 'hook' and t.t0 <= 0.5 for t, r in zip(texts, roles)):
+        out.append('thiếu hook ở 0–1,5 s (dùng mục chu-hook…, at 0)')
+    if words and not edit.captions:
+        out.append('thiếu phụ đề (thả một kiểu K..)')
+    if not any(r == 'cta' and t.t1 >= end - 0.5 for t, r in zip(texts, roles)):
+        out.append(f'thiếu CTA 2–3 s cuối (video dài {end:.2f} s, dùng chu-cta bỏ trống at)')
+    if not edit.audio.music and not re.search(r'không nhạc|bỏ nhạc|tắt nhạc', text.lower()):
+        out.append('thiếu nhạc nền (mục nhac-* theo ngành)')
+    cap_zone = 'center' if str((edit.caption_style or {}).get('style') or 'K01').upper() == 'K05' else 'captions'
+    for i, t in enumerate(texts):
+        for j in range(i + 1, len(texts)):
+            u = texts[j]
+            if zone(t) == zone(u) and min(t.t1, u.t1) - max(t.t0, u.t0) > 0.05:
+                out.append(f'chữ {i} "{t.text}" và chữ {j} "{u.text}" cùng vùng {zone(t)} cùng lúc '
+                           f'({max(t.t0, u.t0):.2f}–{min(t.t1, u.t1):.2f} s): bỏ một cái (text.remove) hoặc dời giờ')
+        if zone(t) == cap_zone and any(min(t.t1, c.t1) - max(t.t0, c.t0) > 0.05 for c in edit.captions):
+            what = 'hook' if roles[i] == 'hook' else 'chữ'
+            out.append(f'phụ đề đè {what} {i} "{t.text}" ({t.t0:.2f}–{t.t1:.2f} s, cùng vùng {zone(t)}): '
+                       + ('hook đặt pos "top"' if what == 'hook' else 'dời chữ hoặc đổi kiểu phụ đề'))
+    caps = sorted(edit.captions, key=lambda c: c.t0)
+    at = starts(edit) if edit.clips else []
+    for a, b in zip(caps, caps[1:]):
+        if a.t1 - b.t0 > 0.05:  # chỗ nối chồng hình khi lời chạm mép clip: hai câu (và hai giọng) đè nhau
+            j = min(range(len(edit.joins)), key=lambda i: abs(at[i + 1] - b.t0), default=None)
+            where = f' ở chỗ nối {j} ({edit.joins[j].type})' if j is not None else ''
+            fix = ('phụ đề tạo trước khi đổi kiểu nối: tạo lại bằng {"op": "caption.from_words"}'
+                   if j is not None and edit.joins[j].type in ('cut', 'lien') else
+                   'lời chạm mép clip thì nối noi-cut (tiếng tự crossfade 0,2 s) hoặc noi-lien, không kiểu chồng hình')
+            out.append(f'lời hai clip đè nhau{where} {b.t0:.2f}–{a.t1:.2f} s ("{a.text}" / "{b.text}"): {fix}')
+            break
+    types = [j.type for j in edit.joins]
+    for i in range(len(types) - 2):
+        if types[i] not in ('cut', 'lien') and types[i] == types[i + 1] == types[i + 2]:
+            out.append(f'kiểu nối {types[i]} lặp 3 lần liền (chỗ nối {i}–{i + 2}): đổi chỗ {i + 1} sang kiểu khác')
+            break
+    if types.count('zoom') > 1:
+        out.append(f'zoom {types.count("zoom")} lần (tối đa 1): đổi các chỗ zoom sau sang fade / blur / light-leak')
+    return out
+
+
+def whisper_block(folder: Path, ends: bool = False) -> str:
+    """Lời Whisper từng clip: chữ@t0, `ends` = chữ@t0-t1 (lượt dựng chuyên nghiệp cần t1 để cắt sau chữ)."""
+    an = json.loads((folder / 'analysis.json').read_text()) if (folder / 'analysis.json').is_file() else {'clips': []}
+    fmt = (lambda w: f"{w['w']}@{w['t0']:.2f}-{w['t1']:.2f}") if ends else (lambda w: f"{w['w']}@{w['t0']:.2f}")
+    words = [{'clip': c.get('index'), 'words': ' '.join(fmt(w) for w in c.get('words', [])),
+              'cuts': c.get('cuts', [])} for c in an.get('clips', [])]
+    return '## Lời Whisper (chữ@giây) + khoảng cắt đề xuất\n' + json.dumps(words, ensure_ascii=False)
+
+
+def pro_context(folder: Path, edit) -> str:
+    """Ngữ cảnh lượt dựng chuyên nghiệp: _pro-pass.md + số đo timeline + edit.json + lời Whisper; không ops.md,
+    không công thức, không mẫu (bảng ngành trong _pro-pass.md đã gói lại) để phiên agy giữ sẵn trả nhanh."""
+    at = starts(edit) if edit.clips else []
+    clips = ' · '.join(f'clip {i} {c.out - c.in_:.2f} s (file {c.dur:.2f} s, in {c.in_:.2f} out {c.out:.2f})'
+                       for i, c in enumerate(edit.clips))
+    an = json.loads((folder / 'analysis.json').read_text()) if (folder / 'analysis.json').is_file() else {}
+    words = {c['src']: c.get('words') or [] for c in an.get('clips', [])}
+
+    def edge(i: int) -> str:
+        """Lời sát mép chỗ nối i (< 0,3 s): kiểu chồng hình làm hai giọng đè nhau → gợi ý noi-cut."""
+        a, b = edit.clips[i], edit.clips[i + 1]
+        tail = [w['t1'] for w in words.get(a.src, []) if a.in_ <= (w['t0'] + w['t1']) / 2 <= a.out]
+        head = [w['t0'] for w in words.get(b.src, []) if b.in_ <= (w['t0'] + w['t1']) / 2 <= b.out]
+        gaps = [a.out - max(tail)] if tail else []
+        gaps += [min(head) - b.in_] if head else []
+        return f', lời sát mép {min(gaps):.2f} s → noi-cut' if gaps and min(gaps) < 0.3 else ''
+    joins = ' · '.join(f'Chỗ nối {i} ở {at[i + 1]:.2f} s ({j.type}{edge(i)})'
+                       for i, j in enumerate(edit.joins)) or 'không có chỗ nối'
+    return '\n\n'.join([
+        (SKILLS / '_pro-pass.md').read_text(),
+        f'## Timeline hiện tại\nVideo {video_end(edit):.2f} s · {clips}\n{joins}',
+        '## edit.json\n' + (folder / 'edit.json').read_text(),
+        whisper_block(folder, ends=True),
+    ])
 
 
 def summary(edit) -> dict:
@@ -267,13 +384,19 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
         light = SR.light_models(await SR.agy_models())
         await S.warm(list(dict.fromkeys(light[:1] + [POST_MODEL])))
 
-    async def select(edit_id: str, text: str, log) -> dict:
-        """Bộ chọn skill: luật cứng → tìm theo nghĩa → model nhẹ. Trả {route, ids, light, ms}; route 'old' = cách cũ."""
+    async def select(edit_id: str, text: str, log, first: bool = False) -> dict:
+        """Bộ chọn skill: luật cứng → tìm theo nghĩa → model nhẹ. Trả {route, ids, light, ms}; route 'old' = cách cũ,
+        'pro' = lượt dựng chuyên nghiệp (#121, luật cứng: bỏ qua tầng nghĩa + model nhẹ)."""
         edit, items, ms = h.load(edit_id), SR.recipes(), {}
         analysis = json.loads((h.folder(edit_id) / 'analysis.json').read_text())
         t = time.perf_counter()
         forced = SR.hard_rules(analysis, edit.meta, edit.caption_style, clips=len(edit.clips))
+        pro = SR.pro_pass(text, first)
         ms['rules'], t = round((time.perf_counter() - t) * 1000, 1), time.perf_counter()
+        if pro:
+            log.emit('step', {'text': f"Bộ chọn skill: luật {ms['rules']:.0f} ms → lượt dựng chuyên nghiệp", 'router': {
+                'route': 'pro', 'recipes': forced, 'ms': ms, 'semantic_skipped': True, 'model': None}})
+            return {'route': 'pro', 'ids': forced, 'light': None, 'ms': ms, 'semantic_skipped': True}
         near, skipped = [], False
         try:
             near = await asyncio.to_thread(semantic.search, text, items)
@@ -302,17 +425,35 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
         with (root / 'router-stats.jsonl').open('a') as f:
             f.write(json.dumps(row, ensure_ascii=False) + '\n')
 
-    def expand(edit_id: str, reply: dict) -> list[tuple]:
+    def expand(edit_id: str, reply: dict, regroup: bool = False) -> list[tuple]:
         """`use` (mục thư viện, #109) mở thành ops trên bản dựng sau các mục trước nó, rồi tới `ops` thô.
         Trả [(op, extra)]: extra = {item, use} cho sự kiện op của thao tác lấy từ thư viện."""
         use = reply.get('use') or []
         if not isinstance(use, list):
             raise AI.DirectorError('`use` phải là mảng [{"item", "at"}]')
-        out = []
-        for n, u in enumerate(use):
-            state = Edit.model_validate(h.plan(edit_id, [o for o, _ in out])[-1][1]) if out else h.load(edit_id)
-            out += [(OP.validate_python(o), {'item': u['item'], 'use': n}) for o in PL.expand(u, state)]
-        return out + [(OP.validate_python(o), {}) for o in reply.get('ops') or []]
+        edit, raw = h.load(edit_id), reply.get('ops') or []
+        # dựng thô trước, tinh sau (ops.md): cắt / dời clip và kiểu nối (`ops` rồi mục Chuyển cảnh) áp trước các mục
+        # khác, để phụ đề nhóm theo timeline cuối, CTA sát cuối video đã cắt (#121, chạy thật 29/10: cắt / đổi nối sau
+        # phụ đề thì phụ đề còn chữ đã bỏ, hai câu ở chỗ nối đè nhau)
+        rough = [o for o in raw if isinstance(o, dict) and str(o.get('op', '')).startswith(('clip.', 'join.'))]
+        out = [(OP.validate_python(o), {}) for o in rough]
+
+        def tab(u):
+            it = PL.find(u.get('item')) if isinstance(u, dict) and isinstance(u.get('item'), str) else None
+            return it and it.get('tab')
+        order = sorted(range(len(use)), key=lambda n: tab(use[n]) != 'chuyen')  # sắp ổn định: nối lên trước
+        for n in order:
+            u = use[n]
+            state = Edit.model_validate(h.plan(edit_id, [o for o, _ in out])[-1][1]) if out else edit
+            out += [(OP.validate_python(polish(o, state)), {'item': u['item'], 'use': n}) for o in PL.expand(u, state)]
+        out += [(OP.validate_python(polish(o, edit)), {}) for o in raw if not any(o is r for r in rough)]
+        kinds = [o.op for o, _ in out]
+        joins = [i for i, k in enumerate(kinds) if k == 'join.set']
+        if regroup and joins and (edit.captions or 'caption.from_words' in kinds) \
+                and 'caption.from_words' not in kinds[joins[-1]:]:
+            # lượt dựng chuyên nghiệp: đổi kiểu nối dời mốc clip sau, phụ đề tạo lại theo timeline mới (giữ kiểu)
+            out.append((OP.validate_python({'op': 'caption.from_words'}), {}))
+        return out
 
     async def direct(edit_id: str, light: dict, log) -> bool:
         """Yêu cầu nhỏ: kiểm cả lô thao tác model nhẹ trả, áp, xuất bản cuối; không gọi model lớn. Sai → False."""
@@ -358,8 +499,13 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
             await finished(h.start_analyze(edit_id))
             if not (folder / 'analysis.json').is_file():
                 raise AI.DirectorError('Phân tích bản dựng thất bại, xem lỗi phía trên')
-        text = next((m['text'] for m in reversed(read_chat(edit_id)) if m['role'] == 'user'), '')
-        sel = await select(edit_id, text, log)
+        chat = read_chat(edit_id)
+        text = next((m['text'] for m in reversed(chat) if m['role'] == 'user'), '')
+        sel = await select(edit_id, text, log, first=sum(m['role'] == 'user' for m in chat) == 1)
+        pro, checks = sel['route'] == 'pro', 0
+        if pro:
+            an = json.loads((folder / 'analysis.json').read_text())
+            has_words = any(c.get('words') for c in an.get('clips', []))
         if sel['route'] == 'direct' and await direct(edit_id, sel['light'], log):
             stat(edit_id, text, sel, 'direct')
             return
@@ -368,7 +514,9 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
         for round_ in range(1, MAX_ROUNDS + 1):
             log.emit('step', {'text': 'Lên kịch bản dựng…' if round_ == 1 else f'Sửa thao tác (lần {round_}/{MAX_ROUNDS})…'})
             meta = h.load(edit_id).meta
-            if sel['route'] == 'plan':
+            if pro:
+                ctx = pro_context(folder, h.load(edit_id))
+            elif sel['route'] == 'plan':
                 ctx, sel['ids'] = plan_context(folder, meta, sel['ids'], text)
             else:
                 ctx = context(folder, meta)
@@ -377,7 +525,7 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 reply = AI.extract_json(answer)
                 if not isinstance(reply, dict) or not isinstance(reply.get('ops') or [], list):
                     raise AI.DirectorError('cần một object {"say", "use": [...], "ops": [...]}')
-                pairs = expand(edit_id, reply)
+                pairs = expand(edit_id, reply, regroup=pro)
                 ops = [o for o, _ in pairs]
                 h.plan(edit_id, ops)  # kiểm cả lô một lần: một thao tác sai thì không áp cái nào
             except (AI.DirectorError, ValidationError, OpError) as exc:
@@ -411,6 +559,17 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 applied = True
             else:
                 feedback = ''
+            if pro and not feedback:
+                issues = self_check(h.load(edit_id), has_words, text)
+                if issues and checks < PRO_CHECKS and round_ < MAX_ROUNDS:
+                    checks += 1
+                    feedback = 'TỰ KIỂM edit.json chưa đạt (không render), sửa đúng các lỗi này:\n' + \
+                        '\n'.join(f'- {i}' for i in issues)
+                    log.emit('step', {'text': f'Tự kiểm lần {checks}: {"; ".join(issues)[:300]}, trả lại agent sửa'})
+                elif issues:
+                    log.emit('step', {'text': f'Tự kiểm còn: {"; ".join(issues)[:300]}'})
+                else:
+                    log.emit('step', {'text': 'Tự kiểm: đạt (hook, phụ đề, nối, nhạc, CTA)'})
             if not feedback:
                 break
         if not applied:
