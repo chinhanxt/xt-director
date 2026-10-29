@@ -88,7 +88,8 @@ def template_of(meta: dict) -> str:
     return str(meta.get('template') or meta.get('skill') or meta.get('skill_id') or '')
 
 
-def hard_rules(analysis: dict, meta: dict, caption_style: dict, table: list[dict] | None = None) -> list[str]:
+def hard_rules(analysis: dict, meta: dict, caption_style: dict, table: list[dict] | None = None,
+               clips: int = 0) -> list[str]:
     """Công thức bắt buộc theo bảng luật, giữ thứ tự bảng, không trùng."""
     # kiểu phụ đề: caption.style của bản dựng (op mới nhất) trước, rồi meta.caption_style mà UI gửi lúc tạo
     style = str((caption_style or {}).get('style') or meta.get('caption_style') or '').upper()
@@ -102,6 +103,8 @@ def hard_rules(analysis: dict, meta: dict, caption_style: dict, table: list[dict
             hit = template == cond['template']
         elif 'caption_style' in cond:
             hit = style == cond['caption_style']
+        elif 'clips' in cond:  # bản dựng có ít nhất chừng này clip (có chỗ nối để chọn kiểu, #120)
+            hit = max(clips, len(analysis.get('clips') or [])) >= cond['clips']
         else:
             hit = False
         if hit:

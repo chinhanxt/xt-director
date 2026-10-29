@@ -65,8 +65,15 @@ def test_karaoke_rule_reads_meta_caption_style_the_ui_sends():
 def test_every_rule_in_the_table_has_a_test():
     ids = {r['id'] for r in SR.rules()}
     tested = {'still-head', 'still-tail', 'silence-mid', 'still-mid', 'mau-thu-do', 'mau-lookbook', 'mau-truoc-sau',
-              'phu-de-karaoke'}
+              'phu-de-karaoke', 'noi-clip'}
     assert ids == tested
+
+
+def test_join_rule_fires_from_two_clips_by_analysis_or_edit_count():
+    one = {'clips': [{'index': 0, 'words': TAIL, 'cuts': []}]}
+    assert SR.hard_rules(one, {}, {}) == []
+    assert SR.hard_rules(one, {}, {}, clips=3) == ['R-trans-chon-kieu']
+    assert SR.hard_rules({'clips': one['clips'] * 2}, {}, {}) == ['R-trans-chon-kieu']
 
 
 def test_every_rule_points_at_an_existing_recipe():

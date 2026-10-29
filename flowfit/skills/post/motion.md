@@ -84,7 +84,7 @@ Không emoji, không sticker mặt cười, không icon lửa/tim nhấp nháy. 
 
 ## 8. Chuyển cảnh
 
-Xem bảng chọn trong `_base.md` mục 7. Tên khối hay dùng:
+Kiểu nối thật (`join.set type`, #120): `fade`, `blur`, `fade-through`, `flash`, `light-leak`, `whip`, `iris`, `zoom` — bảng chọn ở `recipes/R-trans-chon-kieu.md`. Các khối dưới đây là tham khảo cho cách dựng (fx.add chỉ dùng khối đã cài trong `flowfit/hf/compositions`). Xem thêm bảng chọn trong `_base.md` mục 7. Tên khối hay dùng:
 - Nối mềm: `fade-through`, `per-word-crossfade` (cho chữ), `domain-warp-dissolve`.
 - Morph/vật dẫn: `cross-warp-morph`, `morph-swap`, `type-match-cut`, `text-match-cut`, `match-cut` (mẫu vòng tròn trùng khớp — học cách khớp, không gắn nguyên).
 - Whip: `whip-pan-cut`, `cut-the-curve`, `whip-pan`, `directional-wipe`.

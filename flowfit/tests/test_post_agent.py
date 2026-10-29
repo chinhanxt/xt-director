@@ -385,3 +385,25 @@ def test_unknown_library_item_goes_back_to_agent_as_422(api, fakes):
     evs = wait_agent(server, eid)
     assert evs[-1]['event'] == 'done' and len(fakes['agent']) == 2
     assert "không có mục thư viện 'khong-co'" in fakes['agent'][1]['prompt']
+
+
+def test_fake_agent_three_clips_without_join_type_gets_smooth_joins_and_rules(api, fakes, tmp_path):
+    """#120 agy giả: agent thêm 2 clip (đủ 3), không gửi join.set → mọi chỗ nối mượt; lượt sau gửi zoom 2 lần → 422
+    quay lại agent, không áp nửa vời; bộ chọn skill bắt công thức chọn kiểu nối."""
+    client, server, eid = api
+    b, c = tmp_path / 'b.mp4', tmp_path / 'c.mp4'
+    clip(b, 3.0)
+    clip(c, 3.0)
+    fakes['replies'] = [reply('Thêm hai clip.', [{'op': 'clip.add', 'src': str(b)}, {'op': 'clip.add', 'src': str(c)}])]
+    assert client.post(f'/api/post/edits/{eid}/chat', json={'text': 'ghép 3 clip', 'model': 'gemini-x'}).is_success
+    wait_agent(server, eid)
+    joins = client.get(f'/api/post/edits/{eid}').json()['joins']
+    assert len(joins) == 2 and all(j['type'] not in ('cut', 'lien') for j in joins), joins
+    zoom2 = [{'op': 'join.set', 'index': 0, 'type': 'zoom'}, {'op': 'join.set', 'index': 1, 'type': 'zoom'}]
+    fakes['replies'] = [reply('Zoom hai chỗ.', zoom2), reply('Đổi chỗ 2.', [zoom2[0], {**zoom2[1], 'type': 'light-leak'}])]
+    assert client.post(f'/api/post/edits/{eid}/chat', json={'text': 'nối kịch tính hơn', 'model': 'gemini-x'}).is_success
+    wait_agent(server, eid, 2)
+    assert 'zoom tối đa 1 lần' in fakes['agent'][-1]['prompt']
+    routed = [e['data']['router']['recipes'] for e in events(server, eid) if e['event'] == 'step' and 'router' in e['data']]
+    assert 'R-trans-chon-kieu' in routed[-1]  # luật cứng noi-clip: bản dựng ≥ 2 clip
+    assert [j['type'] for j in client.get(f'/api/post/edits/{eid}').json()['joins']] == ['zoom', 'light-leak']

@@ -113,6 +113,7 @@ def test_from_words_op_builds_captions_from_analysis(api, tmp_path):
     clip(b, 2.0, 'blue')
     edit_id = new_edit(client)
     ops = [{'op': 'clip.add', 'src': str(a)}, {'op': 'clip.add', 'src': str(b)},
+           {'op': 'join.set', 'index': 0, 'type': 'cut'},  # nối mặc định chồng 0,3 s (#120); test đo theo cắt thẳng
            {'op': 'clip.trim', 'index': 1, 'in': 0.5, 'out': 2.0}]
     assert client.post(f'/api/post/edits/{edit_id}/ops', json={'ops': ops}).is_success
     r = client.post(f'/api/post/edits/{edit_id}/ops', json={'ops': [{'op': 'caption.from_words'}]})
@@ -134,6 +135,7 @@ def test_cut_ranges_in_middle_shifts_later_captions_by_cut_length(api, tmp_path)
     clip(b, 4.0, 'blue')
     edit_id = new_edit(client)
     ops = [{'op': 'clip.add', 'src': str(a)}, {'op': 'clip.add', 'src': str(b)},
+           {'op': 'join.set', 'index': 0, 'type': 'cut'},
            {'op': 'caption.set', 'captions': [
                {'t0': 0.5, 't1': 1.5, 'text': 'trước', 'words': [w('trước', 0.5, 1.5)]},
                {'t0': 2.2, 't1': 2.9, 'text': 'sắp cắt', 'words': []},

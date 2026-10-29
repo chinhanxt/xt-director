@@ -20,11 +20,10 @@ cost: vừa
 ```json
 {"op": "clip.trim", "index": <i>, "out": <t_khung_che_lon_nhat>}
 {"op": "clip.trim", "index": <i+1>, "in": <t_khung_che_tuong_ung>}
-{"op": "join.set", "index": <i>, "type": "cut"}
-{"op": "fx.add", "t0": <T_noi - 0.08>, "t1": <T_noi + 0.17>, "block": "editorial-flash-overlay", "params": {"intensity": 0.5}}
+{"op": "join.set", "index": <i>, "type": "flash", "dur": 0.4}
 ```
 - Điểm nối = khung vật che chiếm nhiều khung nhất (áo che thân, lưng quay máy).
-- Thay thế mềm hơn: `organic-light-leak-overlay` 0,4 s cho lookbook.
+- Thay thế mềm hơn cho lookbook: `{"op": "join.set", "index": <i>, "type": "light-leak"}`.
 
 ## Số liệu
 - Chớp 4–6 khung (0,17–0,25 s), độ sáng tối đa ~50%, không trắng xoá.

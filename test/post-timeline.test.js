@@ -26,6 +26,16 @@ const edit = () => ({
   meta: { caption_style: "K01" },
 });
 
+test("layout: kiểu nối #120 chồng hình đúng dur của kiểu hoặc dur ghi riêng (khớp post_edit.starts)", () => {
+  const e = edit();
+  e.joins = [{ type: "light-leak" }, { type: "whip", dur: 0.45 }];
+  const L = T.layout(e);
+  near(L.clips[1].t0, 2.4 - 0.6);
+  near(L.clips[2].t0, 2.4 - 0.6 + 3 - 0.45);
+  e.joins = [{ type: "fade", dur: 0.3 }, { type: "cut" }];
+  near(T.layout(e).clips[1].t0, 2.1);
+});
+
 test("layout: mốc clip theo kiểu nối như post_render.timeline (hòa lùi 0,25 s, nối liền bớt 1 khung)", () => {
   const L = T.layout(edit());
   near(L.clips[0].t0, 0);

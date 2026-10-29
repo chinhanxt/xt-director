@@ -4,6 +4,9 @@
 (() => {
   const FPS = 24; // khớp post_render.timeline: 24 fps, mối hòa 0,25 s, nối liền bớt 1 khung
   const XFADE = 0.25;
+  // post_edit.JOIN_DUR (#120): giây chồng hình mặc định của từng kiểu nối; cut / lien không chồng
+  const JOIN_DUR = { fade: XFADE, blur: 0.35, "fade-through": 0.5, flash: 0.4, "light-leak": 0.6, whip: 0.3, iris: 0.5, zoom: 0.5 };
+  const overlap = (j) => (j && JOIN_DUR[j.type] != null ? (j.dur ?? JOIN_DUR[j.type]) : 0);
   const MIN_KEEP = 0.2; // post_edit.MIN_KEEP: clip sau khi cắt còn ít nhất chừng này giây
   const EPS = 1e-3;
   const frame = (t) => Math.round(t * FPS) / FPS;
@@ -16,13 +19,14 @@
   // Mốc bắt đầu từng clip trên video ghép, như post_edit.starts / post_render.timeline.
   function layout(edit) {
     const list = (edit && edit.clips) || [];
-    const joins = ["cut", ...((edit && edit.joins) || []).map((j) => j.type)];
+    const raw = [null, ...((edit && edit.joins) || [])];
+    const joins = raw.map((j) => (j ? j.type : "cut"));
     const clips = [];
     let end = 0;
     list.forEach((c, i) => {
       const cin = c.in || 0;
       let d = c.out - cin;
-      const t0 = i === 0 ? 0 : end - (joins[i] === "fade" ? XFADE : 0);
+      const t0 = i === 0 ? 0 : end - overlap(raw[i]);
       if (i > 0 && joins[i] === "lien") d -= 1 / FPS;
       clips.push({ i, t0, t1: t0 + d, src: c.src, in: cin, out: c.out, dur: c.dur || c.out, join: joins[i] });
       end = t0 + d;
@@ -238,8 +242,10 @@
   const TRACKS = [["txt", "type", "Chữ"], ["cap", "captions", "Phụ đề"], ["vid", "video", "Video"], ["fx", "sparkles", "Hiệu ứng"], ["au", "audio-lines", "Âm thanh"]];
   // track trống: dòng gợi ý kéo thả từ thư viện (#108)
   const EMPTY = { txt: "Kéo chữ từ thư viện vào đây", cap: "Kéo kiểu phụ đề vào đây, hoặc bấm Tạo phụ đề tự động", vid: "Kéo clip từ Nguồn vào đây", fx: "Kéo hiệu ứng vào đây", au: "Kéo nhạc hoặc hiệu ứng âm thanh vào đây" };
-  const JOIN_ICON = { cut: "square-split-horizontal", fade: "blend", lien: "link" };
-  const JOIN_NAME = { cut: "Cắt thẳng", fade: "Hòa 0,25 s", lien: "Nối liền" };
+  const JOIN_ICON = { cut: "square-split-horizontal", fade: "blend", lien: "link", blur: "layers", "fade-through": "sun",
+    "light-leak": "sparkles", flash: "zap", whip: "arrow-right", iris: "eye", zoom: "zoom-in" };
+  const JOIN_NAME = { cut: "Cắt thẳng", fade: "Mờ chéo", lien: "Nối liền", blur: "Mờ nhoè", "fade-through": "Mờ qua sáng",
+    "light-leak": "Vệt sáng", flash: "Lóe sáng", whip: "Lia nhanh", iris: "Mở tròn", zoom: "Phóng qua" };
   const POINTER = `<svg viewBox="0 0 24 24"><path d="M4.04 4.95a.75.75 0 0 1 .91-.91l15.2 5.6a.75.75 0 0 1-.02 1.42l-6.06 2.04a1 1 0 0 0-.63.63l-2.04 6.06a.75.75 0 0 1-1.42.02z" fill="var(--agent)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
   const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 

@@ -19,11 +19,10 @@ cost: nặng render
 
 ## Các bước
 ```json
-{"op": "join.set", "index": <i>, "type": "cut"}
-{"op": "fx.add", "t0": <T_noi - 0.15>, "t1": <T_noi + 0.15>, "block": "whip-pan-cut", "params": {"direction": "<left|right theo chuyển động>"}}
+{"op": "join.set", "index": <i>, "type": "whip", "dur": 0.3}
 {"op": "fx.add", "t0": <T_noi - 0.2>, "t1": <T_noi + 0.1>, "block": "custom:sfx", "params": {"sfx": "whoosh-short", "rel_voice_db": -12}}
 ```
-- Hướng whip = hướng chuyển động cuối clip trước (người đi sang phải → whip sang phải).
+- Whip lia sang trái (hình trước ra trái, hình sau vào từ phải); chọn chỗ nối có chuyển động cùng hướng.
 - Điểm nối giữa khoảng lặng của lời.
 
 ## Số liệu

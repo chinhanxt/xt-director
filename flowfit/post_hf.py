@@ -689,8 +689,13 @@ def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str],
             f'src="assets/base.mp4" muted playsinline></video>')
     runtime, media_js = '', []
     if media is not None:
-        base, media_js = chr(10).join(media[0]), media[1]
         runtime = '\n<script src="assets/hyperframe.runtime.js"></script>'
+    elif needs_clip_layer(edit):  # #120: bản xuất vẽ chỗ nối HyperFrames trên lớp clip câm, tiếng vẫn từ base.mp4
+        media = clip_layer(edit, scale, audio=False)[:2]
+    if media is not None:
+        base, media_js = chr(10).join(media[0]), media[1]
+        css += JOIN_CSS
+        used = used | join_blocks(edit)
     doc = f"""<!doctype html>
 <html lang="vi">
 <head>
@@ -726,29 +731,117 @@ def clip_name(i: int, src: str) -> str:
     return f'clips/{i}-{hashlib.sha1(src.encode()).hexdigest()[:8]}.mp4'
 
 
-def preview_media(edit) -> tuple[list[str], list[str], float]:
-    """Lớp nền xem trước (#107) không cần ffmpeg: mỗi clip một <video> có tiếng (data-media-start = điểm vào),
-    mối hòa thành mờ dần 0,25 s, nhạc nền một <audio>. Trả (markup, lệnh GSAP, độ dài)."""
+JOIN_BLOCKS = {'light-leak': 'organic-light-leak-overlay', 'flash': 'editorial-flash-overlay'}  # khối đã cài (#120)
+JOIN_WASH = {'fade-through': '#f8f5ec', 'flash': '#ffffff'}  # màu lớp phủ giữa chỗ nối (fade-through: giấy ngà)
+JOIN_CSS = '.jwash { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 1; opacity: 0; }\n'
+
+
+def needs_clip_layer(edit) -> bool:
+    """Bản xuất vẽ hình bằng từng clip (như xem trước) khi có kiểu nối chỉ HyperFrames vẽ được (#120)."""
+    import post_edit
+    return any(j.type in post_edit.HF_JOINS for j in edit.joins)
+
+
+def join_tweens(kind: str, a: str, b: str, t: float, d: float, scale: float, wash: str) -> list[str]:
+    """Lệnh GSAP của một chỗ nối: a = clip trước, b = clip sau (cùng lúc trên khung trong [t, t+d]), wash = lớp phủ.
+    Dựng lại bằng CSS/GSAP theo khối HyperFrames cùng tên (catalog --tag=transition): khối shader gốc chỉ chụp DOM
+    tĩnh thành texture một lần nên không lấy được khung video; filter / transform / clip-path thì HyperFrames chép sang
+    khung render của <video>, xem trước và bản xuất giống nhau."""
+    T, D, h = num(t), num(d), num(d / 2)
+    no = 'immediateRender: false'
+    blur = lambda px: f'"blur({num(px * scale)}px)"'  # noqa: E731
+    if kind == 'fade':
+        return [f'tl.fromTo("{b}", {{opacity: 0}}, {{opacity: 1, duration: {D}}}, {T});']
+    if kind == 'blur':  # transitions-blur: hình trước nhoè dần, hình sau hiện ra từ nhoè
+        return [f'tl.fromTo("{a}", {{filter: {blur(0)}}}, {{filter: {blur(32)}, duration: {D}, ease: "power1.in", {no}}}, {T});',
+                f'tl.fromTo("{b}", {{opacity: 0, filter: {blur(32)}}}, {{opacity: 1, filter: {blur(0)}, duration: {D}, '
+                f'ease: "power1.out"}}, {T});']
+    if kind == 'fade-through':  # fade-through: lớp giấy ngà phủ kín ở giữa, clip sau hiện dưới lớp phủ
+        return [f'tl.fromTo("{wash}", {{opacity: 0}}, {{opacity: 1, duration: {h}, ease: "power2.inOut", {no}}}, {T});',
+                f'tl.to("{wash}", {{opacity: 0, duration: {h}, ease: "power2.inOut"}}, {num(t + d / 2)});',
+                f'tl.fromTo("{b}", {{opacity: 0}}, {{opacity: 1, duration: {num(d * 0.1)}}}, {num(t + d * 0.4)});']
+    if kind == 'flash':  # flash-through-white / editorial-flash-overlay: cháy sáng lên trắng rồi lộ clip sau
+        up, m = num(d * 0.4), num(t + d * 0.4)
+        return [f'tl.fromTo("{a}", {{filter: "brightness(1)"}}, {{filter: "brightness(2.2)", duration: {up}, '
+                f'ease: "power2.in", {no}}}, {T});',
+                f'tl.fromTo("{wash}", {{opacity: 0}}, {{opacity: 0.85, duration: {up}, ease: "power2.in", {no}}}, {T});',
+                f'tl.to("{wash}", {{opacity: 0, duration: {num(d * 0.6)}, ease: "power2.out"}}, {m});',
+                f'tl.fromTo("{b}", {{opacity: 0, filter: "brightness(2.2)"}}, {{opacity: 1, filter: "brightness(1)", '
+                f'duration: {num(d * 0.6)}, ease: "power2.out"}}, {m});']
+    if kind == 'light-leak':  # light-leak: hình trước ửng sáng ấm, mờ chéo sang hình sau dưới vệt sáng
+        warm, flat = '"brightness(1.35) sepia(0.3)"', '"brightness(1) sepia(0)"'
+        return [f'tl.fromTo("{a}", {{filter: {flat}}}, {{filter: {warm}, duration: {D}, ease: "sine.in", {no}}}, {T});',
+                f'tl.fromTo("{b}", {{opacity: 0, filter: {warm}}}, {{opacity: 1, filter: {flat}, duration: {D}, '
+                f'ease: "sine.inOut"}}, {T});']
+    if kind == 'whip':  # whip-pan-cut: hai hình trên một dải lia ngang, nhoè đỉnh ở giữa
+        return [f'tl.fromTo("{a}", {{xPercent: 0}}, {{xPercent: -100, duration: {D}, ease: "power3.inOut", {no}}}, {T});',
+                f'tl.fromTo("{a}", {{filter: {blur(0)}}}, {{filter: {blur(28)}, duration: {h}, ease: "power3.in", {no}}}, {T});',
+                f'tl.fromTo("{b}", {{xPercent: 100}}, {{xPercent: 0, duration: {D}, ease: "power3.inOut"}}, {T});',
+                f'tl.fromTo("{b}", {{filter: {blur(28)}}}, {{filter: {blur(0)}, duration: {h}, ease: "power3.out"}}, '
+                f'{num(t + d / 2)});']
+    if kind == 'iris':  # iris-reveal: vòng tròn mở từ giữa, hình trước tối và nhạt màu
+        return [f'tl.fromTo("{a}", {{filter: "brightness(1) saturate(1)"}}, {{filter: "brightness(0.7) saturate(0.6)", '
+                f'duration: {D}, {no}}}, {T});',
+                f'tl.fromTo("{b}", {{clipPath: "circle(0% at 50% 50%)"}}, {{clipPath: "circle(75% at 50% 50%)", '
+                f'duration: {D}, ease: "power2.inOut"}}, {T});']
+    if kind == 'zoom':  # cinematic-zoom: phóng vào nhoè rồi hiện hình sau (tối đa 1 lần mỗi video)
+        return [f'tl.fromTo("{a}", {{scale: 1, filter: {blur(0)}}}, {{scale: 1.35, filter: {blur(24)}, duration: {D}, '
+                f'ease: "power2.in", {no}}}, {T});',
+                f'tl.fromTo("{b}", {{opacity: 0, scale: 1.2, filter: {blur(24)}}}, {{opacity: 1, scale: 1, '
+                f'filter: {blur(0)}, duration: {num(d * 0.6)}, ease: "power2.out"}}, {num(t + d * 0.4)});']
+    return []
+
+
+def join_blocks(edit) -> set[str]:
+    return {JOIN_BLOCKS[j.type] for j in edit.joins if j.type in JOIN_BLOCKS} & installed_blocks()
+
+
+def clip_layer(edit, scale: float, audio: bool) -> tuple[list[str], list[str], float]:
+    """Lớp clip: mỗi clip một <video> (data-media-start = điểm vào), chỗ nối chồng hình theo post_edit.overlap và vẽ
+    bằng join_tweens. audio=True (xem trước #107): clip có tiếng + nhạc nền <audio>; False (bản xuất #120): clip câm,
+    tiếng lấy từ base.mp4 đã trộn. Trả (markup, lệnh GSAP, độ dài)."""
     import audio_bed
     import post_edit
-    from post_render import XFADE
     markup, js, end = [], [], 0.0
-    for i, (c, t0) in enumerate(zip(edit.clips, post_edit.starts(edit))):
+    have = installed_blocks()
+    starts = post_edit.starts(edit)
+    width, height = round(W * scale), round(H * scale)
+    for i, (c, t0) in enumerate(zip(edit.clips, starts)):
         dur = max(c.out - c.in_, 0.05)
-        fade = i > 0 and edit.joins[i - 1].type == 'fade'
-        fades = f' data-fade-in="{num(XFADE)}"' if fade else ''
+        j = edit.joins[i - 1] if i > 0 else None
+        fades = f' data-fade-in="{num(post_edit.overlap(j))}"' if j is not None and j.type == 'fade' else ''
+        sound = ' data-has-audio="true"' if audio else ' muted'
         markup.append(f'<video id="clip-{i}" class="clip base" data-start="{num(t0)}" data-duration="{num(dur)}" '
-                      f'data-media-start="{num(c.in_)}" data-track-index="0" data-has-audio="true"{fades} '
+                      f'data-media-start="{num(c.in_)}" data-track-index="0"{sound}{fades} '
                       f'src="{clip_name(i, c.src)}" playsinline></video>')
-        if fade:
-            js.append(f'tl.fromTo("#clip-{i}", {{opacity: 0}}, {{opacity: 1, duration: {num(XFADE)}}}, {num(t0)});')
         end = max(end, t0 + dur)
+    for i, j in enumerate(edit.joins[:len(edit.clips) - 1]):
+        t, d = starts[i + 1], post_edit.overlap(j)
+        if not d:
+            continue
+        wash = ''
+        if j.type in JOIN_WASH:
+            wash = f'#jw-{i}'
+            markup.append(f'<div id="jw-{i}" class="jwash" style="background: {JOIN_WASH[j.type]}"></div>')
+        js += join_tweens(j.type, f'#clip-{i}', f'#clip-{i + 1}', t, d, scale, wash)
+        block = JOIN_BLOCKS.get(j.type)
+        if block in have:  # vệt sáng / chớp sáng thật của khối overlay, bao quanh chỗ nối
+            span = 2 * d if j.type == 'light-leak' else 0.8
+            b0 = max(t - d / 2, 0.0) if j.type == 'light-leak' else max(t + d * 0.45 - 0.58 * span, 0.0)
+            markup.append(f'<div id="jfx-{i}" data-composition-id="{block}" data-composition-src="compositions/{block}.html" '
+                          f'data-start="{num(b0)}" data-duration="{num(span)}" data-track-index="3" '
+                          f'data-track-kind="graphics" data-width="{width}" data-height="{height}" style="z-index: 1"></div>')
     music = edit.audio.music
-    if music and music in audio_bed.catalog():
+    if audio and music and music in audio_bed.catalog():
         vol = 10 ** ((edit.audio.volume_db - audio_bed.MUSIC_UNDER_VOICE_DB) / 20)
         markup.append(f'<audio id="music" data-start="0" data-duration="{num(end)}" data-track-index="5" '
                       f'data-volume="{vol:.3f}" src="music/{esc(music)}"></audio>')
     return markup, js, end
+
+
+def preview_media(edit) -> tuple[list[str], list[str], float]:
+    """Lớp nền xem trước (#107) không cần ffmpeg: clip_layer có tiếng + nhạc nền. Trả (markup, lệnh GSAP, độ dài)."""
+    return clip_layer(edit, DRAFT_SCALE, audio=True)
 
 
 def preview_html(edit) -> str:
@@ -772,9 +865,19 @@ def preview_asset(name: str) -> Path | str | None:
     return None
 
 
+def link(src: Path, target: Path):
+    if target.exists() or target.is_symlink():
+        target.unlink()
+    try:
+        os.link(src, target)
+    except OSError:
+        shutil.copy(src, target)
+
+
 def build(edit, base: Path, duration: float, out: Path, scale: float = 1.0,
-          warn: Callable[[str], None] = print) -> Path:
-    """Ghi dự án HyperFrames vào out/: index.html, assets (video nền, font, gsap), khối đã dùng."""
+          warn: Callable[[str], None] = print, clips: list[Path] | None = None) -> Path:
+    """Ghi dự án HyperFrames vào out/: index.html, assets (video nền, font, gsap), khối đã dùng. clips = file gốc của
+    từng clip, chép vào clips/ khi bản xuất vẽ hình bằng lớp clip (#120: kiểu nối HyperFrames)."""
     (out / 'assets' / 'fonts').mkdir(parents=True, exist_ok=True)
     (out / 'compositions').mkdir(exist_ok=True)
     doc, used = composition(edit, duration, scale, warn)
@@ -783,13 +886,11 @@ def build(edit, base: Path, duration: float, out: Path, scale: float = 1.0,
     shutil.copy(GSAP, out / 'assets' / 'gsap.min.js')
     for _, _, name in fonts(edit):
         shutil.copy(FONTS / f'{name}.ttf', out / 'assets' / 'fonts')
-    target = out / 'assets' / 'base.mp4'
-    if target.exists() or target.is_symlink():
-        target.unlink()
-    try:
-        os.link(base, target)
-    except OSError:
-        shutil.copy(base, target)
+    link(base, out / 'assets' / 'base.mp4')
+    if needs_clip_layer(edit):
+        (out / 'clips').mkdir(exist_ok=True)
+        for i, (c, src) in enumerate(zip(edit.clips, clips or [Path(c.src) for c in edit.clips])):
+            link(Path(src), out / clip_name(i, c.src))
     for name in used:
         src = (HF / 'compositions' / f'{name}.html').read_text()
         (out / 'compositions' / f'{name}.html').write_text(CDN_GSAP.sub('<script src="assets/gsap.min.js"></script>', src))

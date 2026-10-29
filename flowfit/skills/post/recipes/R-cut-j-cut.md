@@ -20,10 +20,9 @@ cost: vừa
 
 ## Các bước
 ```json
-{"op": "join.set", "index": <i>, "type": "cut"}
-{"op": "fx.add", "t0": <T_noi - 0.2>, "t1": <T_noi>, "block": "custom:split-audio", "params": {"join": <i>, "lead": 0.2}}
+{"op": "join.set", "index": <i>, "type": "cut", "audio_lead": 0.2}
 ```
-- `lead` > 0: tiếng clip i+1 bắt đầu sớm hơn hình `lead` giây (lấy tiếng từ trước `in` của clip i+1; cần còn ≥ `lead` giây trước `in` trong file gốc — không có thì giảm `lead` hoặc bỏ recipe).
+- `audio_lead` (0–1,5 s): tiếng clip i+1 bắt đầu sớm hơn hình chừng đó giây (#120; lấy tiếng từ trước `in` của clip i+1, tối đa 1,2 s phần dư — thiếu thì bản xuất tự thu lại). Giữ kiểu nối hình đang có (`cut`, `fade`…), chỉ thêm `audio_lead`.
 - Tiếng clip i trong đoạn chồng: hạ dần về 0 trong `lead` giây.
 
 ## Số liệu

@@ -276,6 +276,7 @@ def make_edit(client, clips) -> str:
     a, b = clips
     eid = client.post('/api/post/edits', json={'clips': [{'src': str(a)}, {'src': str(b)}]}).json()['id']
     r = client.post(f'/api/post/edits/{eid}/ops', json={'ops': [
+        {'op': 'join.set', 'index': 0, 'type': 'cut'},  # mặc định giờ là mờ chéo (#120); các test này đo cắt thẳng
         {'op': 'caption.set', 'captions': CAPTIONS},
         {'op': 'caption.style', 'style': {'style': 'K01'}},
         {'op': 'text.add', 't0': 0, 't1': 1.5, 'text': 'Ai dáng nhỏ coi nè', 'pos': 'top'},
