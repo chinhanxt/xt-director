@@ -1,11 +1,16 @@
 ---
 id: swap
 name: Đổi đồ
+area: tao-anh
+description: Mặc bộ đồ ở ảnh 2 cho nhân vật ở ảnh 1, giữ mặt, dáng, nền. Dùng khi chỉ muốn thay quần áo trên ảnh có sẵn; hợp với AIDancing.
+triggers: đổi đồ, thay đồ, thay quần áo, mặc đồ ảnh kia, outfit swap, clothes swap, virtual try-on
+inputs: ảnh nhân vật (char), ảnh bộ đồ cần mặc (outfit)
+outputs: một ảnh 9:16 nhân vật cũ mặc bộ đồ mới, giữ dáng và nền
+examples: thay bộ này cho em mẫu | doi do anh 2 sang anh 1 | giữ nguyên dáng, chỉ đổi áo thành áo khoác
 group: nguoi-mau
 aspect: 9:16
 needs: char:1, outfit:1
 optional:
-desc: Mặc bộ đồ ở ảnh 2 cho nhân vật ở ảnh 1, giữ mặt, dáng, nền. Hợp với AIDancing.
 aidancing: OUTFIT_SWAP
 short: yes
 ---

@@ -1,7 +1,12 @@
 ---
 id: thoai-la-chinh
 name: Thoại là chính (KOC nói, review)
-when: Video có thoại dày gần kín thời lượng (koc-review, review, kol, mẫu koc-noi); người xem mua vì lời nói.
+area: hau-ky
+description: Trộn cho video thoại dày (KOC nói, review): cắt lặng, giọng rõ như nói chuyện, nhạc rất nhẹ hoặc không nhạc, không whoosh. Dùng khi lời chiếm ≥ 70% thời lượng (koc-review, review, kol, koc-noi).
+triggers: thoại là chính, giọng là chính, nhạc rất nhẹ, review nói nhiều, talking head audio, voice first
+inputs: clip thoại dày, analysis.cuts
+outputs: clip.cut_ranges cắt lặng + audio.set music nhẹ / rỗng, whoosh false
+examples: video review này để giọng là chính | nhac nhe thoi, cho nghe ro loi | koc noi nhieu, bo nhac luon
 ---
 
 # Thoại là chính

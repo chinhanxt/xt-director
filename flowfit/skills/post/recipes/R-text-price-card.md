@@ -1,8 +1,13 @@
 ---
 id: R-text-price-card
 name: Thẻ giá / ưu đãi (chỉ khi chinhan đưa)
+area: hau-ky
+description: Thẻ giá / ưu đãi chỉ dùng giá chinhan đưa nguyên văn (giá bán, giá gốc gạch, một dòng ưu đãi). Dùng khi chinhan đưa giá trong chat / brief và lời chốt nhắc giá; không bao giờ tự bịa giá.
+triggers: thẻ giá, hiện giá tiền, giá gốc gạch ngang, ghi giá sale, price tag, price card, discount badge
+inputs: giá nguyên văn chinhan đưa (meta.price), mốc lời nhắc giá
+outputs: thao tác `meta.price`, `text.add` (thẻ giá), `fx.add`
+examples: hiện giá 129k ở cuối | them the gia goc 199k gach con 129k | ghi giá sale lên lúc chị nói giá
 category: text
-when: Chinhan đưa giá hoặc ưu đãi nguyên văn trong chat/brief và lời chốt nhắc giá
 cost: nhẹ
 ---
 

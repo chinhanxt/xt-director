@@ -1,8 +1,13 @@
 ---
 id: R-cta-binh-luan
 name: CTA cuối kiểu 3 — hỏi size/màu ở bình luận
+area: hau-ky
+description: CTA cuối kiểu mời bình luận hỏi size / chọn màu, kèm nhãn bật lựa chọn thật đã thấy trong video. Dùng khi thời trang, giày, phụ kiện có nhiều size hoặc màu và lời chốt mời comment.
+triggers: mời bình luận, hỏi size ở bình luận, comment chọn màu, cta bình luận, comment cta, comment below
+inputs: lời chốt mời bình luận, các lựa chọn size / màu thật có trong video
+outputs: thao tác `text.add` (câu mời comment + nhãn lựa chọn)
+examples: cuối video mời khách comment hỏi size | thêm câu thích màu nào comment nha | cta binh luan chon mau
 category: retention
-when: Thời trang, giày, phụ kiện có nhiều size/màu; lời chốt mời bình luận hỏi size, chọn màu
 cost: nhẹ
 ---
 

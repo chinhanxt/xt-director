@@ -1,8 +1,13 @@
 ---
 id: R-fix-still-frame
 name: Bỏ đoạn đứng hình giữa clip
+area: hau-ky
+description: Bỏ đoạn đứng hình giữa clip (hình đứng từ 0,4 s, Muse đơ hoặc người đứng im như ảnh), không phải đầu / cuối clip. Dùng khi auto-editor báo cuts kiểu still nằm giữa clip.
+triggers: bị đứng hình, hình bị đơ, khựng giữa clip, freeze giữa chừng, frozen frames, stuck frame
+inputs: analysis.clips[i].cuts kind still nằm giữa clip
+outputs: thao tác `clip.cut_ranges`
+examples: giữa clip 2 hình bị đơ | hinh khung lai 1 giay, bo di | sao chỗ này đứng hình vậy
 category: fix
-when: auto-editor báo cuts kiểu still giữa clip (hình đứng ≥ 0,4 s), không phải đầu/cuối clip
 cost: nhẹ
 ---
 

@@ -1,8 +1,13 @@
 ---
 id: R-cut-silence-breath
 name: Cắt khoảng lặng, giữ hơi thở
+area: hau-ky
+description: Cắt khoảng lặng giữa hai câu trong cùng clip (trên 300 ms) nhưng chừa lại hơi thở để lời không dính chùm. Dùng khi clip có thoại bị auto-editor báo silence, hoặc video dài hơn khung cần rút gọn trước tiên.
+triggers: cắt khoảng lặng, bỏ chỗ im lặng, nói ngắt quãng, giữ hơi thở, silence cut, remove pauses, tighten dialogue
+inputs: analysis.clips[i].cuts kind silence, lời chép có mốc từ
+outputs: thao tác `clip.cut_ranges`, `caption.from_words`
+examples: cắt mấy chỗ im lặng đi | noi bi ngat quang qua, cat bot | bỏ khoảng lặng mà đừng cắt mất hơi thở
 category: cut
-when: Giữa hai câu trong cùng clip có khoảng lặng trên 300 ms (auto-editor báo silence)
 cost: nhẹ
 ---
 

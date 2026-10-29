@@ -1,11 +1,16 @@
 ---
 id: poster
 name: Poster
+area: tao-anh
+description: Bố cục quảng cáo 4:5 có khoảng trống cho tiêu đề, giá, nhãn giảm giá. Dùng khi cần ảnh khuyến mãi, sale đăng mạng xã hội.
+triggers: poster, ảnh quảng cáo, ảnh sale, ảnh khuyến mãi, ảnh giảm giá, ad poster, promo poster, sale poster
+inputs: ảnh sản phẩm (prod, tối đa 2), nhân vật (char) và bối cảnh (bg) tuỳ chọn
+outputs: một ảnh 4:5 quảng cáo chừa chỗ tiêu đề, giá, nhãn giảm giá
+examples: làm poster sale 50% cho son này | poster khuyen mai dang facebook | ảnh quảng cáo có chỗ ghi giá
 group: video-qc
 aspect: 4:5
 needs: prod:2
 optional: char:1, bg:1
-desc: Bố cục quảng cáo có khoảng trống cho tiêu đề, giá, nhãn giảm giá.
 ---
 # Poster bán hàng
 

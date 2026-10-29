@@ -1,8 +1,13 @@
 ---
 id: koc-noi
 name: KOC nói vào máy (talking-head review)
+area: hau-ky
+description: Mẫu KOC nói vào máy như bạn bè: giọng là chính, phụ đề karaoke, B-roll chi tiết phủ lên lời, nhạc rất nhẹ hoặc không. Dùng cho luồng koc-review, kol, review có người nói nhìn máy.
+triggers: KOC nói, nói vào camera, review nói chuyện, người nói nhìn máy, talking head, KOC review
+inputs: clip người nói nhìn máy, ít nhất một clip cận sản phẩm
+outputs: kế hoạch dựng 4 clip ~32 s: caption karaoke, broll phủ lời
+examples: dựng video review mình nói vào máy | koc noi, them phu de karaoke | edit clip review này chèn cận sản phẩm
 category: Review
-desc: KOC nói thẳng vào máy như bạn bè; giọng là chính, phụ đề karaoke, B-roll chi tiết phủ lên lời, nhạc rất nhẹ hoặc không nhạc.
 duration_hint: 20-45
 fits_skills: [koc-review, kol, review]
 ---

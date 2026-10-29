@@ -1,3 +1,13 @@
+---
+id: ops
+name: Trình tự thao tác dựng
+area: hau-ky
+description: Trình tự thao tác dựng thô trước tinh sau và cách trả lời trong khung chat Hậu kỳ. Dùng khi agent dựng hoặc sửa video bằng chuỗi thao tác gửi vào POST /ops.
+triggers: trình tự thao tác, dựng thô trước, thứ tự dựng, khung chat hậu kỳ, sửa video, ops order, edit sequence
+inputs: yêu cầu chat, edit.json, lời Whisper
+outputs: chuỗi thao tác post_edit theo thứ tự + câu trả lời ngắn
+examples: dựng giúp mình video này | cat bot doan dau roi them nhac | sửa lại đoạn giữa cho nhanh hơn
+---
 # TRÌNH TỰ THAO TÁC VÀ CÁCH NÓI CHUYỆN TRONG KHUNG CHAT
 
 Bạn dựng bằng các thao tác nhỏ gửi vào `POST /api/post/edit/{id}/ops`. Mỗi thao tác tăng `rev` và ghi vào `ops.jsonl`. Chế độ **Hiện** phát lại từng thao tác bằng con trỏ trên timeline; chế độ **Nền** áp thẳng. Cùng một chuỗi thao tác cho ra cùng một video ở cả hai chế độ, nên thứ tự phải giống một editor người: thô trước, tinh sau.

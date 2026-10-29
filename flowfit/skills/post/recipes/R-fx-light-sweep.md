@@ -1,8 +1,13 @@
 ---
 id: R-fx-light-sweep
 name: Vệt sáng lướt qua sản phẩm (ngắt nhịp thay cho zoom)
+area: hau-ky
+description: Vệt sáng lướt chéo qua sản phẩm làm ngắt nhịp thay cho zoom, một lần mỗi đoạn. Dùng khi đoạn trên 3 s cùng khung, sản phẩm đã vào vị trí đẹp (xoay xong, đặt xuống) hoặc lúc nói tên sản phẩm.
+triggers: vệt sáng lướt qua, ánh sáng quét sản phẩm, lóe sáng, light sweep, shine, glint, light leak
+inputs: đoạn cùng khung trên 3 s, vị trí sản phẩm đang đứng yên
+outputs: thao tác `fx.add` (vệt sáng t0–t1)
+examples: thêm vệt sáng lướt qua đôi giày | cho anh sang quet qua chai nuoc hoa | đừng zoom, cho cái lóe sáng thôi
 category: retention
-when: Đoạn > 3 s cùng khung, sản phẩm đã vào vị trí đẹp (xoay xong, đặt xuống), cần một ngắt nhịp không phóng hình
 cost: vừa
 ---
 

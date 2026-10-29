@@ -1,8 +1,13 @@
 ---
 id: R-sfx-whoosh-transition
 name: Whoosh ở chuyển cảnh có hiệu ứng
+area: hau-ky
+description: Tiếng whoosh / vút khớp chuyển cảnh có chuyển động (whip, đổi chương, carousel), không dùng cho cắt thẳng. Dùng khi chỗ nối là whip, directional-wipe hoặc velocity-throw-snap.
+triggers: tiếng vút khi chuyển cảnh, tiếng gió lướt, whoosh, swoosh, transition sound
+inputs: mốc các chuyển cảnh có chuyển động
+outputs: thao tác `fx.add` (custom:sfx whoosh), `audio.set`
+examples: chuyển cảnh thêm tiếng vút | cho tieng whoosh cho whip | lúc lướt qua món khác nghe tiếng gió
 category: sfx
-when: Có một chuyển cảnh có chuyển động (whip, đổi chương, carousel) — không phải cắt thẳng
 cost: nhẹ
 ---
 

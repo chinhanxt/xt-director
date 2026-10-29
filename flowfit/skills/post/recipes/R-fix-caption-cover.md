@@ -1,8 +1,13 @@
 ---
 id: R-fix-caption-cover
 name: Dời phụ đề khi che sản phẩm / mặt
+area: hau-ky
+description: Dời phụ đề lên cao hoặc sang vị trí khác trong đoạn mà sản phẩm, tay thao tác hay mặt nằm ở dải dưới khung và bị chữ đè. Dùng khi QC / chinhan báo phụ đề che túi, che mặt, che sản phẩm.
+triggers: phụ đề che sản phẩm, phụ đề che mặt, dời phụ đề lên, sub đè lên túi, caption overlap, move subtitles
+inputs: đoạn bị che (t0–t1), vị trí sản phẩm / tay trong khung
+outputs: thao tác `caption.style` (vị trí y theo đoạn)
+examples: phụ đề che mất cái túi | doi sub len cao chut | đoạn giây 5 tới 8 chữ đè lên tay, dời đi
 category: fix
-when: Trong một đoạn, sản phẩm hoặc tay đang thao tác nằm ở dải dưới y 1100–1330 và phụ đề đè lên
 cost: nhẹ
 ---
 

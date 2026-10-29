@@ -1,8 +1,13 @@
 ---
 id: san-pham
 name: Review sản phẩm (đa năng)
+area: dao-dien
 category: Review
-desc: Mọi sản phẩm không phải thời trang — gia dụng, mỹ phẩm, đồ ăn uống, đồ công nghệ, đồ chơi. KOC cầm, thao tác một động tác rõ, nói lợi ích nhìn thấy được.
+description: Mọi sản phẩm không phải thời trang — gia dụng, mỹ phẩm, đồ ăn uống, đồ công nghệ, đồ chơi. KOC cầm, thao tác một động tác rõ, nói lợi ích nhìn thấy được. Dùng khi sản phẩm không mặc lên người được.
+triggers: đồ gia dụng, nồi chiên, mỹ phẩm, son kem, đồ ăn uống, đồ công nghệ, tai nghe, đồ chơi, đồ bếp, product demo, household
+inputs: brief người dùng + ảnh sản phẩm (và ảnh người mẫu nếu có)
+outputs: storyboard các cảnh theo chủ đề: purpose, video_prompt, end_state, lời thoại
+examples: quay video review nồi chiên không dầu | review son, quet len tay cho thay mau | clip tai nghe bluetooth cam tay thao tac
 default_scenes: 3
 allow_match_cut: false
 ---

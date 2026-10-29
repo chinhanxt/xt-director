@@ -1,11 +1,16 @@
 ---
 id: detail
 name: Cận chi tiết
+area: tao-anh
+description: Ảnh macro chất liệu và chi tiết hoàn thiện (vải, đường may, khoá, logo) của sản phẩm. Dùng khi cần cảnh chèn cận cảnh trong video để khoe chất lượng.
+triggers: cận chi tiết, chụp cận, macro, cận chất liệu, cận đường may, close-up detail, macro shot, texture close-up
+inputs: ảnh sản phẩm (prod, tối đa 2)
+outputs: một ảnh 1:1 cận cảnh chất liệu và chi tiết sản phẩm
+examples: chụp cận đường may cái túi này | can chat lieu vai cho canh chen | zoom macro cái khoá kéo
 group: san-pham
 aspect: 1:1
 needs: prod:2
 optional:
-desc: Macro chất liệu và chi tiết hoàn thiện (vải, đường may, khoá) cho cảnh chèn trong video.
 ---
 # Cận chất liệu / chi tiết
 

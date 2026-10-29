@@ -1,11 +1,16 @@
 ---
 id: studio
 name: Studio
+area: tao-anh
+description: Ảnh catalogue sạch, ánh sáng softbox, bóng đổ tự nhiên. Dùng khi cần ảnh chính đăng sàn TMĐT (Shopee, TikTok Shop) cho sản phẩm.
+triggers: ảnh studio, ảnh catalogue, ảnh chính sàn, ảnh nền trắng, chụp sản phẩm sạch, packshot, studio product shot, ecommerce main image
+inputs: ảnh sản phẩm (prod, tối đa 2), bối cảnh tuỳ chọn (bg)
+outputs: một ảnh 1:1 sản phẩm kiểu catalogue studio
+examples: chụp ảnh studio cho chai serum này | anh chinh dang shopee nen trang | packshot sạch cho cái balo
 group: san-pham
 aspect: 1:1
 needs: prod:2
 optional: bg:2
-desc: Ảnh catalogue sạch, ánh sáng softbox, bóng đổ tự nhiên; dùng làm ảnh chính sàn TMĐT.
 ---
 # Ảnh sản phẩm studio
 

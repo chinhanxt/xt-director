@@ -1,11 +1,16 @@
 ---
 id: sheet
 name: Nhiều góc
+area: tao-anh
+description: Bảng nhân vật: trước, nghiêng, ba phần tư, sau, A-pose; cận mặt và chi tiết đồ. Dùng khi cần giữ nhân vật đồng nhất giữa các clip.
+triggers: nhiều góc nhân vật, bảng nhân vật, xoay nhân vật, giữ mặt đồng nhất, character sheet, turnaround, model sheet
+inputs: ảnh nhân vật (char)
+outputs: một ảnh 16:9 nhân vật nhiều góc kèm cận mặt và chi tiết đồ
+examples: làm character sheet cho em này | tao bang nhan vat nhieu goc | xoay nhân vật trước sau để giữ mặt
 group: nguoi-mau
 aspect: 16:9
 needs: char:1
 optional:
-desc: Trước, nghiêng, ba phần tư, sau, A-pose; cận mặt và chi tiết đồ. Giữ nhân vật đồng nhất giữa các clip.
 ---
 # Bảng nhân vật nhiều góc
 

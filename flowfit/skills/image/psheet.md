@@ -1,11 +1,16 @@
 ---
 id: psheet
 name: Nhiều góc SP
+area: tao-anh
+description: Sản phẩm xoay 4 góc trên nền trơn, cùng tỉ lệ, có cận logo. Dùng khi cần giữ sản phẩm đồng nhất giữa các clip, làm ảnh tham chiếu sản phẩm.
+triggers: nhiều góc sản phẩm, xoay sản phẩm, 4 góc sản phẩm, tham chiếu sản phẩm, product sheet, product turnaround, multi-angle product
+inputs: ảnh sản phẩm (prod, tối đa 2)
+outputs: một ảnh 16:9 sản phẩm 4 góc và cận logo trên nền trơn
+examples: chụp đôi giày này 4 góc | xoay san pham nhieu goc de giu dong nhat | sheet sản phẩm có cận logo
 group: san-pham
 aspect: 16:9
 needs: prod:2
 optional:
-desc: Sản phẩm xoay 4 góc trên nền trơn, cùng tỉ lệ, có cận logo; giữ sản phẩm đồng nhất giữa các clip.
 ---
 # Bảng sản phẩm nhiều góc
 

@@ -19,8 +19,8 @@ done
 html=$(curl -sf "http://127.0.0.1:$PORT/")
 echo "$html" | grep -q 'id="batchTableBody"' || { echo "smoke: UI thiếu bảng luồng"; exit 1; }
 views=$(echo "$html" | grep -o 'class="nav-item[^"]*" data-view="[^"]*"' | wc -l)
-[ "$views" -eq 11 ] || { echo "smoke: sidebar có $views data-view, cần 11"; exit 1; }
-for js in /renderer.js /styles.css /assets/ui.js /assets/image-gen.js; do curl -sf -o /dev/null "http://127.0.0.1:$PORT$js" || { echo "smoke: thiếu $js"; exit 1; }; done
+[ "$views" -eq 12 ] || { echo "smoke: sidebar có $views data-view, cần 12"; exit 1; }
+for js in /renderer.js /styles.css /assets/ui.js /assets/image-gen.js /assets/skills.js; do curl -sf -o /dev/null "http://127.0.0.1:$PORT$js" || { echo "smoke: thiếu $js"; exit 1; }; done
 status=$(curl -sf "http://127.0.0.1:$PORT/admin/status")
 echo "$status" | grep -q '"ok":true' || { echo "smoke: /admin/status lỗi"; cat "$TMP/server.log"; exit 1; }
 echo "smoke: server + UI + /admin/status OK (cổng $PORT)"

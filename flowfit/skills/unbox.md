@@ -1,8 +1,13 @@
 ---
 id: unbox
 name: Unbox + dùng thử
+area: dao-dien
 category: Review
-desc: Mở hộp hàng vừa về, lấy sản phẩm ra khỏi giấy gói, giơ lên khoe rồi ướm/dùng thử ngay. Một cú máy liền mạch, cảm giác "hàng vừa về".
+description: Mở hộp hàng vừa về, lấy sản phẩm ra khỏi giấy gói, giơ lên khoe rồi ướm/dùng thử ngay. Một cú máy liền mạch, cảm giác "hàng vừa về". Dùng khi quay hàng vừa về, mở hộp rồi dùng thử ngay.
+triggers: unbox, mở hộp, đập hộp, khui hàng, bóc hàng, hàng vừa về, mở gói hàng, unboxing, haul
+inputs: brief người dùng + ảnh sản phẩm (và ảnh người mẫu nếu có)
+outputs: storyboard các cảnh theo chủ đề: purpose, video_prompt, end_state, lời thoại
+examples: quay unbox hàng mới về | dap hop roi mac thu luon | mở gói hàng shopee khoe sản phẩm
 default_scenes: 3
 allow_match_cut: true
 ---

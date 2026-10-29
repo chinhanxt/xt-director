@@ -1,8 +1,13 @@
 ---
 id: R-color-product-true
 name: Giữ đúng màu sản phẩm
+area: hau-ky
+description: Kiểm và giữ đúng màu sản phẩm theo ảnh tham chiếu (đỏ không thành cam, be không thành hồng, đen không thành xám) trước mọi grade. Dùng khi màu sản phẩm trong clip lệch ảnh gốc hoặc trước khi áp bất kỳ chỉnh màu nào.
+triggers: sai màu sản phẩm, màu áo bị lệch, giữ đúng màu sản phẩm, màu không giống ảnh gốc, product color accuracy, true color
+inputs: clip có sản phẩm, ảnh tham chiếu sản phẩm
+outputs: thao tác `clip.grade` (chỉnh hue / sat cục bộ, hoặc bỏ grade gây lệch)
+examples: cái váy đỏ mà lên video thành cam | mau ao bi lech so voi anh that | giữ đúng màu son giùm
 category: color
-when: Màu sản phẩm trong clip khác ảnh tham chiếu (đỏ thành cam, be thành hồng, đen thành xám) hoặc trước khi áp bất kỳ grade nào
 cost: vừa
 ---
 

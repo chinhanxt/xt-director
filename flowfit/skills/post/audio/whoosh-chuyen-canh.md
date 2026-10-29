@@ -1,7 +1,12 @@
 ---
 id: whoosh-chuyen-canh
 name: Whoosh cho chuyển cảnh có hiệu ứng
-when: Có chuyển cảnh có chuyển động (whip, zoom-through, slide, swipe) cần tiếng chuyển động đi kèm.
+area: hau-ky
+description: Tiếng vụt (whoosh) ở điểm nối có chuyển cảnh chuyển động (whip, zoom-through, slide, swipe); cắt thẳng hay hoà nhẹ thì không. Dùng khi thêm hoặc bỏ tiếng chuyển cảnh.
+triggers: tiếng vụt, tiếng whoosh, tiếng chuyển cảnh, swoosh, transition sfx, whip sound
+inputs: các điểm nối có fx.add transition
+outputs: audio.set whoosh true / false
+examples: chuyển cảnh thêm tiếng vụt | bo tieng whoosh di | tiếng vụt nhiều quá
 ---
 
 # Whoosh cho chuyển cảnh

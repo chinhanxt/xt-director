@@ -88,6 +88,7 @@ def _parse(path: Path) -> dict:
         if ':' in line:
             k, v = line.split(':', 1)
             meta[k.strip()] = v.strip()
+    meta.setdefault('desc', meta.get('description', ''))  # API /api/images/templates vẫn trả desc
     # needs / optional (#134): "char:1, outfit:3" = vai trò + số ảnh tối đa; Tạo ảnh chỉ hiện đúng các ô này
     meta['max'] = {}
     for key in ('needs', 'optional'):
@@ -377,7 +378,9 @@ def writer_prompt(tpl: dict, inputs: list[dict], described: dict[int, dict], not
         + (' (ảnh sản phẩm)' if i['mode'] == 'product' else ' (người khác đang mặc, chỉ lấy đồ)' if i['mode'] == 'worn' else '')
         + f": {described[i['n']]['en']} — {described[i['n']]['details']}"
         for i in inputs)
-    sens = f"\n\n---\n\n{AI.sensitive_handbook()}" if sensitive else ''
+    # #161: chỉ nạp luật nhóm SP khớp ghi chú + mô tả ảnh (bộ chọn skill tầng luật); không khớp → mọi nhóm như cũ
+    brief = ' '.join([note, *(f"{d.get('en', '')} {d.get('details', '')}" for d in described.values())])
+    sens = f"\n\n---\n\n{AI.sensitive_handbook(brief)}" if sensitive else ''
     return f"""{writer_base(sensitive)}{sens}
 
 # MẪU ĐÃ CHỌN: {tpl['name']} (`{tpl['id']}`)

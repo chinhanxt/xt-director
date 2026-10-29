@@ -1,8 +1,13 @@
 ---
 id: R-retention-open-loop
 name: Vòng mở — hé trước, trả lời sau
+area: hau-ky
+description: Vòng mở: hé trước một chi tiết hoặc câu hỏi ở đầu, trả lời ở nửa sau video để người xem chờ. Dùng khi video từ 20 s có câu trả lời thật ở nửa sau (màu thứ hai, mặt trong túi, lúc mặc lên).
+triggers: hé trước trả lời sau, giữ tò mò, đợi tới cuối mới biết, gây tò mò, open loop, curiosity gap, tease
+inputs: mốc câu trả lời ở nửa sau video, hook kiểu tò mò
+outputs: thao tác `text.add` (câu hé ở đầu, chữ trả lời ở mốc sau)
+examples: làm sao cho người ta xem tới cuối | he truoc mau thu 2 o dau video | đầu video gợi tò mò mặt trong túi
 category: retention
-when: Video 20 s trở lên có một chi tiết/khoảnh khắc ở nửa sau đáng chờ (mặt trong túi, lúc mặc lên, màu thứ hai)
 cost: nhẹ
 ---
 

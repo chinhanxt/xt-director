@@ -1,8 +1,13 @@
 ---
 id: R-sfx-pop-label
 name: Pop / giấy khi nhãn, sticker bật lên
+area: hau-ky
+description: Tiếng pop / sột giấy nhẹ khi nhãn, sticker, bong bóng, dấu tích bật vào khung. Dùng khi có nhãn kiểu bật (spring-pop, hw-box-label), mẫu vui như unbox, gia dụng demo.
+triggers: tiếng pop, tiếng bật nhãn, tiếng sticker hiện ra, tiếng tách, pop sound, bubble pop
+inputs: mốc các nhãn / sticker bật lên
+outputs: thao tác `fx.add` (custom:sfx pop theo mốc nhãn)
+examples: nhãn hiện ra thêm tiếng pop | moi lan sticker bat len co tieng tach | cho tiếng bụp nhỏ lúc dấu tích hiện
 category: sfx
-when: Một nhãn, sticker, bong bóng, dấu tích vào khung bằng kiểu bật (spring-pop, hw-box-label)
 cost: nhẹ
 ---
 

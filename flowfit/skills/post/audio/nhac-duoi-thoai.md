@@ -1,7 +1,12 @@
 ---
 id: nhac-duoi-thoai
 name: Nhạc nền dưới thoại (mặc định)
-when: Video có thoại xen khoảng không lời (sale, thử đồ, unbox, gia dụng); cần nhạc giữ nhịp mà không lấn lời.
+area: hau-ky
+description: Đặt nhạc nền mặc định dưới thoại: −18 dB khi nghỉ, tự hạ khi nói, giữ nhịp mà không lấn lời. Dùng cho video bán hàng có thoại xen khoảng không lời (sale, thử đồ, unbox, gia dụng).
+triggers: nhạc nền, nhạc dưới lời, nhạc to quá, nhạc nhỏ quá, bỏ nhạc, background music
+inputs: mood và nhịp video, bài đã chọn
+outputs: audio.set music, volume_db, duck true
+examples: thêm nhạc vui nhẹ nhẹ phía sau | nhac to qua nghe ko ro loi | bỏ nhạc
 ---
 
 # Nhạc nền dưới thoại

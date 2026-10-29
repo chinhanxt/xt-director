@@ -1,11 +1,16 @@
 ---
 id: flat
 name: Trải phẳng
+area: tao-anh
+description: Trải phẳng trang phục và phụ kiện, chụp từ trên xuống, sắp gọn gàng trên nền vải. Dùng khi cần ảnh flat lay khoe cả bộ đồ, không người mẫu.
+triggers: trải phẳng, chụp từ trên xuống, xếp đồ, bày đồ trên nền, flat lay, flatlay, top-down outfit
+inputs: ảnh trang phục (outfit, tối đa 3), phụ kiện (acc, tối đa 4), nền tuỳ chọn (bg)
+outputs: một ảnh 4:5 flat lay trang phục và phụ kiện nhìn từ trên
+examples: trải phẳng cả set đồ này | chup flat lay ao quan voi tui | xếp đồ chụp từ trên xuống nền vải lanh
 group: san-pham
 aspect: 4:5
 needs: outfit:3, acc:4
 optional: bg:1
-desc: Trải phẳng trang phục và phụ kiện, chụp từ trên xuống, sắp gọn gàng trên nền vải.
 ---
 # Flat lay (chụp từ trên xuống)
 

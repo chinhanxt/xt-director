@@ -1,8 +1,13 @@
 ---
 id: R-text-keyword-caption
 name: Nhấn từ khoá trong phụ đề
+area: hau-ky
+description: Nhấn một từ khoá mỗi câu trong phụ đề (màu, cỡ) khi từ đó gắn với hình đang thấy (vải rủ, che bụng, giỏ hàng). Dùng khi phụ đề đã có từ caption.from_words và cần ngắt nhịp nhỏ rẻ nhất.
+triggers: tô màu từ khoá phụ đề, nhấn chữ trong sub, làm nổi từ quan trọng, highlight keyword, emphasis caption
+inputs: phụ đề đã có (caption.from_words), từ khoá có hình chứng minh
+outputs: thao tác `caption.style` (từ nhấn theo câu)
+examples: trong phụ đề tô màu chữ che bụng | nhan tu khoa trong sub | chữ giỏ hàng trong phụ đề cho nổi lên
 category: text
-when: Phụ đề đã có (caption.from_words); trong lời có từ gắn với hình đang thấy (vải rủ, che bụng, giỏ hàng)
 cost: nhẹ
 ---
 

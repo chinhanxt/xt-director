@@ -1,8 +1,13 @@
 ---
 id: R-color-dark-clip
 name: Sửa clip tối / thiếu sáng
+area: hau-ky
+description: Nâng sáng clip tối hoặc thiếu sáng cho bằng các clip còn lại, kéo mặt và sản phẩm ra khỏi bóng mà không cháy trắng. Dùng khi một clip tối rõ so với clip bên cạnh hoặc mặt / sản phẩm chìm trong vùng tối.
+triggers: clip bị tối, thiếu sáng, tăng sáng, sáng lên chút, mặt bị tối, brighten, underexposed, lift shadows
+inputs: clip tối, YAVG của clip đó và clip bên cạnh
+outputs: thao tác `clip.grade` (exposure, shadows)
+examples: clip 2 tối quá | cho sang len chut | mặt chị ấy bị tối thui, nâng sáng giùm
 category: color
-when: Clip tối rõ so với các clip khác, mặt hoặc sản phẩm chìm bóng, chữ trắng đọc được nhưng hình xỉn
 cost: vừa
 ---
 

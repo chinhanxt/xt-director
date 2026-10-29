@@ -1,8 +1,13 @@
 ---
 id: R-hook-result-first
 name: Đưa khoảnh khắc kết quả lên đầu (cold open 1 s)
+area: hau-ky
+description: Đưa khoảnh khắc kết quả đẹp nhất (mặc xong, mở hộp xong, bừa thành gọn) lên 1 s đầu làm cold open, rồi quay lại từ đầu. Dùng khi cái wow nằm ở giữa / cuối video và mở đầu hiện tại chậm.
+triggers: đưa kết quả lên đầu, mở đầu bằng cảnh đẹp nhất, cho cái wow lên trước, cold open, flash forward, result first
+inputs: mốc khoảnh khắc kết quả trong video, clip 1 hiện tại
+outputs: thao tác `clip.add` (đoạn kết quả ở đầu), `join.set`, `text.add`
+examples: mở đầu chán quá, đưa cảnh mặc xong lên đầu | cho canh mo hop len truoc | cái đoạn gọn gàng cho lên giây 0
 category: retention
-when: Khoảnh khắc đẹp nhất (mặc xong, mở hộp xong, bừa thành gọn) nằm ở giữa/cuối video và mở đầu hiện tại chậm
 cost: nhẹ
 ---
 

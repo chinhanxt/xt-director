@@ -1,11 +1,16 @@
 ---
 id: combo
 name: Ghép ảnh
+area: tao-anh
+description: Ghép nhân vật, trang phục, sản phẩm, phụ kiện, bối cảnh thành một ảnh duy nhất; giữ mặt, đúng thiết kế đồ và sản phẩm. Dùng khi có nhiều ảnh rời cần gộp thành một cảnh người mẫu cầm/mặc đủ món.
+triggers: ghép ảnh, ghép đủ món, gộp ảnh, người mẫu cầm sản phẩm, ghép đồ và phụ kiện, combine images, composite, all-in-one shot
+inputs: ảnh nhân vật (char), trang phục (outfit), sản phẩm (prod), phụ kiện (acc), bối cảnh (bg) tuỳ chọn
+outputs: một ảnh 9:16 nhân vật mặc/cầm đủ các món trong bối cảnh
+examples: ghép em mẫu với túi, kính và áo này | ghep anh nguoi mau cam san pham | cho cô này mặc váy, đeo túi, đứng ở phố
 group: video-qc
 aspect: 9:16
 needs: char:1
 optional: outfit:3, prod:2, acc:4, bg:2
-desc: Ghép nhân vật, trang phục, sản phẩm, phụ kiện, bối cảnh thành một ảnh. Giữ mặt, đúng thiết kế đồ và sản phẩm.
 ---
 # Kết hợp nhiều ảnh
 

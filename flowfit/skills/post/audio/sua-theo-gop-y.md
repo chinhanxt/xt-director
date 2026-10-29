@@ -1,7 +1,12 @@
 ---
 id: sua-theo-gop-y
 name: Sửa âm thanh theo góp ý của chinhan
-when: Chinhan chê âm thanh trong khung chat (nhạc, giọng, tiếng động); bổ sung bảng góp ý ở post/ops.md mục 4.
+area: hau-ky
+description: Bảng sửa âm thanh theo câu chê của chinhan trong chat (nghe không rõ lời, nhạc lên xuống, ồn, cụt cuối...). Dùng khi góp ý là câu lệnh về tiếng; câu hỏi thì trả lời rồi chờ.
+triggers: nghe không rõ lời, chỉnh âm thanh, sửa tiếng, âm thanh dở, góp ý âm thanh, audio feedback
+inputs: câu góp ý của chinhan, trạng thái audio hiện tại
+outputs: audio.set (volume_db, music, whoosh, chime) theo bảng
+examples: nghe không rõ lời | am thanh nghe chan qua, sua lai | tiếng vụt với cha ching nhiều quá
 ---
 
 # Sửa âm thanh theo góp ý
