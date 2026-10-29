@@ -112,55 +112,66 @@ async def run_agy(prompt: str, files: dict[str, Path], model: str, *, workspace:
     async with _lock:
         if on_start is not None:
             on_start()
-        with agy_workspace(mcp_servers, receipt_path) as (work, gemini):
-            work = workspace.resolve() if workspace is not None else work
-            limit = AGY_TIMEOUT if timeout is None else timeout
-            proc = None
-            try:
-                for name, src in files.items():
-                    shutil.copy(src, work / name)
-                proc = await asyncio.create_subprocess_exec(
-                    AGY_BIN, "--gemini_dir", str(gemini), "--app_data_dir", "antigravity-cli", "-p", prompt, "--model", model, "--dangerously-skip-permissions",
-                    "--output-format", "json", "--print-timeout", f"{limit}s",
-                    cwd=work, env=agy_env(),
-                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True,
-                )
-                if receipt_path is not None:
-                    from post_plan import write_json
-                    write_json(receipt_path, {'pid': proc.pid, 'model': model, 'started': time.time(),
-                                             'workspace': str(work), 'ephemeralState': True, 'cleaned': False})
-                try:
-                    out, err = await asyncio.wait_for(proc.communicate(), limit + 30)
-                except asyncio.TimeoutError:
-                    raise DirectorError("AGYXT quá thời gian")
-                raw = out.decode(errors="replace")
-                a = raw.find("{")
-                if a == -1:
-                    raise DirectorError(f"AGYXT không phản hồi: {(raw + err.decode(errors='replace'))[-300:]}")
-                data = json.loads(raw[a:raw.rfind("}") + 1])
-                if data.get("status") != "SUCCESS":
-                    raise DirectorError(f"AGYXT lỗi: {str(data)[:300]}")
-                return data.get("response", "")
-            except BaseException:
-                if proc is not None and proc.returncode is None:
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    await proc.communicate()
-                raise
-            finally:
-                if proc is not None:
-                    cleanup_wrapper_marker(proc.pid)
+        return await exec_agy(prompt, files, model, workspace=workspace, timeout=timeout, mcp_servers=mcp_servers,
+                              receipt_path=receipt_path)
 
-async def ask_json(prompt: str, files: dict[str, Path], validate=None, attempts: int = 3, models: list[str] | None = None):
-    """Gọi AI, parse JSON, validate. Sai → gọi lại kèm lỗi; model dự phòng ở lần sau."""
+
+async def exec_agy(prompt: str, files: dict[str, Path], model: str, *, workspace: Path | None = None,
+                   timeout: int | None = None, mcp_servers: dict | None = None, receipt_path: Path | None = None) -> str:
+    """Thân của `run_agy`, không giữ `_lock`: dịch vụ tạo ảnh tự giới hạn số tiến trình chạy song song."""
+    with agy_workspace(mcp_servers, receipt_path) as (work, gemini):
+        work = workspace.resolve() if workspace is not None else work
+        limit = AGY_TIMEOUT if timeout is None else timeout
+        proc = None
+        try:
+            for name, src in files.items():
+                shutil.copy(src, work / name)
+            proc = await asyncio.create_subprocess_exec(
+                AGY_BIN, "--gemini_dir", str(gemini), "--app_data_dir", "antigravity-cli", "-p", prompt, "--model", model, "--dangerously-skip-permissions",
+                "--output-format", "json", "--print-timeout", f"{limit}s",
+                cwd=work, env=agy_env(),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True,
+            )
+            if receipt_path is not None:
+                from post_plan import write_json
+                write_json(receipt_path, {'pid': proc.pid, 'model': model, 'started': time.time(),
+                                         'workspace': str(work), 'ephemeralState': True, 'cleaned': False})
+            try:
+                out, err = await asyncio.wait_for(proc.communicate(), limit + 30)
+            except asyncio.TimeoutError:
+                raise DirectorError("AGYXT quá thời gian")
+            raw = out.decode(errors="replace")
+            a = raw.find("{")
+            if a == -1:
+                raise DirectorError(f"AGYXT không phản hồi: {(raw + err.decode(errors='replace'))[-300:]}")
+            data = json.loads(raw[a:raw.rfind("}") + 1])
+            if data.get("status") != "SUCCESS":
+                raise DirectorError(f"AGYXT lỗi: {str(data)[:300]}")
+            return data.get("response", "")
+        except BaseException:
+            if proc is not None and proc.returncode is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                await proc.communicate()
+            raise
+        finally:
+            if proc is not None:
+                cleanup_wrapper_marker(proc.pid)
+
+
+async def ask_json(prompt: str, files: dict[str, Path], validate=None, attempts: int = 3, models: list[str] | None = None,
+                   runner=None):
+    """Gọi AI, parse JSON, validate. Sai → gọi lại kèm lỗi; model dự phòng ở lần sau.
+
+    `runner` mặc định `run_agy` (giữ `_lock`); dịch vụ tạo ảnh truyền `exec_agy`."""
     last_err, feedback = None, ""
     for i in range(attempts):
         choices = models or AGY_MODELS
         model = choices[i % len(choices)]
         try:
-            text = await run_agy(prompt + feedback, files, model)
+            text = await (runner or run_agy)(prompt + feedback, files, model)
         except (DirectorError, json.JSONDecodeError) as e:
             last_err = str(e)
             continue

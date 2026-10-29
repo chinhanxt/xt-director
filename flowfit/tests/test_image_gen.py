@@ -1,0 +1,249 @@
+"""Dịch vụ tạo ảnh bằng agy (#123): skill ảnh, /api/images/prompt, /jobs (song song, tự kiểm, tạo lại 1 lần), kho ảnh."""
+import asyncio
+import importlib.util
+import json
+import re
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import httpx
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+MOCKUP_IDS = {"combo", "sheet", "look", "thumb", "frame", "bg", "psheet", "studio", "flat", "detail", "poster",
+              "banner", "info"}
+
+# agy giả: lệnh generate_image thì chép ảnh mẫu thành result.png trong cwd; lệnh viết prompt / tự kiểm thì trả
+# lần lượt từng câu trong writer.json / check.json.
+FAKE_AGY = f"""#!{sys.executable}
+import json, os, shutil, sys
+folder = os.environ["FAKE_AGY_DIR"]
+prompt = sys.argv[sys.argv.index("-p") + 1]
+kind = "gen" if "IMAGE PROMPT:" in prompt else "check" if "TỰ KIỂM" in prompt else "writer"
+calls = os.path.join(folder, "calls.jsonl")
+seen = [json.loads(l) for l in open(calls)] if os.path.exists(calls) else []
+n = sum(1 for c in seen if c["kind"] == kind)
+with open(calls, "a") as f:
+    f.write(json.dumps({{"kind": kind, "model": sys.argv[sys.argv.index("--model") + 1], "prompt": prompt,
+                        "files": sorted(os.listdir("."))}}) + "\\n")
+if kind == "gen":
+    shutil.copy(os.environ["FAKE_IMG"], "result.png")
+    print(json.dumps({{"status": "SUCCESS", "response": "done"}}))
+    sys.exit(0)
+replies = json.load(open(os.path.join(folder, kind + ".json")))
+print(json.dumps({{"status": "SUCCESS", "response": replies[min(n, len(replies) - 1)]}}))
+"""
+
+
+def fenced(data) -> str:
+    return "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```"
+
+
+WRITER = fenced({
+    "items": [
+        {"n": 1, "en": "young woman with long black hair", "vi": "cô gái tóc đen dài"},
+        {"n": 2, "en": "wide-leg beige linen trousers", "vi": "quần ống suông lanh be"},
+        {"n": 3, "en": "black leather shoulder bag", "vi": "túi kẹp nách da đen"},
+        {"n": 4, "en": "gold hoop earrings", "vi": "bông tai vàng"},
+        {"n": 5, "en": "tortoiseshell sunglasses", "vi": "kính mát đồi mồi"},
+    ],
+    "scene": ("One photorealistic full-body photo of the character from reference image 1, the only person in the "
+              "frame, wearing the trousers from reference image 2, holding the bag from reference image 3 at her hip, "
+              "earrings from reference image 4 on both ears, sunglasses from reference image 5 on her face."),
+    "summary_vi": "Giữ mặt ảnh 1 · mặc quần ảnh 2 (bỏ người mặc) · cầm túi ảnh 3 · đeo bông tai ảnh 4, kính ảnh 5.",
+})
+
+
+def check_reply(n: int, ok: bool = True, fix: str = "") -> str:
+    rows = [{"n": k, "role": "x", "ok": ok if k == 0 else True, "note": "tay trái 6 ngón" if not ok and k == 0 else "khớp"}
+            for k in range(n + 1)]
+    return fenced({"checks": rows, "pass": ok, "fix": fix})
+
+
+@pytest.fixture
+def api(monkeypatch, tmp_path):
+    monkeypatch.setenv("KOL_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.syspath_prepend(str(ROOT))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    spec = importlib.util.spec_from_file_location("flowfit_server_image_test", ROOT / "server.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    uploads = module.DATA / "uploads"
+    img = tmp_path / "fake.png"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=96x64", "-frames:v", "1",
+                    str(img)], check=True)
+    for name in ("model", "pants-worn", "bag", "earrings", "glasses"):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(img), str(uploads / f"{name}.jpg")], check=True)
+    agy = tmp_path / "agy"
+    agy.write_text(FAKE_AGY)
+    agy.chmod(agy.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setattr(module.AI, "AGY_BIN", str(agy))
+    monkeypatch.setenv("FAKE_AGY_DIR", str(tmp_path))
+    monkeypatch.setenv("FAKE_IMG", str(img))
+
+    def respond(kind: str, *replies):
+        (tmp_path / f"{kind}.json").write_text(json.dumps(list(replies)))
+
+    def calls(kind: str | None = None) -> list[dict]:
+        path = tmp_path / "calls.jsonl"
+        rows = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+        return [r for r in rows if kind is None or r["kind"] == kind]
+
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=module.app), base_url="http://flowfit")
+    return module, client, respond, calls
+
+
+FOUR_ROLES = [
+    {"role": "char", "path": "/files/uploads/model.jpg"},
+    {"role": "outfit", "path": "/files/uploads/pants-worn.jpg", "mode": "worn"},
+    {"role": "prod", "path": "/files/uploads/bag.jpg"},
+    {"role": "acc", "path": "/files/uploads/earrings.jpg"},
+    {"role": "acc", "path": "/files/uploads/glasses.jpg"},
+]
+
+
+async def wait_job(module, jid: str, timeout: float = 30) -> list[dict]:
+    path = module.DATA / "images" / "jobs" / f"{jid}.jsonl"
+    for _ in range(int(timeout * 20)):
+        if path.exists():
+            events = [json.loads(line) for line in path.read_text().splitlines()]
+            if any(e["event"] == "done" or (e["event"] == "error" and "i" not in e["data"]) for e in events):
+                return events
+        await asyncio.sleep(0.05)
+    raise AssertionError("job chưa xong")
+
+
+def test_thirteen_templates_with_full_front_matter():
+    sys.path.insert(0, str(ROOT))
+    import image_gen
+    templates = image_gen.load_templates()
+    assert len(templates) == 13
+    assert {t["id"] for t in templates} == MOCKUP_IDS
+    for t in templates:
+        assert {"id", "name", "group", "aspect", "needs", "desc"} <= set(t), t["id"]
+        assert t["name"] and t["desc"], t["id"]
+        assert t["group"] in {"video", "san-pham", "quang-cao"}, t["id"]
+        assert t["aspect"] in image_gen.ASPECTS, t["id"]
+        assert t["needs"] and set(t["needs"]) <= set(image_gen.ROLES), t["id"]
+        assert "```text" in t["body"], f"{t['id']} thiếu prompt mẫu tiếng Anh"
+    roles = image_gen.block_map("roles")
+    assert set(roles) == {"char", "outfit.product", "outfit.worn", "prod", "acc", "bg"} == set(image_gen.block_map("roles-vi"))
+
+
+@pytest.mark.asyncio
+async def test_prompt_numbers_roles_in_order_and_auto_picks_combo(api):
+    module, client, respond, calls = api
+    respond("writer", WRITER)
+    async with client:
+        r = await client.post("/api/images/prompt", json={"inputs": FOUR_ROLES, "note": "phố cà phê buổi sáng"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["template"] == "combo"
+    assert [(x["n"], x["role"]) for x in out["roles"]] == [(1, "char"), (2, "outfit"), (3, "prod"), (4, "acc"), (5, "acc")]
+    assert out["roles"][1]["mode"] == "worn" and "chỉ lấy đồ" in out["roles"][1]["take"]
+    assert out["summary_vi"].startswith("Giữ mặt ảnh 1")
+    prompt = out["prompt"]
+    assert re.search(r"reference image 2 = outfit.*take only the clothes.*ignore the wearer's face", prompt, re.I)
+    assert re.search(r"reference image 1 = character.*only person", prompt, re.I)
+    assert prompt.index("Reference image 1") < prompt.index("Reference image 2") < prompt.index("Reference image 5")
+    assert "Aspect ratio 9:16." in prompt
+    [call] = calls("writer")
+    assert {"ref-1.jpg", "ref-2.jpg", "ref-3.jpg", "ref-4.jpg", "ref-5.jpg"} <= set(call["files"])
+    assert "Kết hợp nhiều ảnh" in call["prompt"] and "phố cà phê buổi sáng" in call["prompt"]
+
+
+@pytest.mark.asyncio
+async def test_sensitive_mode_adds_rules_to_writer_and_prompt(api):
+    module, client, respond, calls = api
+    respond("writer", WRITER)
+    async with client:
+        r = await client.post("/api/images/prompt", json={"inputs": FOUR_ROLES, "sensitive": True})
+    assert r.status_code == 200, r.text
+    assert "adult woman in her mid-twenties" in r.json()["prompt"]
+    assert "CHẾ ĐỘ NHẠY CẢM" in calls("writer")[0]["prompt"]
+
+
+@pytest.mark.asyncio
+async def test_jobs_rejects_missing_required_role_in_vietnamese(api):
+    module, client, respond, calls = api
+    async with client:
+        r = await client.post("/api/images/jobs", json={"template": "look", "inputs": FOUR_ROLES[:1], "prompt": "x"})
+        bad_role = await client.post("/api/images/jobs", json={"inputs": [{"role": "cat", "path": "/files/uploads/bag.jpg"}]})
+        outside = await client.post("/api/images/jobs", json={"inputs": [{"role": "char", "path": "/files/../x.jpg"}]})
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Mẫu «Người mẫu mặc sản phẩm» cần ảnh Trang phục"
+    assert bad_role.status_code == 422 and "không hợp lệ" in bad_role.json()["detail"]
+    assert outside.status_code == 400
+    assert calls() == []
+
+
+@pytest.mark.asyncio
+async def test_job_count_three_puts_three_checked_images_in_library(api):
+    module, client, respond, calls = api
+    respond("writer", WRITER)
+    respond("check", check_reply(5))
+    async with client:
+        r = await client.post("/api/images/jobs", json={"inputs": FOUR_ROLES, "count": 3})
+        assert r.status_code == 200, r.text
+        job = r.json()["job"]
+        events = await wait_job(module, job["id"])
+        listed = (await client.get("/api/images")).json()
+        filtered = (await client.get("/api/images", params={"template": "sheet"})).json()
+        found = (await client.get("/api/images", params={"q": "túi ảnh 3"})).json()
+    images = [e["data"] for e in events if e["event"] == "image"]
+    assert len(images) == 3
+    for ev in images:
+        assert ev["pass"] is True and ev["retried"] is False
+        assert [c["n"] for c in ev["checks"]] == [0, 1, 2, 3, 4, 5]
+        assert ev["checks"][2]["role"] == "outfit"
+    assert events[-1]["event"] == "done" and len(events[-1]["data"]["images"]) == 3
+    index = json.loads((module.DATA / "images" / "index.json").read_text())
+    assert len(index) == 3 == len(listed) == len(found) and filtered == []
+    for entry in index:
+        assert (module.DATA / "images" / f"{entry['id']}.png").is_file()
+        assert {"id", "file", "template", "prompt", "summary_vi", "inputs", "checks", "aspect", "size", "created",
+                "account", "job"} <= set(entry)
+        assert entry["template"] == "combo" and entry["job"] == job["id"] and entry["size"] == [96, 64]
+        assert entry["inputs"][1] == {"n": 2, "role": "outfit", "mode": "worn", "path": "/files/uploads/pants-worn.jpg"}
+    assert len(calls("writer")) == 1 and len(calls("gen")) == 3 and len(calls("check")) == 3
+    gen = calls("gen")[0]
+    assert {"ref-1.jpg", "ref-5.jpg"} <= set(gen["files"]) and "take only the clothes" in gen["prompt"]
+    assert {"result.png", "ref-1.jpg"} <= set(calls("check")[0]["files"])
+
+
+@pytest.mark.asyncio
+async def test_failed_self_check_regenerates_exactly_once(api):
+    module, client, respond, calls = api
+    respond("check", check_reply(1, ok=False, fix="Give her left hand five natural fingers."), check_reply(1, ok=False))
+    async with client:
+        r = await client.post("/api/images/jobs", json={"inputs": FOUR_ROLES[:1], "prompt": "Character sheet.", "count": 1})
+        events = await wait_job(module, r.json()["job"]["id"])
+    [image] = [e["data"] for e in events if e["event"] == "image"]
+    assert image["retried"] is True and image["pass"] is False
+    gens = calls("gen")
+    assert len(gens) == 2 and len(calls("check")) == 2 and calls("writer") == []
+    assert "Give her left hand five natural fingers." in gens[1]["prompt"]
+    assert "Fix from the previous attempt" not in gens[0]["prompt"]
+    assert image["image"]["template"] == "sheet" and image["image"]["attempts"] == 2
+
+
+@pytest.mark.asyncio
+async def test_library_delete_to_kol_and_import(api):
+    module, client, respond, calls = api
+    png = (module.DATA / "uploads" / "bag.jpg").read_bytes()
+    async with client:
+        r = await client.post("/api/images/import", files=[("file", ("tui.jpg", png, "image/jpeg"))])
+        assert r.status_code == 200, r.text
+        [entry] = r.json()
+        assert entry["template"] == "import" and (module.DATA / "images" / f"{entry['id']}.png").is_file()
+        kol = await client.post(f"/api/images/{entry['id']}/to-kol", json={"name": "Linh"})
+        assert kol.status_code == 200, kol.text
+        assert kol.json()["name"] == "Linh" and (await client.get("/api/kols")).json()[0]["id"] == kol.json()["id"]
+        assert (module.DATA / kol.json()["image"].removeprefix("/files/")).is_file()
+        assert (await client.delete(f"/api/images/{entry['id']}")).status_code == 200
+        assert (await client.get("/api/images")).json() == []
+        assert (await client.delete(f"/api/images/{entry['id']}")).status_code == 404
+        assert (await client.get("/api/images/jobs/0123456789/events")).status_code == 404
+    assert not (module.DATA / "images" / f"{entry['id']}.png").exists()
