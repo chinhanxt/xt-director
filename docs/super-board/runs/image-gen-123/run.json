@@ -1,0 +1,97 @@
+{
+ "sheet": {
+  "template": "sheet",
+  "summary_vi": "Tạo bảng nhân vật nhiều góc giữ đúng gương mặt, tóc đen dài và bộ trang phục áo hoa kèm cardigan kem của cô gái ở ảnh 1.",
+  "roles": [
+   {
+    "n": 1,
+    "role": "char",
+    "take": "cô gái trẻ châu Á tóc đen dài thẳng, đường nét thanh tú và trang điểm tự nhiên nhẹ nhàng: giữ mặt, tóc, màu da, vóc dáng; người duy nhất trong ảnh"
+   }
+  ],
+  "prompt": "Reference image 1 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (young East Asian woman with long straight black hair, delicate facial features, and subtle natural makeup); this is the only person in the result.\nCharacter design reference sheet of the person from reference image 1, photorealistic, plain light grey seamless background, soft even studio light, no harsh shadows. Identity anchor: same face, facial structure, hairstyle, hair color, skin tone, makeup and body proportions in every panel; same outfit (floral sweetheart bustier top, cream knit cardigan, matching cream A-line skirt, and neutral low heels) in every panel; do not beautify, slim or change age. Top row, full body, equal height, feet on the same baseline: FRONT, PROFILE, THREE-QUARTER, BACK, A-POSE. Right column: face close-up, three-quarter face, profile face. Bottom strip: detail crops of floral bustier top with knit cardigan, cream skirt, hand, neutral low heels. Neutral standing pose, arms relaxed, calm neutral expression. Each panel has one small uppercase label printed once under it; no other text.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 16:9.",
+  "prompt_seconds": 20.7,
+  "generate_seconds": 89.7,
+  "total_seconds": 651.3,
+  "size": [
+   1376,
+   768
+  ],
+  "attempts": 1,
+  "pass": true,
+  "checks": [
+   {
+    "n": 0,
+    "role": "chung",
+    "ok": true,
+    "note": "Bố cục bảng nhân vật đúng mẫu 12 ô, tỉ lệ 16:9 chuẩn, tay và mặt tự nhiên không méo, nhãn in hoa rõ ràng dưới mỗi ô, không có chữ hay watermark lạ."
+   },
+   {
+    "n": 1,
+    "role": "char",
+    "ok": true,
+    "note": "Khuôn mặt, sống mũi, mắt, tóc đen dài, màu da, vóc dáng và độ tuổi đồng nhất ở mọi góc nhìn và khớp hoàn toàn với ref-1."
+   }
+  ],
+  "model": "gemini-3.8-flash-high"
+ },
+ "combo": {
+  "template": "combo",
+  "summary_vi": "Giữ mặt và vóc dáng ảnh 1 · mặc áo corset satin và quần tây sọc ảnh 2 · đeo lắc tay charm ảnh 3 ở cổ tay trái · chụp toàn thân trong studio sáng.",
+  "roles": [
+   {
+    "n": 1,
+    "role": "char",
+    "take": "cô gái trẻ Đông Á tóc đen dài thẳng: giữ mặt, tóc, màu da, vóc dáng; người duy nhất trong ảnh"
+   },
+   {
+    "n": 2,
+    "role": "outfit",
+    "mode": "worn",
+    "take": "áo corset satin xanh bạc hà và quần tây kẻ sọc xám: người khác mặc: chỉ lấy đồ, bỏ mặt và dáng người đó"
+   },
+   {
+    "n": 3,
+    "role": "acc",
+    "take": "lắc tay bạc gắn charm: đeo / cầm đúng công năng, đúng chỗ, đủ số lượng"
+   }
+  ],
+  "prompt": "Reference image 1 = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape (young East Asian woman with long straight black hair); this is the only person in the result.\nReference image 2 = outfit worn by another person: take only the clothes (sage green satin corset top and grey pinstripe trousers), ignore the wearer's face, hair, skin and body; that person must not appear in the result.\nReference image 3 = accessory: the silver charm bracelet with hanging charms, worn or held the way it is meant to be used, correct size and placement on the body, same color and material; include every accessory listed.\nOne photorealistic full-body photo of the character from reference image 1, the only person in the frame.\nShe wears the sage green satin corset top with thin straps and the dark grey pinstripe trousers from reference image 2, fitted naturally with real fabric folds.\nAccessories: the silver charm bracelet from reference image 3 on her left wrist, clearly visible and in sharp focus.\nSetting: bright minimalist photo studio with seamless neutral backdrop, soft daylight-balanced illumination, gentle contact shadow on the ground.\nPose: natural relaxed standing pose, left arm slightly angled forward to showcase the bracelet, subtle warm smile facing the camera.\nCamera: 50mm lens feel at chest height, shallow depth of field, face, garments and bracelet all in crisp sharp focus.\nPhotorealistic unless the template says otherwise, natural realistic skin texture, natural hands with five fingers, correct anatomy.\nNo watermark, no signature, no extra logos or brand names that are not in the reference images, no random text.\nKeep every product, garment and accessory identical to its reference image; do not redesign, recolor or simplify them.\nAspect ratio 9:16.",
+  "prompt_seconds": 37.6,
+  "generate_seconds": 147.8,
+  "total_seconds": 546.1,
+  "size": [
+   768,
+   1376
+  ],
+  "attempts": 1,
+  "pass": true,
+  "checks": [
+   {
+    "n": 0,
+    "role": "chung",
+    "ok": true,
+    "note": "Khuôn mặt cân đối, hai bàn tay đủ 5 ngón tự nhiên không méo, không có watermark hay chữ lạ, tỷ lệ khung hình 9:16 chuẩn."
+   },
+   {
+    "n": 1,
+    "role": "char",
+    "ok": true,
+    "note": "Khuôn mặt, mắt, nụ cười, làn da và mái tóc đen dài thẳng trùng khớp chính xác với nhân vật ở ảnh ref-1."
+   },
+   {
+    "n": 2,
+    "role": "outfit",
+    "ok": true,
+    "note": "Áo corset lụa satin xanh xô thơm có đường may gọng định hình và quần tây xám kẻ sọc khớp hoàn toàn mẫu; không bị lẫn người mẫu ở ảnh ref-2."
+   },
+   {
+    "n": 3,
+    "role": "acc",
+    "ok": true,
+    "note": "Vòng tay charm bạc có các charm treo lủng lẳng đúng mẫu, kích thước hợp lý và đeo đúng vị trí cổ tay."
+   }
+  ],
+  "model": "gemini-3.8-flash-high"
+ }
+}

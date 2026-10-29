@@ -35,6 +35,7 @@ from project_names import display_name, short_title
 from script_templates import create_router as script_router
 from flow_import import create_router as flow_import_router
 from post_render import create_router as post_router
+from image_gen import create_router as image_router
 from post_agent import warm_all as post_agent_warm
 from video_references import VideoReferences
 from publishing import Publishing
@@ -425,6 +426,7 @@ app.include_router(script_router(DATA))
 flow_import = flow_import_router(db, save_db, OUT, rel, new_id, now, log, step_assemble, absf=absf)
 app.include_router(flow_import)
 app.include_router(post_router(DATA, assemble, probe_duration, rel, absf))
+app.include_router(image_router(DATA, lambda src, name: kol_from_image(src, name)))
 app.mount("/files", StaticFiles(directory=DATA), name="files")
 
 
@@ -575,6 +577,16 @@ async def list_kols():
 async def add_kol(name: str = Form(...), file: UploadFile = File(...)):
     path = await save_upload(file, "kol")
     kol = {"id": new_id(), "name": name.strip() or "KOL", "image": rel(path), "media_id": None, "created": now()}
+    db["kols"].insert(0, kol)
+    save_db()
+    return kol
+
+
+def kol_from_image(src: Path, name: str) -> dict:
+    """Kho ảnh (#123): chép ảnh vào thư viện KOL (chạy trong thread)."""
+    dst = UPLOADS / f"kol_{new_id()}.jpg"
+    normalize_image(src, dst)
+    kol = {"id": new_id(), "name": name.strip() or "KOL", "image": rel(dst), "media_id": None, "created": now()}
     db["kols"].insert(0, kol)
     save_db()
     return kol
