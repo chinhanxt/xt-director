@@ -3,7 +3,8 @@ id: flat
 name: Flat lay
 group: san-pham
 aspect: 4:5
-needs: outfit, acc
+needs: outfit:3, acc:4
+optional: bg:1
 desc: Trải phẳng trang phục và phụ kiện, chụp từ trên xuống, sắp gọn gàng trên nền vải.
 ---
 # Flat lay (chụp từ trên xuống)

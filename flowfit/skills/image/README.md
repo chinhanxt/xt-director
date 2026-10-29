@@ -6,31 +6,33 @@ Dùng cho dịch vụ tạo ảnh bằng agy (`flowfit/image_gen.py`, API `/api/
 |---|---|
 | `_base.md` | luật chung, câu gọi vai trò (`roles`, `roles-vi`), luật cuối prompt (`rules`), chế độ nhạy cảm, định dạng AI trả |
 | `_check.md` | tiêu chí tự kiểm sau mỗi ảnh |
-| 13 file mẫu | front matter `id, name, group, aspect, needs, desc` + cách viết cảnh + prompt mẫu tiếng Anh + lỗi hay gặp |
+| 13 file mẫu | front matter `id, name, group, aspect, needs, optional, desc` + cách viết cảnh + prompt mẫu tiếng Anh + lỗi hay gặp |
 
 ## 13 mẫu
 
-| id | Tên | Nhóm | Tỉ lệ | Bắt buộc |
-|---|---|---|---|---|
-| combo | Kết hợp nhiều ảnh | video | 9:16 | char |
-| sheet | Bảng nhân vật nhiều góc | video | 16:9 | char |
-| look | Người mẫu mặc sản phẩm | video | 4:5 | char, outfit |
-| thumb | Ảnh bìa video | video | 9:16 | char, prod |
-| frame | Khung đầu cho clip | video | 9:16 | char |
-| bg | Bối cảnh mới | video | 9:16 | char, bg |
-| psheet | Bảng sản phẩm nhiều góc | san-pham | 16:9 | prod |
-| studio | Ảnh sản phẩm studio | san-pham | 1:1 | prod |
-| flat | Flat lay | san-pham | 4:5 | outfit, acc |
-| detail | Cận chất liệu / chi tiết | san-pham | 1:1 | prod |
-| poster | Poster bán hàng | quang-cao | 4:5 | prod |
-| banner | Banner khuyến mãi | quang-cao | 16:9 | prod |
-| info | Infographic tính năng | quang-cao | 1:1 | prod |
+| id | Tên | Nhóm | Tỉ lệ | Bắt buộc | Tùy chọn |
+|---|---|---|---|---|---|
+| combo | Kết hợp nhiều ảnh | video | 9:16 | char:1 | outfit:3, prod:2, acc:4, bg:2 |
+| sheet | Bảng nhân vật nhiều góc | video | 16:9 | char:1 | — |
+| look | Người mẫu mặc sản phẩm | video | 4:5 | char:1, outfit:3 | acc:4, bg:1 |
+| thumb | Ảnh bìa video | video | 9:16 | char:1, prod:2 | bg:1 |
+| frame | Khung đầu cho clip | video | 9:16 | char:1 | outfit:3, prod:2, bg:1 |
+| bg | Bối cảnh mới | video | 9:16 | char:1, bg:2 | — |
+| psheet | Bảng sản phẩm nhiều góc | san-pham | 16:9 | prod:2 | — |
+| studio | Ảnh sản phẩm studio | san-pham | 1:1 | prod:2 | bg:2 |
+| flat | Flat lay | san-pham | 4:5 | outfit:3, acc:4 | bg:1 |
+| detail | Cận chất liệu / chi tiết | san-pham | 1:1 | prod:2 | — |
+| poster | Poster bán hàng | quang-cao | 4:5 | prod:2 | char:1, bg:1 |
+| banner | Banner khuyến mãi | quang-cao | 16:9 | prod:2 | bg:1 |
+| info | Infographic tính năng | quang-cao | 1:1 | prod:1 | — |
 
 `banner` và `info` là 2 mẫu lấy cảm hứng từ awesome-gpt-image-2 ("Product Commerce Visual", "Infographic Engine").
 
 Vai trò ảnh: `char` nhân vật · `outfit` trang phục (`mode`: `product` ảnh đồ / `worn` người khác mặc) · `prod` sản phẩm · `acc` phụ kiện · `bg` bối cảnh / phong cách.
 
-Tự chọn mẫu khi không gửi `template`: có ≥ 2 vai trò và có nhân vật thì `combo`; chỉ nhân vật thì `sheet`; có sản phẩm thì `studio`; trang phục + phụ kiện thì `flat`.
+`needs` / `optional`: vai trò `vai-trò:số ảnh tối đa`, cách nhau bằng dấu phẩy. Tab Tạo ảnh chọn mẫu trước rồi chỉ hiện đúng các ô này (#134); API từ chối vai trò mẫu không dùng hoặc quá số ảnh.
+
+API gọi không gửi `template` (công cụ khác, không phải UI) thì tự chọn mẫu: có ≥ 2 vai trò và có nhân vật thì `combo`; chỉ nhân vật thì `sheet`; có sản phẩm thì `studio`; trang phục + phụ kiện thì `flat`.
 
 ## Nguồn và license
 

@@ -30,6 +30,7 @@ from post_edit import Events
 SKILLS = AI.SKILLS_DIR / 'image'
 ROLES = ('char', 'outfit', 'prod', 'acc', 'bg')
 ALIASES = {'character': 'char', 'product': 'prod', 'accessory': 'acc', 'background': 'bg', 'style': 'bg'}
+MAX_DEFAULT = {'char': 1, 'outfit': 3, 'prod': 2, 'acc': 4, 'bg': 2}  # số ảnh tối đa khi front matter không ghi
 ROLE_VI = {'char': 'Nhân vật', 'outfit': 'Trang phục', 'prod': 'Sản phẩm', 'acc': 'Phụ kiện', 'bg': 'Bối cảnh'}
 DEFAULT_ITEM = {'char': 'as shown', 'outfit': 'garment', 'prod': 'product', 'acc': 'accessory', 'bg': 'reference scene'}
 ASPECTS = ('16:9', '9:16', '1:1', '4:5', '3:4', '2:3', '3:2')
@@ -65,7 +66,18 @@ def _parse(path: Path) -> dict:
         if ':' in line:
             k, v = line.split(':', 1)
             meta[k.strip()] = v.strip()
-    meta['needs'] = [x.strip() for x in meta.get('needs', '').split(',') if x.strip()]
+    # needs / optional (#134): "char:1, outfit:3" = vai trò + số ảnh tối đa; Tạo ảnh chỉ hiện đúng các ô này
+    meta['max'] = {}
+    for key in ('needs', 'optional'):
+        roles = []
+        for part in (x.strip() for x in meta.get(key, '').split(',')):
+            if not part:
+                continue
+            role, _, n = part.partition(':')
+            role = role.strip()
+            roles.append(role)
+            meta['max'][role] = int(n) if n.strip().isdigit() else MAX_DEFAULT.get(role, 1)
+        meta[key] = roles
     meta['body'] = m.group(2).strip()
     return meta
 
@@ -170,6 +182,13 @@ def plan(data: Path, body: PromptIn) -> tuple[dict, list[dict], str]:
     missing = [r for r in tpl['needs'] if r not in roles]
     if missing:
         raise HTTPException(422, f"Mẫu «{tpl['name']}» cần ảnh {', '.join(ROLE_VI[r] for r in missing)}")
+    if body.template:  # UI chọn mẫu trước (#134): chỉ nhận vai trò mẫu dùng, không quá số ảnh tối đa
+        unused = [r for r in ROLES if r in roles and r not in tpl['max']]
+        if unused:
+            raise HTTPException(422, f"Mẫu «{tpl['name']}» không dùng ảnh {', '.join(ROLE_VI[r] for r in unused)}")
+        for r, n in tpl['max'].items():
+            if sum(i['role'] == r for i in inputs) > n:
+                raise HTTPException(422, f"Mẫu «{tpl['name']}» nhận tối đa {n} ảnh {ROLE_VI[r]}")
     aspect = body.aspect or tpl.get('aspect') or '1:1'
     if aspect not in ASPECTS:
         raise HTTPException(422, f'Tỉ lệ «{aspect}» không hỗ trợ (chọn {", ".join(ASPECTS)})')
@@ -500,7 +519,7 @@ def create_router(data: Path, add_kol: Callable[[Path, str], dict]) -> APIRouter
 
     @router.get('/templates')
     async def templates():
-        return [{k: t.get(k) for k in ('id', 'name', 'group', 'aspect', 'needs', 'desc')} for t in load_templates()]
+        return [{k: t.get(k) for k in ('id', 'name', 'group', 'aspect', 'needs', 'optional', 'max', 'desc')} for t in load_templates()]
 
     @router.post('/prompt')
     async def prompt(body: PromptIn):

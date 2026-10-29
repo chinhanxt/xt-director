@@ -1,4 +1,4 @@
-// e2e #124: tab Tạo ảnh theo mockup 10–10f. App thật (server + Chrome headless, CDP) với FlowFit giả theo hợp đồng
+// e2e #124: tab Tạo ảnh theo mockup 10–10f. #134: chọn mẫu trước (ảnh mẫu thật), rồi chỉ hiện ô ảnh mẫu đó dùng. App thật (server + Chrome headless, CDP) với FlowFit giả theo hợp đồng
 // flowfit/image_gen.py: /api/images/templates (đọc 13 mẫu thật), /prompt, /jobs + SSE /events, kho ảnh, /uploads, /kols.
 // Không gọi agy, không Muse. Chạy: node test/e2e/image-gen-ui.e2e.js [thư-mục-ảnh]   (có thư mục: chụp 124-*.png)
 const assert = require("node:assert");
@@ -29,7 +29,15 @@ function templates() {
     .map((f) => {
       const head = fs.readFileSync(path.join(dir, f), "utf8").match(/^---\n([\s\S]*?)\n---/)[1];
       const meta = Object.fromEntries(head.split("\n").filter((l) => l.includes(":")).map((l) => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()]));
-      return { id: meta.id, name: meta.name, group: meta.group, aspect: meta.aspect, needs: meta.needs.split(",").map((x) => x.trim()), desc: meta.desc };
+      // needs / optional "char:1, outfit:3" như image_gen._parse (#134)
+      const max = {};
+      const roles = (v) =>
+        String(v || "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => {
+          const [k, n] = x.split(":");
+          max[k.trim()] = Number(n) || 1;
+          return k.trim();
+        });
+      return { id: meta.id, name: meta.name, group: meta.group, aspect: meta.aspect, needs: roles(meta.needs), optional: roles(meta.optional), max, desc: meta.desc };
     });
 }
 
@@ -320,7 +328,7 @@ async function main() {
       await waitFor(`document.readyState==='complete' && window.ImageGen && window.EmBongUI`);
       await ev(`document.documentElement.dataset.theme='dark'`);
       await ev(`document.querySelector('.nav-item[data-view="image"]').click()`);
-      await waitFor(`document.querySelectorAll('#igTpl .tcard, #igTpl .tchip').length && document.querySelectorAll('#igLibGrid .gi').length`);
+      await waitFor(`document.querySelectorAll('#igTpl .tcard').length && document.querySelectorAll('#igLibGrid .gi').length`);
     };
     // thả file thật (DataTransfer) vào ô vai trò, như kéo từ máy
     const dropFile = (role, url, name) =>
@@ -332,22 +340,57 @@ async function main() {
     await waitFor(`document.readyState==='complete'`);
     await ev(`localStorage.clear()`);
 
-    await check("sidebar: Tạo ảnh giữa Kịch bản AI và Hậu kỳ; mở tab: 5 ô vai trò, 13 mẫu chia 3 nhóm, kho có ảnh", async () => {
+    const zonesNow = () => ev(`return [...document.querySelectorAll('#igZones .zone')].map(z=>z.dataset.zone+':'+z.querySelector('.zc').textContent+(z.querySelector('.req')?':bắt buộc':''))`);
+    const goState = () => ev(`const b=document.querySelector('#igGo'); return {disabled:b.disabled, title:b.title}`);
+    const pickTpl = async (id) => {
+      const g = await ev(`return document.querySelector('#igTpl [data-tpl="${id}"]') ? '' : (window.ImageGen?.state?.byId?.${id}?.group || '')`);
+      if (g) await ev(`document.querySelector('#igTpl [data-tpl-tab="${g}"]').click()`);
+      if (!(await ev(`return Boolean(document.querySelector('#igTpl [data-tpl="${id}"]'))`))) {
+        for (const tab of ["video", "san-pham", "quang-cao"]) {
+          await ev(`document.querySelector('#igTpl [data-tpl-tab="${tab}"]').click()`);
+          if (await ev(`return Boolean(document.querySelector('#igTpl [data-tpl="${id}"]'))`)) break;
+        }
+      }
+      await ev(`document.querySelector('#igTpl [data-tpl="${id}"]').click()`);
+      await waitFor(`document.querySelector('#igTpl .tcard.on')?.dataset.tpl==='${id}'`);
+    };
+    const toasts = () => ev(`return [...document.querySelectorAll('#toastContainer .toast')].map(t=>t.textContent.trim())`);
+
+    await check("sidebar: Tạo ảnh giữa Kịch bản AI và Hậu kỳ; bước 1 Chọn mẫu: 13 mẫu ảnh thật chia 3 nhóm, chưa có ô ảnh, nút Tạo ảnh mờ", async () => {
       await open();
       const s = await ev(`return {nav:[...document.querySelectorAll('.side-nav .nav-item')].slice(0,4).map(b=>b.querySelector('.nav-label').textContent),
-        zones:[...document.querySelectorAll('#igZones .zone')].map(z=>z.dataset.zone+':'+z.querySelector('.zc').textContent),
+        steps:[...document.querySelectorAll('#igBody .sec-hd')].slice(0,3).map(h=>h.querySelector('.stepn')?.textContent+' '+h.querySelector('.stepn')?.nextSibling.textContent.trim()),
+        zones:document.querySelectorAll('#igZones .zone').length, hidden:document.querySelector('#igZones').classList.contains('hidden'), hint:document.querySelector('#igHint').textContent.trim(),
         tabs:[...document.querySelectorAll('#igTpl [data-tpl-tab]')].map(b=>b.textContent), all:document.querySelector('#igTpl [data-open-picker]').textContent.trim(),
+        cards:[...document.querySelectorAll('#igTpl .tcard')].map(c=>c.dataset.tpl), imgs:[...document.querySelectorAll('#igTpl .tcard .pv.shot img')].map(i=>i.getAttribute('src')),
         gi:document.querySelectorAll('#igLibGrid .gi').length, total:document.querySelector('#igStTotal').textContent, active:document.querySelector('#view-image').classList.contains('active')}`);
       assert.deepStrictEqual(s.nav, ["Sản xuất", "Kịch bản AI", "Tạo ảnh", "Hậu kỳ"]);
-      assert.deepStrictEqual(s.zones, ["char:0/1", "outfit:0/3", "prod:0/2", "acc:0/4", "bg:0/2"]);
+      assert.deepStrictEqual(s.steps, ["1 Chọn mẫu", "2 Ảnh đầu vào", "3 Mô tả thêm"]);
+      assert.strictEqual(s.zones, 0);
+      assert.ok(s.hidden);
+      assert.match(s.hint, /Chọn mẫu ở bước 1/);
       assert.deepStrictEqual(s.tabs, ["Cho video", "Sản phẩm", "Quảng cáo"]);
       assert.strictEqual(s.all, "Tất cả 13");
+      assert.deepStrictEqual(s.cards, ["combo", "sheet", "look", "thumb", "frame", "bg"]);
+      assert.deepStrictEqual(s.imgs, s.cards.map((id) => `/assets/thumbs/img-${id}.webp`));
+      // ảnh mẫu tải được thật (không vỡ ảnh)
+      await waitFor(`[...document.querySelectorAll('#igTpl .tcard .pv.shot img')].every(i=>i.complete && i.naturalWidth>100)`);
+      assert.deepStrictEqual(await goState(), { disabled: true, title: "Chọn mẫu ảnh ở bước 1" });
       assert.strictEqual(s.gi, 9);
       assert.strictEqual(s.total, "9");
       assert.ok(s.active);
+      await shot("134-tao-anh-buoc-1-chon-mau.png");
     });
 
-    await check("KOL: chọn chân dung Linh vào ô Nhân vật → mẫu Bảng nhân vật, /prompt gửi 1 ảnh char, bảng vai trò Ảnh 1 · Nhân vật (10)", async () => {
+    await check("chọn Bảng nhân vật nhiều góc: chỉ có ô Nhân vật (bắt buộc, cần 1 ảnh); nút Tạo ảnh mờ tới khi có ảnh", async () => {
+      await pickTpl("sheet");
+      assert.deepStrictEqual(await zonesNow(), ["char:0/1:bắt buộc"]);
+      assert.match(await ev(`return document.querySelector('#igZones [data-zone="char"] small').textContent`), /bắt buộc · cần 1 ảnh/);
+      assert.deepStrictEqual(await goState(), { disabled: true, title: "Thêm ảnh đầu vào" });
+      assert.ok(await ev(`return !document.querySelector('#igSrcBtns').classList.contains('hidden')`));
+    });
+
+    await check("KOL: chọn chân dung Linh vào ô Nhân vật → /prompt gửi 1 ảnh char mẫu Bảng nhân vật, bảng vai trò Ảnh 1 · Nhân vật (10)", async () => {
       await ev(`document.querySelector('.sec-hd [data-src="kol"]').click()`);
       await waitFor(`document.querySelector('#igOverlay [data-pick="k:k1"]')`);
       await ev(`document.querySelector('#igOverlay [data-pick="k:k1"]').click()`);
@@ -361,6 +404,7 @@ async function main() {
       assert.match(s.row, /^Ảnh 1 Nhân vật giữ mặt/);
       assert.match(s.txt, /^Reference image 1 = char/);
       assert.strictEqual(s.ratio, "16:9");
+      assert.strictEqual((await goState()).disabled, false);
       await ev(`document.querySelector('#igNum [data-count="4"]').click()`);
       await shot("124-app-10.png");
     });
@@ -420,9 +464,13 @@ async function main() {
       await ev(`document.querySelector('#igOverlay .tp-foot .btn-ghost').click()`);
     });
 
-    await check("thả 4 ảnh vào 4 ô → /prompt gửi inputs đúng vai trò + thứ tự; mẫu tự thành Kết hợp kèm Đổi mẫu; bảng vai trò đúng (10f)", async () => {
+    await check("chọn Kết hợp nhiều ảnh: đủ 5 ô; thả 4 ảnh → /prompt gửi inputs đúng vai trò + thứ tự; bảng vai trò đúng (10f)", async () => {
       await ev(`document.querySelector('#igZones [data-rm="char"]').click()`);
       await ev(`document.querySelector('#igNum [data-count="2"]').click()`);
+      await pickTpl("combo");
+      assert.deepStrictEqual(await zonesNow(), ["char:0/1:bắt buộc", "outfit:0/3", "prod:0/2", "acc:0/4", "bg:0/2"]);
+      assert.deepStrictEqual(await goState(), { disabled: true, title: "Thêm ảnh đầu vào" });
+      await shot("134-tao-anh-buoc-2-o-dau-vao.png");
       const n0 = calls("upload").length;
       await dropFile("acc", "/flowfit/files/images/" + fake.lib.find((x) => x.summary_vi === "Áo cúp hoa · chi tiết").id + ".png", "bong-tai.png");
       await dropFile("prod", "/flowfit/files/images/" + fake.lib.find((x) => x.summary_vi === "Linh · cận mặt").id + ".png", "tui.png");
@@ -437,15 +485,12 @@ async function main() {
       assert.deepStrictEqual(p.body.inputs.map((x) => [x.role, x.mode || ""]), [["char", ""], ["outfit", "worn"], ["prod", ""], ["acc", ""]]);
       assert.deepStrictEqual(p.body.inputs.map((x) => x.path.startsWith("/files/uploads/")), [true, true, true, true]);
       assert.strictEqual(p.body.count, 2);
-      const s = await ev(`return {chip:document.querySelector('#igTpl .tchip')?.textContent.trim(), change:document.querySelector('#igTpl [data-open-picker]').textContent.trim(),
-        nums:[...document.querySelectorAll('#igZones .th .no')].map(x=>x.textContent).join(','), rows:[...document.querySelectorAll('#igAipBody .mrow')].map(r=>r.querySelector('.mn').textContent+' '+r.querySelector('.role').textContent),
+      const s = await ev(`return {nums:[...document.querySelectorAll('#igZones .th .no')].map(x=>x.textContent).join(','), rows:[...document.querySelectorAll('#igAipBody .mrow')].map(r=>r.querySelector('.mn').textContent+' '+r.querySelector('.role').textContent),
         worn:document.querySelectorAll('#igAipBody .mrow')[1].querySelector('.mw').textContent, hint:document.querySelector('#igHint').textContent, ratio:document.querySelector('#igRatio .is-active').textContent}`);
-      assert.strictEqual(s.chip, "Kết hợp nhiều ảnh");
-      assert.strictEqual(s.change, "Đổi mẫu");
       assert.strictEqual(s.nums, "1,2,3,4");
       assert.deepStrictEqual(s.rows, ["Ảnh 1 Nhân vật", "Ảnh 2 Trang phục", "Ảnh 3 Sản phẩm", "Ảnh 4 Phụ kiện"]);
       assert.match(s.worn, /chỉ lấy đồ/);
-      assert.match(s.hint, /Có 4 ô đã điền/);
+      assert.match(s.hint, /Đủ ảnh bắt buộc cho mẫu Kết hợp nhiều ảnh/);
       assert.strictEqual(s.ratio, "9:16");
     });
 
@@ -472,6 +517,29 @@ async function main() {
       assert.strictEqual(s.gi, 15);
       await ev(`document.querySelector('#igBody').scrollTop=0`);
       await shot("124-app-10f.png");
+    });
+
+    await check("đổi mẫu giữ ảnh ô trùng vai trò, báo ảnh bị bỏ; mẫu thiếu ô bắt buộc thì nút Tạo ảnh mờ; không tự đổi mẫu", async () => {
+      await ev(`document.querySelector('#toastContainer').innerHTML=''`);
+      const charPath = await ev(`return window.ImageGen.state.zones.char[0].path`);
+      await pickTpl("sheet");
+      assert.deepStrictEqual(await zonesNow(), ["char:1/1:bắt buộc"]);
+      assert.strictEqual(await ev(`return window.ImageGen.state.zones.char[0].path`), charPath);
+      assert.ok((await toasts()).includes("Mẫu này không dùng ảnh trang phục, sản phẩm, phụ kiện, đã bỏ ra"), JSON.stringify(await toasts()));
+      assert.strictEqual((await goState()).disabled, false);
+      await waitFor(`document.querySelectorAll('#igAipBody .mrow').length===1`);
+      assert.strictEqual(calls("prompt").at(-1).body.template, "sheet");
+      assert.deepStrictEqual(calls("prompt").at(-1).body.inputs.map((x) => x.role), ["char"]);
+      await pickTpl("look");
+      assert.deepStrictEqual(await zonesNow(), ["char:1/1:bắt buộc", "outfit:0/3:bắt buộc", "acc:0/4", "bg:0/1"]);
+      assert.deepStrictEqual(await goState(), { disabled: true, title: "Mẫu Người mẫu mặc sản phẩm cần ảnh Trang phục" });
+      // thêm ảnh không đổi mẫu (bỏ autoTemplate)
+      await dropFile("acc", "/flowfit/files/uploads/kol_linh.jpg", "kinh.jpg");
+      await waitFor(`document.querySelectorAll('#igZones [data-zone="acc"] .th').length===1`);
+      assert.strictEqual(await ev(`return document.querySelector('#igTpl .tcard.on').dataset.tpl`), "look");
+      assert.strictEqual((await goState()).disabled, true);
+      await pickTpl("sheet");
+      assert.deepStrictEqual(await zonesNow(), ["char:1/1:bắt buộc"]);
     });
 
     await check("Lưu vào KOL và Xóa gọi đúng API; Dừng gọi DELETE /jobs/{id}", async () => {

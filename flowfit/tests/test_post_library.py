@@ -141,3 +141,36 @@ def test_library_brief_lists_items_in_both_prompts_and_stays_small():
     assert 'K16' not in brief and len(brief) < 3500
     assert brief in post_agent.build_prompt([{'role': 'user', 'text': 'thêm hook'}], '', 1, '')
     assert brief in skill_router.light_prompt('thêm hook', [], {}, post_agent.OPS_SPEC)
+
+
+THUMBS = ROOT.parent / 'desktop' / 'assets' / 'thumbs'
+
+
+def test_library_tiles_have_real_small_thumbnails():
+    """#134: Mẫu, Chuyển cảnh, Hiệu ứng, Hook H01–H08 có ảnh mẫu thật (make_thumbs.py), ≤ 80 KB; chuyển cảnh / hiệu
+    ứng thêm webp động khi rê chuột."""
+    def wants(it):
+        return it['tab'] in ('mau', 'chuyen', 'hieu-ung') or (it['tab'] == 'chu' and it.get('group') == 'Hook')
+    items = [it for it in LIB['items'] if wants(it)]
+    assert len([it for it in items if it['tab'] == 'mau']) == 13
+    assert len([it for it in items if it['tab'] == 'chu']) == 8
+    for it in items:
+        assert it.get('thumb') == f"{it['id']}.jpg", it['id']
+        files = [it['thumb']] + ([it['anim']] if it['tab'] in ('chuyen', 'hieu-ung') else [])
+        if it['tab'] in ('chuyen', 'hieu-ung'):
+            assert it.get('anim') == f"{it['id']}.webp", it['id']
+        for name in files:
+            f = THUMBS / name
+            assert f.is_file(), name
+            assert 1000 < f.stat().st_size <= 80_000, (name, f.stat().st_size)
+    for it in LIB['items']:
+        if not wants(it):
+            assert 'thumb' not in it, it['id']
+
+
+def test_image_templates_have_real_small_thumbnails():
+    import image_gen
+    for t in image_gen.load_templates():
+        f = THUMBS / f"img-{t['id']}.webp"
+        assert f.is_file(), f.name
+        assert 1000 < f.stat().st_size <= 80_000, (f.name, f.stat().st_size)

@@ -3,7 +3,8 @@ id: psheet
 name: Bảng sản phẩm nhiều góc
 group: san-pham
 aspect: 16:9
-needs: prod
+needs: prod:2
+optional:
 desc: Sản phẩm xoay 4 góc trên nền trơn, cùng tỉ lệ, có cận logo; giữ sản phẩm đồng nhất giữa các clip.
 ---
 # Bảng sản phẩm nhiều góc

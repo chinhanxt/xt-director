@@ -3,7 +3,8 @@ id: thumb
 name: Ảnh bìa video
 group: video
 aspect: 9:16
-needs: char, prod
+needs: char:1, prod:2
+optional: bg:1
 desc: Mặt cảm xúc rõ, sản phẩm nổi bật, chừa chỗ cho tiêu đề lớn.
 ---
 # Ảnh bìa video (thumbnail 9:16)

@@ -3,7 +3,8 @@ id: info
 name: Infographic tính năng
 group: quang-cao
 aspect: 1:1
-needs: prod
+needs: prod:1
+optional:
 desc: Sản phẩm ở giữa, đường chỉ tới 3–4 điểm nổi bật. Lấy cảm hứng từ Infographic Engine của awesome-gpt-image-2.
 ---
 # Infographic tính năng

@@ -3,7 +3,8 @@ id: banner
 name: Banner khuyến mãi
 group: quang-cao
 aspect: 16:9
-needs: prod
+needs: prod:2
+optional: bg:1
 desc: Banner ngang cho cửa hàng, sàn TMĐT; sản phẩm một bên, chữ một bên. Lấy cảm hứng từ Product Commerce Visual của awesome-gpt-image-2.
 ---
 # Banner khuyến mãi (16:9)
