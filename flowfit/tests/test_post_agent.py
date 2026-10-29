@@ -91,6 +91,12 @@ def api(server, fakes, tmp_path):  # noqa: F811
     with TestClient(make_app(server)) as client:
         edit_id = new_edit(client)
         assert client.post(f'/api/post/edits/{edit_id}/ops', json={'ops': [{'op': 'clip.add', 'src': str(a)}]}).is_success
+        # #140: app thật phân tích ngầm ngay lúc thêm clip; test bắt đầu từ lúc phân tích đã xong
+        assert client.post(f'/api/post/edits/{edit_id}/analyze').is_success
+        for _ in range(200):
+            if any(e['event'] == 'done' and e['data'].get('analysis') for e in events(server, edit_id)):
+                break
+            time.sleep(0.02)
         yield client, server, edit_id
 
 
@@ -118,7 +124,6 @@ def test_chat_applies_ops_in_order_without_any_render_or_qc(api, fakes):
     kinds = [e['event'] for e in evs if e['event'] != 'op' or e['data']['rev'] > 1]  # bỏ op clip.add lúc dựng test
     first = {k: kinds.index(k) for k in ('step', 'say', 'op')}
     assert first['step'] < first['say'] < first['op']
-    assert evs[[e['event'] for e in evs].index('step')]['data']['text'].startswith('Đang chép lời')
     ops = [e['data']['op']['op'] for e in evs if e['event'] == 'op' and e['data']['rev'] > 1]
     assert ops == ['text.add', 'caption.from_words', 'fx.add', 'text.add']  # từng thao tác một, đúng thứ tự
     says = [e['data']['text'] for e in evs if e['event'] == 'say']
@@ -573,3 +578,98 @@ def test_pro_pass_join_change_after_captions_regroups_captions(api2, fakes):
     assert after['caption_style']['style'] == 'K03'  # giữ kiểu
     last = lambda e: e['captions'][-1]['words'][-1]['t0']  # noqa: E731 — chữ cuối nằm ở clip 2
     assert last(after) == pytest.approx(last(before) + 0.25, abs=0.02)  # bỏ mờ chéo 0,25 s của noi-fade
+
+
+@pytest.fixture
+def gated(server, fakes, monkeypatch, tmp_path):  # noqa: F811
+    """#140: phân tích ngầm bật; Whisper giả chờ cổng `gate` để test thấy tin chat chạy trong lúc phân tích dở."""
+    import post_analyze
+    from post_edit import write_json
+    monkeypatch.setenv('POST_AUTO_ANALYZE', '1')
+    rec = {'gate': threading.Event(), 'calls': []}
+
+    def analyze_edit(sources, srcs, path, say):
+        rec['calls'].append(list(srcs))
+        assert rec['gate'].wait(10), 'cổng phân tích chưa mở'
+        result = {'clips': [{'index': i, 'src': s, 'hash': s, 'words': [
+            {'w': 'Xin', 't0': 0.1, 't1': 0.5}, {'w': 'chào', 't0': 0.6, 't1': 1.0}], 'segments': [], 'cuts': []}
+            for i, s in enumerate(srcs)]}
+        write_json(path, result)
+        return result
+    monkeypatch.setattr(post_analyze, 'analyze_edit', analyze_edit)
+    paths = [tmp_path / 'g1.mp4', tmp_path / 'g2.mp4']
+    clip(paths[0], 3.0, 'red')
+    clip(paths[1], 3.0, 'blue')
+    with TestClient(make_app(server)) as client:
+        eid = new_edit(client)
+        ops = [{'op': 'clip.add', 'src': str(p)} for p in paths]
+        assert client.post(f'/api/post/edits/{eid}/ops', json={'ops': ops}).is_success
+        yield client, server, eid, rec
+        rec['gate'].set()
+
+
+def test_clip_add_starts_background_analysis_and_join_chat_does_not_wait(gated, fakes):
+    """#140: clip.add tự chạy phân tích ngầm; "đổi chuyển cảnh sang mờ" áp ngay, "tạo phụ đề" chờ đúng job đó."""
+    client, server, eid, rec = gated
+    for _ in range(100):
+        if rec['calls']:
+            break
+        time.sleep(0.02)
+    assert len(rec['calls']) == 1 and len(rec['calls'][0]) == 2  # job tự chạy cho cả 2 clip, chưa ai gửi /analyze
+
+    fakes['replies'] = [reply('Đổi sang mờ.', [{'op': 'join.set', 'index': 0, 'type': 'fade'}])]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'đổi chuyển cảnh sang mờ'})
+    evs = wait_agent(server, eid)
+    assert evs[-1]['event'] == 'done', evs[-1]
+    assert not rec['gate'].is_set()  # áp xong khi phân tích vẫn đang chạy
+    assert client.get(f'/api/post/edits/{eid}').json()['joins'][0]['type'] == 'fade'
+    assert not (server.DATA / 'post' / eid / 'analysis.json').exists()
+    assert not any(e['event'] == 'step' and e['data']['text'].startswith('Đang chép lời') for e in evs)
+
+    fakes['replies'] = [reply('Thêm phụ đề.', [CAPS])]
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'tạo phụ đề'})
+    time.sleep(0.4)
+    evs = events(server, eid)
+    assert len([e for e in evs if e['event'] == 'done' and e['data'].get('agent')]) == 1  # tin hai đang chờ
+    assert any(e['event'] == 'step' and e['data']['text'].startswith('Đang chép lời') for e in evs)
+    assert len(fakes['agent']) == 1  # chưa gọi agent khi chưa có lời
+    rec['gate'].set()
+    evs = wait_agent(server, eid, 2)
+    assert evs[-1]['event'] == 'done', evs[-1]
+    assert ' '.join(c['text'] for c in client.get(f'/api/post/edits/{eid}').json()['captions']) == 'Xin chào Xin chào'
+    assert len(rec['calls']) == 1  # tin chat chờ đúng job đang chạy, không chạy lại
+    assert [e['data'].get('analysis') for e in evs if e['event'] == 'done'].count(True) == 1
+
+
+def test_third_clip_only_analyses_the_new_clip(server, monkeypatch, tmp_path):  # noqa: F811
+    """#140: thêm clip thứ 3 thì phân tích ngầm chỉ chạy Whisper cho clip mới, 2 clip cũ lấy từ cache (băm file)."""
+    import post_analyze
+    monkeypatch.setenv('POST_AUTO_ANALYZE', '1')
+    seen = []
+
+    def analyze(paths, say=lambda t: None):
+        seen.append([Path(p).name for p in paths])
+        return [{'words': [{'w': Path(p).stem, 't0': 0.1, 't1': 0.5}], 'segments': [], 'cuts': []} for p in paths]
+    monkeypatch.setattr(post_analyze, 'analyze', analyze)
+    paths = [tmp_path / f'c{i}.mp4' for i in range(3)]
+    for p, color in zip(paths, ('red', 'blue', 'green')):
+        clip(p, 2.0, color)
+
+    def settle(client, eid, n):
+        for _ in range(200):
+            if len(seen) >= n and not [t for t in asyncio.all_tasks(client.portal.call(asyncio.get_running_loop))
+                                       if 'analyze_loop' in repr(t)]:
+                return
+            time.sleep(0.02)
+        raise AssertionError(f'phân tích chưa xong: {seen}')
+
+    with TestClient(make_app(server)) as client:
+        r = client.post('/api/post/edits', json={'clips': [{'src': str(paths[0])}, {'src': str(paths[1])}]})
+        eid = r.json()['id']
+        settle(client, eid, 1)
+        assert seen == [['c0.mp4', 'c1.mp4']]  # tạo bản dựng có clip: tự phân tích
+        assert client.post(f'/api/post/edits/{eid}/ops', json={'ops': [{'op': 'clip.add', 'src': str(paths[2])}]}).is_success
+        settle(client, eid, 2)
+        assert seen == [['c0.mp4', 'c1.mp4'], ['c2.mp4']]
+        an = client.get(f'/api/post/edits/{eid}/analysis').json()
+        assert [c['words'][0]['w'] for c in an['clips']] == ['c0', 'c1', 'c2']

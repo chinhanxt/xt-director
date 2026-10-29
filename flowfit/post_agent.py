@@ -64,7 +64,23 @@ class Hooks:
     commit: Callable
     start_render: Callable
     start_analyze: Callable
+    analysed: Callable  # analysis.json đủ mọi clip hiện tại (#140)
     data: Path
+
+
+# #140: chỉ yêu cầu cần lời Whisper (phụ đề mới, cắt khoảng lặng / ngập ngừng) mới chờ phân tích ngầm xong;
+# nối / chuyển cảnh, hiệu ứng, nhạc, chữ có sẵn nội dung, đổi kiểu phụ đề đã có thì làm ngay
+SPEECH = re.compile(r'lặng|ngập ngừng|ậm ừ|nói vấp|lời thoại|chép lời|whisper')
+CAPTION = re.compile(r'phụ đề|caption|karaoke|(?<!\w)sub')
+
+
+class AnalysisFailed(Exception):
+    pass
+
+
+def needs_words(text: str, edit) -> bool:
+    low = text.lower()
+    return bool(SPEECH.search(low) or (CAPTION.search(low) and not edit.captions))
 
 
 class ChatIn(BaseModel):
@@ -388,7 +404,8 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
         """Bộ chọn skill: luật cứng → tìm theo nghĩa → model nhẹ. Trả {route, ids, light, ms}; route 'old' = cách cũ,
         'pro' = lượt dựng chuyên nghiệp (#121, luật cứng: bỏ qua tầng nghĩa + model nhẹ)."""
         edit, items, ms = h.load(edit_id), SR.recipes(), {}
-        analysis = json.loads((h.folder(edit_id) / 'analysis.json').read_text())
+        path = h.folder(edit_id) / 'analysis.json'
+        analysis = json.loads(path.read_text()) if path.is_file() else {'clips': []}  # #140: chưa phân tích xong
         t = time.perf_counter()
         forced = SR.hard_rules(analysis, edit.meta, edit.caption_style, clips=len(edit.clips))
         pro = SR.pro_pass(text, first)
@@ -455,13 +472,26 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
             out.append((OP.validate_python({'op': 'caption.from_words'}), {}))
         return out
 
-    async def direct(edit_id: str, light: dict, log) -> bool:
+    async def planned(edit_id: str, reply: dict, speech, regroup: bool = False) -> list[tuple]:
+        """expand + kiểm cả lô. Thao tác cần lời Whisper (caption.from_words) khi phân tích ngầm chưa xong: chờ đúng
+        job đó rồi kiểm lại, không trả lỗi cho agent (#140)."""
+        try:
+            pairs = expand(edit_id, reply, regroup)
+            h.plan(edit_id, [o for o, _ in pairs])
+            return pairs
+        except OpError as exc:
+            if 'chưa phân tích' not in str(exc) or h.analysed(edit_id):
+                raise
+        await speech()
+        pairs = expand(edit_id, reply, regroup)
+        h.plan(edit_id, [o for o, _ in pairs])
+        return pairs
+
+    async def direct(edit_id: str, light: dict, log, speech) -> bool:
         """Yêu cầu nhỏ: kiểm cả lô thao tác model nhẹ trả, áp, xuất bản cuối; không gọi model lớn. Sai → False."""
         try:
-            pairs = expand(edit_id, light)
+            pairs = await planned(edit_id, light, speech)
             ops = [o for o, _ in pairs]
-            if ops:
-                h.plan(edit_id, ops)
         except (AI.DirectorError, ValidationError, OpError) as exc:
             log.emit('step', {'text': f'Thao tác nhanh không hợp lệ, chuyển model lớn: {str(exc)[:200]}'})
             return False
@@ -491,22 +521,32 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                           'rounds': rounds, **extra})
 
     async def turn(edit_id: str, model: str, log):
-        """Một lượt agent: phân tích (nếu chưa) → kịch bản → áp (sai thì sửa, ≤ 3 lần). Không render, không QC trong lượt chat."""
+        """Một lượt agent: kịch bản → áp (sai thì sửa, ≤ 3 lần). Không render, không QC trong lượt chat.
+        Phân tích chạy ngầm (#140); chỉ chờ khi yêu cầu cần lời Whisper (phụ đề mới, cắt lặng, lượt chuyên nghiệp)."""
         folder = h.folder(edit_id)
         if not h.load(edit_id).clips:
             raise AI.DirectorError('Bản dựng chưa có clip nào')
-        if not (folder / 'analysis.json').is_file():
-            await finished(h.start_analyze(edit_id))
-            if not (folder / 'analysis.json').is_file():
-                raise AI.DirectorError('Phân tích bản dựng thất bại, xem lỗi phía trên')
+        h.start_analyze(edit_id, False)  # đang chạy thì dùng lại job đó; đủ rồi thì xong ngay
+
+        async def speech():
+            if h.analysed(edit_id):
+                return
+            log.emit('step', {'text': f'Đang chép lời {len(h.load(edit_id).clips)} clip…'})
+            await finished(h.start_analyze(edit_id, False))
+            if not h.analysed(edit_id):
+                raise AnalysisFailed('Phân tích bản dựng thất bại, xem lỗi phía trên')
+
         chat = read_chat(edit_id)
         text = next((m['text'] for m in reversed(chat) if m['role'] == 'user'), '')
-        sel = await select(edit_id, text, log, first=sum(m['role'] == 'user' for m in chat) == 1)
+        first = sum(m['role'] == 'user' for m in chat) == 1
+        if SR.pro_pass(text, first) or needs_words(text, h.load(edit_id)):
+            await speech()
+        sel = await select(edit_id, text, log, first=first)
         pro, checks = sel['route'] == 'pro', 0
         if pro:
             an = json.loads((folder / 'analysis.json').read_text())
             has_words = any(c.get('words') for c in an.get('clips', []))
-        if sel['route'] == 'direct' and await direct(edit_id, sel['light'], log):
+        if sel['route'] == 'direct' and await direct(edit_id, sel['light'], log, speech):
             stat(edit_id, text, sel, 'direct')
             return
         big = time.perf_counter()
@@ -525,9 +565,8 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 reply = AI.extract_json(answer)
                 if not isinstance(reply, dict) or not isinstance(reply.get('ops') or [], list):
                     raise AI.DirectorError('cần một object {"say", "use": [...], "ops": [...]}')
-                pairs = expand(edit_id, reply, regroup=pro)
+                pairs = await planned(edit_id, reply, speech, regroup=pro)  # kiểm cả lô: một thao tác sai thì không áp cái nào
                 ops = [o for o, _ in pairs]
-                h.plan(edit_id, ops)  # kiểm cả lô một lần: một thao tác sai thì không áp cái nào
             except (AI.DirectorError, ValidationError, OpError) as exc:
                 msg = str(exc)
                 if isinstance(exc, ValidationError):

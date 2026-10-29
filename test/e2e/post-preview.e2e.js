@@ -20,6 +20,7 @@ const GW = 270; // ảnh xám so điểm ảnh: 270×480 (¼ cỡ 1080×1920)
 const GH = 480;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 process.env.POST_HF_GPU ??= "0"; // render nháp 1 worker CPU: nhẹ máy
+process.env.POST_AUTO_ANALYZE ??= "0"; // #140: không chạy Whisper ngầm cùng lúc Chrome headless (1 việc nặng một lúc)
 
 function makeClip(file, seconds, color, freq) {
   execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=360x640:r=24:d=${seconds}`,
@@ -209,16 +210,17 @@ async function main() {
     await waitFor(`document.readyState==='complete' && window.PostAgent && window.PostTimeline && customElements.get('hyperframes-player')`);
     await sleep(500);
     let id = "";
-    await check("Hậu kỳ Hiện: một <hyperframes-player>, không còn Nháp sống / Bản render / Xem thử", async () => {
+    await check("Hậu kỳ Hiện: 2 <hyperframes-player> chồng nhau (#140, một #paLive đang hiện), không còn Nháp sống / Bản render / Xem thử", async () => {
       await ev(`document.querySelector('.nav-item[data-view="post"]').click()`);
       await waitFor(`document.querySelector('[data-open-row]')`);
       await ev(`document.querySelector('[data-open-row]').click()`); // #108: Nguồn · Mở luồng, vào thẳng timeline
       await waitFor(`document.querySelector('#postAgent').dataset.mode==='hien' && window.PostAgent.state.job`);
       id = await ev(`return window.PostAgent.state.job.id`);
       const s = await ev(`const h=document.querySelector('#paHien').innerText + document.querySelector('#postAgent .hk-top').innerText;
-        return {players:document.querySelectorAll('#paHien hyperframes-player').length, videos:document.querySelectorAll('#paHien .pa-player video').length,
+        return {players:document.querySelectorAll('#paHien hyperframes-player').length, front:document.querySelectorAll('#paHien #paLive').length,
+          quiet:[...document.querySelectorAll('#paHien hyperframes-player')].every(p=>p.getAttribute('assets-loading-ui')==='none'), videos:document.querySelectorAll('#paHien .pa-player video').length,
           live:/Nháp sống/.test(h), render:/Bản render/.test(h), xem:/Xem thử/.test(h), same:/Giống hệt bản xuất/.test(h), exp:Boolean(document.querySelector('#btnPaExport'))}`);
-      assert.deepStrictEqual(s, { players: 1, videos: 0, live: false, render: false, xem: false, same: true, exp: true });
+      assert.deepStrictEqual(s, { players: 2, front: 1, quiet: true, videos: 0, live: false, render: false, xem: false, same: true, exp: true });
     });
 
     // bản dựng mới của UI: áp đúng các op như bản đã render
@@ -276,6 +278,34 @@ async function main() {
       assert.ok(Math.abs(s.t - AT) <= 0.1 && Math.abs(s.head - AT) <= 0.1, JSON.stringify(s));
     });
 
+    await check("#140 áp op: không có thẻ loading của player, khung mới mờ chéo vào trên khung cũ, tua giữ ±0,1 s, vệt sáng mép khung lúc nạp", async () => {
+      await ev(`window.PostTimeline.seek(${AT})`);
+      await waitFor(`${P}.ready && Math.abs(${P}.currentTime-${AT})<=0.1`);
+      await sleep(300);
+      const swaps = await ev(`${P}.dataset.mark='old'; return ${TL}.swaps||0`);
+      await ev(`window.__pv={s:[]}; const loop=()=>{ const ps=[...document.querySelectorAll('#paPlayerCard hyperframes-player')];
+        window.__pv.s.push({card:ps.some(p=>Boolean(p.shadowRoot&&p.shadowRoot.querySelector('.hfp-visible'))),
+          streak:document.querySelector('#paPlayerCard .vframe').classList.contains('is-loading'),
+          ps:ps.map(p=>({id:p.id, old:p.dataset.mark==='old', op:+getComputedStyle(p).opacity}))});
+        if(!window.__pv.stop) requestAnimationFrame(loop); }; requestAnimationFrame(loop);`);
+      const t = Date.now();
+      await api("POST", `/flowfit/api/post/edits/${id}/ops`, { ops: [{ op: "text.update", index: 0, text: "Chuyển mượt không chớp" }], by: "agent" });
+      await waitFor(`${TL}.swaps>${swaps} && ${inner("#txt-0-in")}?.textContent==='Chuyển mượt không chớp'`, 8000);
+      const ms = Date.now() - t;
+      await sleep(400);
+      const r = await ev(`window.__pv.stop=true; const s=window.__pv.s;
+        return {n:s.length, card:s.filter(x=>x.card).length, streak:s.filter(x=>x.streak).length,
+          mid:s.filter(x=>x.ps.some(p=>!p.old&&p.id==='paLive'&&p.op>0.05&&p.op<0.95) && x.ps.some(p=>p.old&&p.op>0.99)).length,
+          bare:s.filter(x=>!x.ps.some(p=>p.op>0.99)).length, end:s.at(-1).ps, t:${P}.currentTime, head:${TL}.t, swapMs:${TL}.swapMs, reload:${TL}.reloadMs}`);
+      notes.push(`#140 text.update → khung mới sau ${ms} ms (ready ${r.reload} ms, mờ chéo bắt đầu ${r.swapMs} ms), ${r.n} khung rAF: thẻ loading ${r.card}, vệt sáng ${r.streak}, đang mờ chéo ${r.mid}, không khung nào đặc ${r.bare}, tua ${r.t.toFixed(3)} s`);
+      assert.strictEqual(r.card, 0, "thẻ loading của player hiện ra");
+      assert.ok(r.streak >= 1, "không thấy vệt sáng lúc nạp");
+      assert.ok(r.mid >= 2, `không thấy mờ chéo: ${JSON.stringify(r)}`);
+      assert.strictEqual(r.bare, 0, "có khung lộ nền (không player nào đặc)");
+      assert.deepStrictEqual(r.end.map((p) => [p.id, p.old, p.op]).sort(), [["paLive", false, 1], ["paLiveNext", true, 0]]);
+      assert.ok(Math.abs(r.t - AT) <= 0.1 && Math.abs(r.head - AT) <= 0.1, JSON.stringify(r));
+    });
+
     await check("#118 tiếng xem trước = bản trộn của bản xuất: clip câm, một <audio> bản trộn chạy theo đầu phát (lệch ≤ 0,15 s khi tua)", async () => {
       const song = (await api("GET", "/flowfit/api/post/options")).music[0].id;
       const t = Date.now();
@@ -294,6 +324,9 @@ async function main() {
       notes.push(`âm thanh: ${JSON.stringify(s)}`);
       assert.ok(!s.paused && s.t > 0.8, JSON.stringify(s));
       assert.ok(Math.abs(s.head - s.t) < 0.2, "đầu phát timeline theo currentTime");
+      const back = await ev(`const p=document.querySelector('#paLiveNext'), d=p.iframeElement?.contentDocument;
+        return [...(p.shadowRoot?.querySelectorAll('video,audio')||[]), ...(d?d.querySelectorAll('video,audio'):[])].filter(m=>!m.paused).length`);
+      assert.strictEqual(back, 0, "#140: player bộ đệm (bản cũ) đã dừng, không phát tiếng chồng");
       const vids = s.media.filter((m) => m.tag === "VIDEO" && /^\d-/.test(m.src));
       assert.ok(vids.length >= 2 && vids.every((m) => m.muted || m.vol === 0), "clip <video> câm");
       const mix = s.media.filter((m) => m.tag === "AUDIO" && /^[0-9a-f]{12}\.m4a$/.test(m.src) && !m.paused && !m.muted && m.vol > 0);

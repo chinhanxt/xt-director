@@ -65,6 +65,13 @@ test("xem trước Hậu kỳ (#107): một <hyperframes-player> đóng gói tro
   const html = fs.readFileSync(path.join(__dirname, "..", "desktop", "index.html"), "utf8");
   const hien = html.slice(html.indexOf('id="postAgent"'), html.indexOf('id="postManual"'));
   assert.strictEqual(hien.match(/<hyperframes-player id="paLive"/g).length, 1);
+  // #140: bộ đệm nạp ẩn bản mới chồng dưới khung đang hiện; cả hai tắt thẻ loading của player
+  assert.strictEqual(hien.match(/<hyperframes-player /g).length, 2);
+  assert.match(hien, /<hyperframes-player id="paLiveNext"/);
+  assert.strictEqual(hien.match(/assets-loading-ui="none"/g).length, 2);
+  const css = fs.readFileSync(path.join(__dirname, "..", "desktop", "styles.css"), "utf8");
+  assert.match(css, /#paLive \{[^}]*transition: opacity 180ms/); // mờ chéo 180 ms sang bản mới
+  assert.match(css, /#paLiveNext \{[^}]*opacity: 0;[^}]*transition: opacity 0s linear 180ms/); // bản cũ giữ tới hết mờ
   assert.match(hien, /Giống hệt bản xuất/);
   for (const gone of ["Nháp sống", "Bản render", "Xem thử", "paViewSeg", "paPlayer\"", "pv-cap", "pv-txt", "btnPaPreview"]) assert.ok(!hien.includes(gone), gone);
   assert.match(hien, /id="btnPaExport"/);
