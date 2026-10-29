@@ -5,7 +5,7 @@ attack, release, loop, kind} trộn stereo lên giọng (giữa), master −14 L
 Xem trước và bản xuất cùng đi qua đây. mix() (đường cũ audio.music / whoosh / chime) chỉ đổi kế hoạch thành mục tiếng:
 - Nhạc CC0 (flowfit/assets/audio/cc0) đặt thấp hơn giọng ~18 dB, khi có thoại duck thêm ~9 dB
   (theo span thoại Whisper, attack 80 ms / release 300 ms — theo motionmaxxing/claude-youtube-editor).
-- SFX: whoosh kết thúc đúng điểm nối cảnh, chime/cha-ching ở CTA (cuối câu thoại cuối).
+- SFX: whoosh kết thúc đúng điểm nối cảnh, chime/cha-ching ở CTA (cuối câu thoại cuối), SFX thư viện đặt theo mốc (#141).
 """
 import json
 import subprocess
@@ -18,6 +18,7 @@ LIBRARY = Path(__file__).resolve().parent / 'assets/audio/cc0'
 MUSIC_UNDER_VOICE_DB = 18.0
 DUCK_DB = 9.0
 ATTACK, RELEASE = 0.08, 0.30
+SFX_UNDER_VOICE_DB = 12.0  # SFX thư viện đặt theo mốc (#141), như whoosh
 # Nhạc hợp video bán hàng KOC: tươi, có nhịp, không lấn giọng.
 MUSIC_PREFERENCE = ('music-funky-house', 'music-energetic-jazz-funk', 'music-happy-clap-17s', 'music-energetic-22s',
                     'music-cozy-acoustic', 'music-lofi-chill-loop')
@@ -43,10 +44,12 @@ def db(x: np.ndarray) -> float:
 
 def plan(duration: float, cuts: list[float], spans: list[tuple[float, float]], sounds: dict,
          music: str | None = 'auto', whoosh: bool = True, chime: bool = True, duck: bool = True,
-         whoosh_id: str | None = None, chime_id: str | None = None, whoosh_at: list[int] | None = None) -> dict:
+         whoosh_id: str | None = None, chime_id: str | None = None, whoosh_at: list[int] | None = None,
+         cues: list[dict] | None = None) -> dict:
     """Quyết định nhạc/SFX — tách riêng để test và để Reviewer đọc được.
     music: 'auto' = bài đầu tiên trong MUSIC_PREFERENCE, id trong catalog = bài đó, None/'' = không nhạc.
-    B2: whoosh_id / chime_id chọn tiếng; whoosh_at = chỉ số điểm nối có whoosh (None = mọi chỗ nối như cũ)."""
+    B2: whoosh_id / chime_id chọn tiếng; whoosh_at = chỉ số điểm nối có whoosh (None = mọi chỗ nối như cũ).
+    cues: SFX thư viện [{id, at, gain_db}] (#141), dưới giọng SFX_UNDER_VOICE_DB, id lạ thì bỏ."""
     music_id = next((m for m in MUSIC_PREFERENCE if m in sounds), None) if music == 'auto' else (music or None)
     sfx = []
     whoosh_id = whoosh_id if whoosh_id in sounds else ('whoosh-reverse-1s' if 'whoosh-reverse-1s' in sounds else 'whoosh-soft')
@@ -57,15 +60,17 @@ def plan(duration: float, cuts: list[float], spans: list[tuple[float, float]], s
     cta = chime_id if chime_id in sounds else ('cash-register-cha-ching' if 'cash-register-cha-ching' in sounds else 'success-2')
     if spans and chime:
         sfx.append({'id': cta, 'at': round(min(duration - 0.6, spans[-1][1] + 0.1), 3), 'role': 'cta', 'under_voice_db': 10})
+    for c in cues or []:
+        if c.get('id') in sounds and 0 <= float(c.get('at', -1)) < duration:
+            sfx.append({'id': c['id'], 'at': round(float(c['at']), 3), 'role': 'cue',
+                        'under_voice_db': SFX_UNDER_VOICE_DB - float(c.get('gain_db') or 0)})
     return {'music': music_id, 'music_under_voice_db': MUSIC_UNDER_VOICE_DB, 'duck_db': DUCK_DB if duck else 0.0, 'sfx': sfx}
-
-
 
 
 SILENT_DB, SILENT_REF_DB = -60.0, -20.0  # không có thoại: đặt nhạc/SFX theo mức tuyệt đối, master kéo về −14 LUFS
 TARGET_LUFS, CEILING = -14.0, -1.0
 LIMIT = CEILING - 0.5  # limiter đặt thấp hơn trần 0,5 dB: chừa chỗ cho đỉnh liên mẫu sau AAC
-UNDER = {'music': MUSIC_UNDER_VOICE_DB, 'sfx': 12.0, 'voice': 0.0}  # volume_db = 0 nghĩa là mức chuẩn của loại tiếng
+UNDER = {'music': MUSIC_UNDER_VOICE_DB, 'sfx': SFX_UNDER_VOICE_DB, 'voice': 0.0}  # volume_db = 0 nghĩa là mức chuẩn của loại tiếng
 LOOP_XFADE = 0.05
 # B7 theo skills/post/audio/_base.md: khử ồn → cắt thấp → nén → presence → de-ess
 VOICE_CHAIN = ('afftdn=nf=-25,highpass=f=90,highpass=f=90,'
@@ -245,14 +250,16 @@ def media_duration(path: Path) -> float:
 def mix(video: Path, dst: Path, cuts: list[float], spans: list[tuple[float, float]], music: str | None = 'auto',
         volume_db: float = 0.0, duck: bool = True, whoosh: bool = True, chime: bool = True, *,
         items: list[dict] | None = None, voice_chain: bool = False, whoosh_id: str | None = None,
-        chime_id: str | None = None, whoosh_at: list[int] | None = None) -> dict:
+        chime_id: str | None = None, whoosh_at: list[int] | None = None,
+        cues: list[dict] | None = None) -> dict:
     """Đường cũ: ghi dst = video với tiếng đã trộn nhạc/SFX và master. Trả về kế hoạch đã áp dụng (để log/QA).
     volume_db cộng thêm vào mức nhạc nền (âm = nhỏ hơn); duck=False thì nhạc không tự hạ khi có thoại.
-    items (mục tiếng đặt tay, B1) cộng thêm vào kế hoạch; mọi trường mới mặc định giữ kết quả như trước."""
+    cues (#141) thành mục SFX volume_db = gain_db; items (mục tiếng đặt tay, B1) cộng thêm vào kế hoạch;
+    mọi trường mới mặc định giữ kết quả như trước."""
     sounds = catalog()
     duration = len(read(video)) / SR
     decision = plan(duration, cuts, spans, sounds, music=music, whoosh=whoosh, chime=chime, duck=duck,
-                    whoosh_id=whoosh_id, chime_id=chime_id, whoosh_at=whoosh_at)
+                    whoosh_id=whoosh_id, chime_id=chime_id, whoosh_at=whoosh_at, cues=cues)
     report = mix_items(str(video), legacy_items(decision, volume_db) + list(items or []), duration, str(dst),
                        speech=spans, voice_chain=voice_chain)
     decision.update(voice_db=report['voice_db'], volume_db=volume_db, duration=round(duration, 3), cuts=cuts, spans=spans,

@@ -194,3 +194,19 @@ def test_legacy_mix_goes_through_mix_items(ab, tmp_path, monkeypatch):
     assert abs(seen['duration'] - 4.0) < 0.05
     assert decision['music'] == 'music-lofi-chill-loop' and abs(decision['master']['lufs'] + 14) <= 1.0
     assert decision['loudness']['lra'] is not None
+
+
+def test_library_cues_become_sfx_items_with_gain(ab, tmp_path, monkeypatch):
+    """#141 cues {id, at, gain_db} đi qua mix_items thành mục SFX volume_db = gain_db."""
+    voice = voice_file(tmp_path, [(0.5, 3.0)], 4.0, 'v.wav')
+    seen = {}
+    real = ab.mix_items
+
+    def spy(voice_path, items, duration, out, **kw):
+        seen['items'] = items
+        return real(voice_path, items, duration, out, **kw)
+
+    monkeypatch.setattr(ab, 'mix_items', spy)
+    ab.mix(voice, tmp_path / 'cue.m4a', cuts=[], spans=[], music=None, whoosh=False, chime=False,
+           cues=[{'id': 'pop-1', 'at': 1.5, 'gain_db': -6}, {'id': 'khong-co', 'at': 1.0}])
+    assert [(i['src'], i['t0'], i['kind'], i['volume_db']) for i in seen['items']] == [('pop-1', 1.5, 'sfx', -6.0)]

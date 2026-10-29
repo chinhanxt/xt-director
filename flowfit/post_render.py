@@ -52,6 +52,7 @@ class AudioIn(BaseModel):
     chime: bool = False
     voice_lock: bool = False
     voice: str = ''  # giọng mẫu trong ~/Voice_Clone/saved_voices; '' = giọng clip đầu
+    sfx: list[dict] = []  # #141: [{id, at, gain_db}] SFX đặt theo mốc timeline (post_edit.Cue)
     # #90 bộ trộn v2 — đều tùy chọn, mặc định cho kết quả như cũ:
     items: list[dict] = []  # mục tiếng đặt tay cho audio_bed.mix_items (SFX / nhạc / lồng tiếng, B1)
     whoosh_id: str = ''  # B2: tiếng whoosh / chime theo id catalog ('' = mặc định cũ)
@@ -269,7 +270,7 @@ def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble
             assemble_smooth(paths, req.clips, cuts_info, assembled, audio_only)
         else:
             assemble(list(zip(paths, joins)), assembled)
-        if not (a.music or a.whoosh or a.chime or a.items or a.voice_chain):
+        if not (a.music or a.whoosh or a.chime or a.items or a.voice_chain or a.sfx):
             shutil.move(str(assembled), final)
             return final
         step('Nhạc nền + SFX', 0.75)
@@ -289,7 +290,7 @@ def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble
         job['audio'] = {**audio_bed.mix(assembled, final, cuts, spans, music=a.music or None, volume_db=a.volume_db,
                                         duck=a.duck, whoosh=a.whoosh, chime=a.chime, items=a.items,
                                         voice_chain=a.voice_chain, whoosh_id=a.whoosh_id or None,
-                                        chime_id=a.chime_id or None, whoosh_at=a.whoosh_at), 'speech': spans}
+                                        chime_id=a.chime_id or None, whoosh_at=a.whoosh_at, cues=a.sfx), 'speech': spans}
         return final
     finally:
         shutil.rmtree(work, ignore_errors=True)
