@@ -3,15 +3,19 @@
 - Skill / mẫu: `skills/image/` (đọc lại mỗi lần gọi, sửa file là có hiệu lực ngay).
 - Dòng `Reference image N = …` do code viết từ khối `roles` của `_base.md`; AI chỉ viết phần cảnh + tóm tắt.
 - Mỗi ảnh một lệnh agy trong workspace tạm có `ref-1.jpg`…; tối đa PARALLEL lệnh cùng lúc (không giữ `director._lock`).
-- Sau mỗi ảnh, model xem ảnh kết quả + ảnh đầu vào, trả `checks`; trượt thì tạo lại đúng 1 lần với ghi chú sửa.
+- Sau mỗi ảnh, model xem ảnh kết quả + ảnh đầu vào, trả `checks` (trừ khi bật Bỏ tự kiểm).
 - #142: tự kiểm qua phiên agy giữ sẵn (`agy_session.ask_files`). Không có ảnh: phân loại từ chối / lỗi công cụ /
-  quá giờ, kèm trích câu agy trả. Bị từ chối (18+: cả khi không trả file) thì lùi thang FALLBACK_STEPS.
+  quá giờ, kèm trích câu agy trả.
+- #156: không thang lùi, không tự tạo lại: từ chối / lỗi / tự kiểm trượt thì báo rõ, người dùng bấm Tạo lại.
+  Nơi tạo ảnh `engine`: `agy` (generate_image) hoặc `muse` (engine Muse của app, model muse-image qua
+  POST {MUSE_URL}/v1/images/edits, ảnh tham chiếu đúng thứ tự ref-1, ref-2…).
 - #152: luôn là AI viết prompt (không prompt dựng sẵn). Thả ảnh là mô tả ở nền (POST /describe, cache theo băm ảnh +
   vai trò); viết prompt chỉ gửi chữ (mô tả + skill mẫu + rubric `_check.md`) qua phiên `writer` giữ sẵn.
   POST /prompt/stream trả NDJSON tiến độ (xem ảnh / viết), ngắt kết nối = Dừng.
 - Kho: `<data>/images/<id>.png` + `index.json`.
 """
 import asyncio
+import base64
 import functools
 import hashlib
 import json
@@ -27,6 +31,7 @@ import uuid
 from pathlib import Path
 from typing import Callable, Literal, Optional
 
+import httpx
 from fastapi import APIRouter, File, Header, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -52,6 +57,11 @@ IMAGE_MODEL = os.environ.get('FLOWFIT_IMAGE_MODEL', AI.AGY_MODELS[0])
 CHECK_MODEL = os.environ.get('FLOWFIT_IMAGE_CHECK_MODEL', AI.AGY_MODELS[-1])
 CHECK_TIMEOUT = int(os.environ.get('FLOWFIT_IMAGE_CHECK_TIMEOUT', '240'))
 GEN_TIMEOUT = int(os.environ.get('FLOWFIT_IMAGE_TIMEOUT', '480'))  # chạy thật 29/10: 1 ảnh 88–235 s
+# engine Muse ở cổng Node của app (FlowfitService truyền FLOWFIT_MUSE_URL); MUSE_TRANSPORT: test thay bằng Muse giả
+MUSE_URL = os.environ.get('FLOWFIT_MUSE_URL', 'http://127.0.0.1:18638')
+MUSE_MODEL = 'muse-image'
+MUSE_TIMEOUT = int(os.environ.get('FLOWFIT_MUSE_IMAGE_TIMEOUT', '900'))
+MUSE_TRANSPORT = None
 
 _slot = {'loop': None, 'sem': None}
 
@@ -159,6 +169,7 @@ class DescribeIn(BaseModel):
 class JobIn(PromptIn):
     prompt: Optional[str] = Field(None, max_length=8000)
     skip_check: bool = False  # công tắc "Bỏ tự kiểm" (#152): không cho model xem lại ảnh sau khi tạo
+    engine: Literal['agy', 'muse'] = 'agy'  # nơi tạo ảnh (#156)
 
 
 class ToKolIn(BaseModel):
@@ -346,11 +357,11 @@ def rubric_text() -> str:
     return m.group(1).strip()
 
 
-WRITER_SKIP = ('roles-vi', 'describe', 'fallback-who', 'fallback-model', 'fallback-mannequin')
+WRITER_SKIP = ('roles-vi', 'describe')
 
 
 def writer_base(sensitive: bool) -> str:
-    """_base.md cho bước viết prompt: bỏ các khối chỉ code dùng (câu tiếng Việt, lời dặn mô tả, thang lùi) cho nhanh."""
+    """_base.md cho bước viết prompt: bỏ các khối chỉ code dùng (câu tiếng Việt, lời dặn mô tả) cho nhanh."""
     skip = WRITER_SKIP + (() if sensitive else ('rules-sensitive',))
     return re.sub(r'```(' + '|'.join(map(re.escape, skip)) + r')\n.*?\n```\n?', '', base_text(), flags=re.S)
 
@@ -546,30 +557,40 @@ async def generate_one(prompt: str, refs: dict[str, Path], dest: Path) -> float:
     return round(time.time() - started, 1)
 
 
-# ─── Thang lùi khi công cụ ảnh từ chối (#142) ─────────────────────────────────
-
-FALLBACK_STEPS = {1: 'bỏ ảnh nhân vật người thật, dùng người mẫu hư cấu trưởng thành',
-                  2: 'chỉ sản phẩm: ma-nơ-canh vô hình / trải phẳng, không người'}
-ITEM_ROLES = ('outfit', 'prod', 'acc')
-
-
-def ladder_on(exc: ImageError, sensitive: bool) -> bool:
-    """Lùi thang khi công cụ từ chối; ở 18+ cả khi chạy xong mà không trả file (từ chối im lặng). Quá giờ thì không."""
-    return exc.kind == 'refusal' or (sensitive and exc.kind == 'tool')
+def muse_error(message: str) -> ImageError:
+    quote = quote_of(message)
+    kind = 'refusal' if REFUSAL_TEXT.search(message or '') else 'timeout' if TIMEOUT_TEXT.search(message or '') else 'tool'
+    return ImageError(kind, f"Muse {'từ chối tạo ảnh này' if kind == 'refusal' else 'lỗi, chưa có ảnh'}. Muse trả: «{quote}»"
+                      if quote else 'Muse không trả ảnh.', quote)
 
 
-def fallback_plan(step: int, inputs: list[dict], prompt: str, aspect: str, sensitive: bool) -> tuple[list[dict], str] | None:
-    """Ảnh + prompt của bậc `step` (không dùng lại `scene` của AI: nó gọi người ở ảnh nhân vật).
-    Bậc 1 cần có ảnh nhân vật để bỏ; cả hai bậc cần ít nhất một ảnh đồ / sản phẩm / phụ kiện. Không hợp thì None."""
-    if not any(i['role'] in ITEM_ROLES for i in inputs) or (step == 1 and not any(i['role'] == 'char' for i in inputs)):
-        return None
-    keep = [i for i in inputs if i['role'] != 'char' and (step == 1 or i['role'] in ITEM_ROLES)]
-    renum = [{**i, 'n': k} for k, i in enumerate(keep, 1)]
-    lines, _ = role_lines(renum, {})
-    if step == 1:
-        who = block_map('fallback-who')['man' if re.search(r'\b(man|male)\b', prompt, re.I) else 'woman']
-        return renum, compose(lines, block('fallback-model').format(who=who), aspect, sensitive)
-    return renum, compose(lines, block('fallback-mannequin'), aspect, False)
+async def generate_muse(prompt: str, refs: dict[str, Path], aspect: str, dest: Path) -> float:
+    """Một lượt tạo ảnh qua engine Muse của app (model muse-image), ảnh tham chiếu theo thứ tự `refs`."""
+    started = time.time()
+    images = [{'b64': base64.b64encode(p.read_bytes()).decode(), 'name': name,
+               'mime': 'image/png' if p.suffix.lower() == '.png' else 'image/webp' if p.suffix.lower() == '.webp'
+               else 'image/jpeg'} for name, p in refs.items()]
+    body = {'model': MUSE_MODEL, 'prompt': prompt, 'aspect_ratio': aspect, 'images': images, 'response_format': 'url'}
+    try:
+        async with httpx.AsyncClient(base_url=MUSE_URL, transport=MUSE_TRANSPORT, timeout=MUSE_TIMEOUT) as client:
+            r = await client.post('/v1/images/edits', json=body)
+            data = r.json() if r.headers.get('content-type', '').startswith('application/json') else {}
+            if r.status_code != 200:
+                err = data.get('error')
+                raise muse_error((err.get('message') if isinstance(err, dict) else err) or f'HTTP {r.status_code}')
+            url = next((x.get('url') for x in data.get('data') or [] if x.get('url')), '')
+            if not url:
+                raise muse_error('')
+            got = await client.get(url)
+            if got.status_code != 200 or not got.content:
+                raise muse_error(f'không tải được ảnh {url} (HTTP {got.status_code})')
+    except httpx.HTTPError as exc:
+        raise muse_error(f'không gọi được engine Muse ở {MUSE_URL}: {exc}') from exc
+    with tempfile.TemporaryDirectory(prefix='kolimg_muse_') as tmp:
+        src = Path(tmp) / ('muse' + (Path(httpx.URL(url).path).suffix or '.png'))
+        src.write_bytes(got.content)
+        to_png(src, dest)
+    return round(time.time() - started, 1)
 
 
 CHECK_SPEC = """{
@@ -623,12 +644,6 @@ async def self_check(result: Path, refs: dict[str, Path], tpl: dict, inputs: lis
     checks = sorted(({'n': c['n'], 'role': 'chung' if c['n'] == 0 else roles[c['n']], 'ok': c['ok'],
                       'note': str(c.get('note') or '')} for c in d['checks']), key=lambda c: c['n'])
     return {'checks': checks, 'pass': all(c['ok'] for c in checks), 'fix': str(d.get('fix') or '').strip()}
-
-
-def fix_prompt(prompt: str, check: dict) -> str:
-    notes = '; '.join(c['note'] for c in check['checks'] if not c['ok'] and c['note'])
-    return f"{prompt}\n\nFix from the previous attempt: {check['fix'] or 'match every reference image exactly'}" + (
-        f' (reviewer notes: {notes})' if notes else '')
 
 
 # ─── Kho ảnh ──────────────────────────────────────────────────────────────────
@@ -690,78 +705,33 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
         job.update(status='failed', error=f'agy lỗi khi viết prompt: {exc}')
         log.emit('error', {'job': jid, 'error': job['error']})
         return
-    async def draw(k: int, out: Path) -> tuple[float, int, str, list[dict]]:
-        """Vẽ ảnh k; bị từ chối thì lùi thang. Trả (giây, bậc đã dùng 0/1/2, prompt, ảnh đầu vào đã dùng)."""
-        started, prompt = time.time(), job['prompt']
-        try:
-            await generate_one(prompt, ref_files(inputs), out)
-            return round(time.time() - started, 1), 0, prompt, inputs
-        except ImageError as exc:
-            if not ladder_on(exc, body.sensitive):
-                raise
-            last, tried = exc, []
-        for step, what in FALLBACK_STEPS.items():
-            plan = fallback_plan(step, inputs, prompt, job['aspect'], body.sensitive)
-            if plan is None:
-                continue
-            used, step_prompt = plan
-            tried.append(step)
-            log.emit('step', {'job': jid, 'i': k, 'phase': 'fallback', 'fallback': step, 'error': str(last),
-                              'quote': last.quote, 'text': f'Lùi bậc {step}: {what}'})
-            try:
-                await generate_one(step_prompt, ref_files(used), out)
-                return round(time.time() - started, 1), step, step_prompt, used
-            except ImageError as exc:
-                last = exc
-                if exc.kind in ('timeout', 'quota'):  # lùi tiếp cũng vô ích
-                    break
-        if not tried:
-            raise last
-        raise ImageError(last.kind, f"{last} Đã lùi {' và '.join(f'bậc {s}' for s in tried)} vẫn không có ảnh.", last.quote)
+    muse = body.engine == 'muse'
 
     async def one(k: int):
         async with slots():
-            log.emit('step', {'job': jid, 'i': k, 'phase': 'gen', 'text': f"Đang vẽ ảnh {k + 1}/{job['count']}"})
+            where = 'Muse' if muse else 'agy'
+            log.emit('step', {'job': jid, 'i': k, 'phase': 'gen', 'text': f"Đang vẽ ảnh {k + 1}/{job['count']} ({where})"})
             with tempfile.TemporaryDirectory(prefix='kolimg_out_') as tmp:
                 out = Path(tmp) / 'result.png'
-                seconds, step, prompt, used = await draw(k, out)
-                refs = ref_files(used)
+                prompt, refs = job['prompt'], ref_files(inputs)
+                seconds = await (generate_muse(prompt, refs, job['aspect'], out) if muse
+                                 else generate_one(prompt, refs, out))
                 if not body.skip_check:
                     log.emit('step', {'job': jid, 'i': k, 'phase': 'check', 'text': f'Tự kiểm ảnh {k + 1}',
-                                      'seconds': seconds, **({'fallback': step} if step else {})})
+                                      'seconds': seconds})
                 checked = time.time()
                 check = ({'checks': [], 'pass': None, 'fix': '', 'skipped': True} if body.skip_check
-                         else await self_check(out, refs, tpl, used, prompt))
-                attempts = [{'seconds': seconds, 'check_seconds': round(time.time() - checked, 1), 'pass': check['pass'],
-                             'checks': check['checks']}]
-                if check['pass'] is False:
-                    log.emit('step', {'job': jid, 'i': k, 'phase': 'gen', 'text': f'Ảnh {k + 1} chưa đạt, vẽ lại một lần',
-                                      'checks': check['checks']})
-                    fixed = fix_prompt(prompt, check)
-                    try:
-                        seconds = await generate_one(fixed, refs, out)
-                    except ImageError as exc:  # lần vẽ lại hỏng: giữ ảnh lần đầu (out chưa bị ghi đè)
-                        log.emit('step', {'job': jid, 'i': k, 'phase': 'check', 'text': f'Vẽ lại hỏng, giữ ảnh lần đầu: {exc}'})
-                    else:
-                        prompt = fixed
-                        log.emit('step', {'job': jid, 'i': k, 'phase': 'check', 'text': f'Tự kiểm lại ảnh {k + 1}',
-                                          'seconds': seconds})
-                        checked = time.time()
-                        check = await self_check(out, refs, tpl, used, prompt)
-                        attempts.append({'seconds': seconds, 'check_seconds': round(time.time() - checked, 1),
-                                         'pass': check['pass'], 'checks': check['checks']})
-                record = [{x: i[x] for x in ('n', 'role', 'mode') if i[x] is not None} | {'path': i['url']} for i in used]
+                         else await self_check(out, refs, tpl, inputs, prompt))
+                record = [{x: i[x] for x in ('n', 'role', 'mode') if i[x] is not None} | {'path': i['url']} for i in inputs]
                 entry = lib.add(out, template=tpl['id'], prompt=prompt, summary_vi=job['summary_vi'],
                                 inputs=record, checks=check['checks'], **{'pass': check['pass']},
-                                aspect=job['aspect'], job=jid, model=IMAGE_MODEL,
-                                seconds=round(sum(a['seconds'] for a in attempts), 1), attempts=len(attempts),
-                                check_seconds=round(sum(a['check_seconds'] for a in attempts), 1),
-                                **({'fallback': step} if step else {}),
+                                aspect=job['aspect'], job=jid, engine=body.engine,
+                                model=MUSE_MODEL if muse else IMAGE_MODEL, seconds=seconds, attempts=1,
+                                check_seconds=round(time.time() - checked, 1),
                                 **({'check_skipped': True} if check.get('skipped') else {}),
                                 **({'check_error': check['error']} if check.get('error') else {}))
         job['images'].append(entry['id'])
-        log.emit('image', {'job': jid, 'i': k, 'image': entry, 'checks': check['checks'], 'pass': check['pass'],
-                           'retried': len(attempts) > 1, **({'fallback': step} if step else {})})
+        log.emit('image', {'job': jid, 'i': k, 'image': entry, 'checks': check['checks'], 'pass': check['pass']})
         return entry
 
     try:
@@ -862,6 +832,7 @@ def create_router(data: Path, add_kol: Callable[[Path, str], dict]) -> APIRouter
         tpl, inputs, aspect = plan(data, body)
         jid = uuid.uuid4().hex[:10]
         job = {'id': jid, 'status': 'running', 'template': tpl['id'], 'count': body.count, 'aspect': aspect,
+               'engine': body.engine,
                'prompt': (body.prompt or '').strip(), 'summary_vi': '', 'roles': [], 'images': [],
                'created': time.time(), 'error': None}
         if job['prompt']:
@@ -873,6 +844,12 @@ def create_router(data: Path, add_kol: Callable[[Path, str], dict]) -> APIRouter
         tasks[jid] = task
         task.add_done_callback(lambda _t: tasks.pop(jid, None))
         return {'job': job}
+
+    @router.get('/jobs/{jid}')
+    async def get_job(jid: str):
+        if jid not in jobs:
+            raise HTTPException(404, 'Không có lượt tạo ảnh này')
+        return jobs[jid]
 
     @router.delete('/jobs/{jid}')
     async def cancel_job(jid: str):

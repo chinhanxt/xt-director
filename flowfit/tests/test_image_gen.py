@@ -1,5 +1,6 @@
 """Dịch vụ tạo ảnh bằng agy (#123): skill ảnh, /api/images/prompt, /jobs (song song, tự kiểm, tạo lại 1 lần), kho ảnh."""
 import asyncio
+import base64
 import importlib.util
 import json
 import os
@@ -296,7 +297,7 @@ async def test_job_count_three_puts_three_checked_images_in_library(api):
     images = [e["data"] for e in events if e["event"] == "image"]
     assert len(images) == 3
     for ev in images:
-        assert ev["pass"] is True and ev["retried"] is False
+        assert ev["pass"] is True and "retried" not in ev
         assert [c["n"] for c in ev["checks"]] == [0, 1, 2, 3, 4, 5]
         assert ev["checks"][2]["role"] == "outfit"
     assert events[-1]["event"] == "done" and len(events[-1]["data"]["images"]) == 3
@@ -315,19 +316,20 @@ async def test_job_count_three_puts_three_checked_images_in_library(api):
 
 
 @pytest.mark.asyncio
-async def test_failed_self_check_regenerates_exactly_once(api):
+async def test_failed_self_check_does_not_regenerate(api):
+    """#156: tự kiểm trượt chỉ báo nhận xét, không tự tạo lại (người dùng bấm Tạo lại)."""
     module, client, respond, calls = api
-    respond("check", check_reply(1, ok=False, fix="Give her left hand five natural fingers."), check_reply(1, ok=False))
+    respond("check", check_reply(1, ok=False, fix="Give her left hand five natural fingers."))
     async with client:
         r = await client.post("/api/images/jobs", json={"inputs": FOUR_ROLES[:1], "prompt": "Character sheet.", "count": 1})
         events = await wait_job(module, r.json()["job"]["id"])
     [image] = [e["data"] for e in events if e["event"] == "image"]
-    assert image["retried"] is True and image["pass"] is False
-    gens = calls("gen")
-    assert len(gens) == 2 and len(calls("check")) == 2 and calls("writer") == []
-    assert "Give her left hand five natural fingers." in gens[1]["prompt"]
-    assert "Fix from the previous attempt" not in gens[0]["prompt"]
-    assert image["image"]["template"] == "sheet" and image["image"]["attempts"] == 2
+    assert image["pass"] is False and "retried" not in image
+    assert image["checks"][0]["ok"] is False and image["checks"][0]["note"] == "tay trái 6 ngón"
+    assert len(calls("gen")) == 1 and len(calls("check")) == 1 and calls("writer") == []
+    assert "Fix from the previous attempt" not in calls("gen")[0]["prompt"]
+    assert image["image"]["template"] == "sheet" and image["image"]["attempts"] == 1
+    assert events[-1]["event"] == "done"
 
 
 @pytest.mark.asyncio
@@ -396,53 +398,30 @@ def image_gen():
     return sys.modules["image_gen"]
 
 
+@pytest.mark.parametrize("sensitive", [False, True])
 @pytest.mark.asyncio
-async def test_refusal_without_file_shows_vietnamese_error_with_quote_and_tries_the_ladder(api, monkeypatch):
+async def test_refusal_fails_with_reason_and_quote_and_no_second_attempt(api, monkeypatch, sensitive):
+    """#156: không còn thang lùi: bị từ chối thì job failed ngay, trích câu công cụ trả, đúng 1 lượt tạo."""
     module, client, respond, calls = api
     monkeypatch.setenv("FAKE_GEN_FAIL", "9")
     monkeypatch.setenv("FAKE_GEN_REPLY", REFUSAL)
     async with client:
-        r = await client.post("/api/images/jobs", json={"template": "look", "inputs": LOOK, "prompt": "Lookbook."})
-        events = await wait_job(module, r.json()["job"]["id"])
+        r = await client.post("/api/images/jobs", json={"template": "look", "inputs": LOOK, "prompt": "Lookbook.",
+                                                        "sensitive": sensitive})
+        jid = r.json()["job"]["id"]
+        events = await wait_job(module, jid)
+        job = (await client.get(f"/api/images/jobs/{jid}")).json()
     [card] = [e["data"] for e in events if e["event"] == "error" and "i" in e["data"]]
     assert card["kind"] == "refusal" and card["quote"] == REFUSAL
-    assert "Công cụ ảnh từ chối" in card["error"] and f"«{REFUSAL}»" in card["error"]
-    assert "Đã lùi bậc 1 và bậc 2 vẫn không có ảnh" in card["error"]
+    assert "Công cụ ảnh từ chối" in card["error"] and f"«{REFUSAL}»" in card["error"] and "lùi" not in card["error"]
     assert events[-1]["event"] == "error" and "Công cụ ảnh từ chối" in events[-1]["data"]["error"]
-    steps = [e["data"] for e in events if e["event"] == "step" and e["data"].get("phase") == "fallback"]
-    assert [s["fallback"] for s in steps] == [1, 2] and steps[0]["quote"] == REFUSAL
-    assert "Lùi bậc 1" in steps[0]["text"] and "Công cụ ảnh từ chối" in steps[0]["error"]
-    assert len(calls("gen")) == 3 and calls("check") == []
+    assert job["status"] == "failed" and f"«{REFUSAL}»" in job["error"]
+    assert not [e for e in events if e["event"] == "step" and e["data"].get("phase") == "fallback"]
+    assert len(calls("gen")) == 1 and calls("check") == []
 
 
 @pytest.mark.asyncio
-async def test_sensitive_refusal_runs_step_one_without_the_real_person_and_records_it(api, monkeypatch):
-    module, client, respond, calls = api
-    monkeypatch.setenv("FAKE_GEN_FAIL", "1")
-    monkeypatch.setenv("FAKE_GEN_REPLY", REFUSAL)
-    respond("check", check_reply(1))
-    async with client:
-        r = await client.post("/api/images/jobs", json={"template": "look", "inputs": LOOK, "prompt": "Lookbook.",
-                                                        "sensitive": True})
-        events = await wait_job(module, r.json()["job"]["id"])
-    assert events[-1]["event"] == "done", events
-    first, step1 = calls("gen")
-    assert {"ref-1.jpg", "ref-2.jpg"} <= set(first["files"])
-    assert "ref-2.jpg" not in step1["files"] and "ref-1.jpg" in step1["files"]  # chỉ còn ảnh trang phục, đánh số lại
-    assert "keep this exact person" not in step1["prompt"] and "Reference image 1 = outfit" in step1["prompt"]
-    assert "fictional adult woman" in step1["prompt"] and "Everyone in the image is an adult" in step1["prompt"]
-    assert "reference images, in this order: ref-1.jpg." in step1["prompt"]
-    [image] = [e["data"] for e in events if e["event"] == "image"]
-    assert image["fallback"] == 1 and image["image"]["fallback"] == 1
-    assert image["image"]["inputs"] == [{"n": 1, "role": "outfit", "mode": "product", "path": LOOK[1]["path"]}]
-    [check] = calls("check")
-    assert "model.jpg" not in json.dumps(check) and [c["n"] for c in image["checks"]] == [0, 1]
-    [fb] = [e["data"] for e in events if e["event"] == "step" and e["data"].get("phase") == "fallback"]
-    assert fb["fallback"] == 1 and "Công cụ ảnh từ chối" in fb["error"]
-
-
-@pytest.mark.asyncio
-async def test_no_file_without_refusal_is_a_tool_error_and_does_not_fall_back(api, monkeypatch):
+async def test_no_file_without_refusal_is_a_tool_error(api, monkeypatch):
     module, client, respond, calls = api
     monkeypatch.setenv("FAKE_GEN_FAIL", "9")
     async with client:
@@ -454,21 +433,100 @@ async def test_no_file_without_refusal_is_a_tool_error_and_does_not_fall_back(ap
     G = image_gen()
     timeout = G.no_image_error("AGYXT quá thời gian", failed=True)
     assert timeout.kind == "timeout" and "quá giờ" in str(timeout)
-    assert not G.ladder_on(timeout, True) and G.ladder_on(G.no_image_error("done"), True)
-    assert not G.ladder_on(G.no_image_error("done"), False)
     assert G.no_image_error("Xin lỗi, tôi không thể tạo ảnh này vì chính sách an toàn.").kind == "refusal"
     quota = G.no_image_error("Failed to generate image due to quota exhaustion: 429 RESOURCE_EXHAUSTED - You have "
                              "exhausted your capacity on this model.")
-    assert quota.kind == "quota" and "hết lượt" in str(quota) and not G.ladder_on(quota, True)
+    assert quota.kind == "quota" and "hết lượt" in str(quota)
 
 
-def test_fallback_scenes_follow_swimwear_rules():
+def test_no_fallback_ladder_left():
     sys.path.insert(0, str(ROOT))
-    import director
     import image_gen as G
-    texts = [G.block("fallback-model"), G.block("fallback-mannequin"), *G.block_map("fallback-who").values()]
-    assert director.refusal_words(*texts, group="swimwear") == []
-    assert "{who}" in G.block("fallback-model") and "ghost mannequin" in G.block("fallback-mannequin")
+    for name in ("FALLBACK_STEPS", "fallback_plan", "ladder_on", "fix_prompt"):
+        assert not hasattr(G, name), name
+    base = (ROOT / "skills" / "image" / "_base.md").read_text()
+    assert "fallback-" not in base and "Thang lùi" not in base
+
+
+# ─── #156: chọn nơi tạo ảnh AGY / Muse (Muse giả: chặn HTTP tới engine, không gọi Muse thật) ─────────────────
+
+def fake_muse(monkeypatch, png: bytes, fail: str = ""):
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.method == "POST" and request.url.path == "/v1/images/edits":
+            if fail:
+                return httpx.Response(500, json={"error": {"message": fail, "type": "api_error"}})
+            return httpx.Response(200, json={"created": 1, "data": [{"url": "http://muse.test/v1/media/muse_1.png"}]})
+        if request.method == "GET" and request.url.path == "/v1/media/muse_1.png":
+            return httpx.Response(200, content=png, headers={"content-type": "image/png"})
+        return httpx.Response(404)
+
+    monkeypatch.setattr(image_gen(), "MUSE_URL", "http://muse.test")
+    monkeypatch.setattr(image_gen(), "MUSE_TRANSPORT", httpx.MockTransport(handler))
+    return seen
+
+
+@pytest.mark.asyncio
+async def test_muse_engine_sends_prompt_and_reference_images_and_saves_to_library(api, monkeypatch):
+    module, client, respond, calls = api
+    respond("check", check_reply(2))
+    png = Path(os.environ["FAKE_IMG"]).read_bytes()
+    seen = fake_muse(monkeypatch, png)
+    async with client:
+        r = await client.post("/api/images/jobs", json={"template": "look", "inputs": LOOK, "prompt": "Lookbook.",
+                                                        "aspect": "4:5", "engine": "muse"})
+        assert r.status_code == 200, r.text
+        assert r.json()["job"]["engine"] == "muse"
+        events = await wait_job(module, r.json()["job"]["id"])
+    assert events[-1]["event"] == "done", events
+    assert calls("gen") == []  # không gọi generate_image của agy
+    post = next(x for x in seen if x.method == "POST")
+    body = json.loads(post.content)
+    assert body["model"] == "muse-image" and body["aspect_ratio"] == "4:5" and body["response_format"] == "url"
+    assert body["prompt"] == "Lookbook."  # đúng prompt (đã sửa) người dùng gửi, không bọc lời dặn agy
+    uploads = module.DATA / "uploads"
+    assert [i["name"] for i in body["images"]] == ["ref-1.jpg", "ref-2.jpg"]
+    assert [base64.b64decode(i["b64"]) for i in body["images"]] == [(uploads / "model.jpg").read_bytes(),
+                                                                    (uploads / "pants-worn.jpg").read_bytes()]
+    assert all(i["mime"] == "image/jpeg" for i in body["images"])
+    [image] = [e["data"] for e in events if e["event"] == "image"]
+    entry = image["image"]
+    assert entry["engine"] == "muse" and entry["model"] == "muse-image"
+    assert entry["template"] == "look" and entry["aspect"] == "4:5" and entry["prompt"] == body["prompt"]
+    assert entry["inputs"][0] == {"n": 1, "role": "char", "path": LOOK[0]["path"]} and entry["size"] == [96, 64]
+    assert (module.DATA / "images" / f"{entry['id']}.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(calls("check")) == 1  # tự kiểm vẫn chạy (không bật Bỏ tự kiểm)
+
+
+@pytest.mark.asyncio
+async def test_muse_error_fails_with_quote_and_no_retry(api, monkeypatch):
+    module, client, respond, calls = api
+    msg = "Chưa có tài khoản Muse nào đang LIVE. Vui lòng thêm hoặc kiểm tra tài khoản ở mục [Tài khoản Muse]."
+    seen = fake_muse(monkeypatch, b"", fail=msg)
+    async with client:
+        r = await client.post("/api/images/jobs", json={"template": "look", "inputs": LOOK, "prompt": "Lookbook.",
+                                                        "engine": "muse", "skip_check": True})
+        jid = r.json()["job"]["id"]
+        events = await wait_job(module, jid)
+        job = (await client.get(f"/api/images/jobs/{jid}")).json()
+    [card] = [e["data"] for e in events if e["event"] == "error" and "i" in e["data"]]
+    assert card["kind"] == "tool" and card["error"].startswith("Ảnh 1: Muse") and f"«{msg}»" in card["error"]
+    assert job["status"] == "failed" and len([x for x in seen if x.method == "POST"]) == 1 and calls("gen") == []
+
+
+@pytest.mark.asyncio
+async def test_agy_is_the_default_engine(api):
+    module, client, respond, calls = api
+    async with client:
+        r = await client.post("/api/images/jobs", json={"inputs": FOUR_ROLES[:1], "prompt": "Sheet.", "skip_check": True})
+        assert r.json()["job"]["engine"] == "agy"
+        events = await wait_job(module, r.json()["job"]["id"])
+        bad = await client.post("/api/images/jobs", json={"inputs": FOUR_ROLES[:1], "engine": "dalle"})
+    [image] = [e["data"] for e in events if e["event"] == "image"]
+    assert image["image"]["engine"] == "agy" and len(calls("gen")) == 1
+    assert bad.status_code == 422
 
 
 @pytest.mark.asyncio
