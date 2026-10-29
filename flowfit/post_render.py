@@ -41,6 +41,7 @@ class ClipIn(BaseModel):
     audio_xfade: float = Field(0.0, ge=0, le=0.5)  # crossfade tiếng ở chỗ nối với clip trước
     audio_lead: float = Field(0.0, ge=0, le=1.5)  # J-cut: tiếng clip này vào trước hình
     audio_lag: float = Field(0.0, ge=0, le=1.5)  # L-cut: tiếng clip trước kéo dài sang hình clip này
+    gain_db: float = Field(0.0, ge=-30, le=20)  # #90 B10: mức tiếng gốc của clip
 
 
 class AudioIn(BaseModel):
@@ -52,6 +53,13 @@ class AudioIn(BaseModel):
     voice_lock: bool = False
     voice: str = ''  # giọng mẫu trong ~/Voice_Clone/saved_voices; '' = giọng clip đầu
     sfx: list[dict] = []  # #141: [{id, at, gain_db}] SFX đặt theo mốc timeline (post_edit.Cue)
+    # #90 bộ trộn v2 — đều tùy chọn, mặc định cho kết quả như cũ:
+    items: list[dict] = []  # mục tiếng đặt tay cho audio_bed.mix_items (SFX / nhạc / lồng tiếng, B1)
+    whoosh_id: str = ''  # B2: tiếng whoosh / chime theo id catalog ('' = mặc định cũ)
+    chime_id: str = ''
+    whoosh_at: Optional[list[int]] = None  # B2: chỉ số chỗ nối có whoosh (None = mọi chỗ nối như cũ)
+    voice_chain: bool = False  # B7: high-pass, khử ồn, nén, presence, de-ess cho giọng
+    level_voices: bool = False  # B10: cân giọng các clip về cùng độ to
 
 
 class RenderIn(BaseModel):
@@ -179,6 +187,33 @@ def assemble_smooth(paths: list[Path], clips: list[ClipIn], cuts: list[tuple[flo
         raise RuntimeError(f'ffmpeg ghép nối mượt: {r.stderr[-400:]}')
 
 
+def audio_bed_gains(paths: list[Path], clips: list[ClipIn], level: bool) -> list[float]:
+    """B10: gain (dB) từng clip = gain_db tay + (level) bù về độ to trung vị của các clip có thoại."""
+    gains = [c.gain_db for c in clips]
+    if not level or len(paths) < 2:
+        return gains
+    import audio_bed
+    lufs = [audio_bed.loudness(p)['lufs'] for p in paths]
+    voiced = sorted(x for x in lufs if x is not None and x > -60)
+    if not voiced:
+        return gains
+    mid = voiced[len(voiced) // 2]
+    return [g + (mid - x if x is not None and x > -60 else 0.0) for g, x in zip(gains, lufs)]
+
+
+def apply_gain(path: Path, gain_db: float, audio_only: bool) -> Path:
+    """Bản cắt với tiếng nhân gain (hình chép nguyên)."""
+    if not gain_db:
+        return path
+    dst = path.with_name(path.stem + '_gain' + path.suffix)
+    r = subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(path), *([] if audio_only else ['-map', '0:v:0', '-c:v', 'copy']),
+                        '-map', '0:a:0', '-af', f'volume={gain_db:.2f}dB', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000',
+                        str(dst)], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f'ffmpeg chỉnh mức clip: {r.stderr[-300:]}')
+    return dst
+
+
 def whisper_spans(paths: list[Path]) -> list[dict]:
     """Đoạn nói trong từng clip (Whisper local, tiến trình riêng)."""
     import whisper_asr
@@ -224,6 +259,10 @@ def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble
             step('Khoá giọng', 0.3)
             import voice_unify
             paths = [Path(p) for p in voice_unify.unify(paths, [], work / 'voice', voice=a.voice or None)]
+        gains = audio_bed_gains(paths, req.clips, a.level_voices)
+        if any(gains):
+            step('Cân giọng các clip', 0.45)
+            paths = [apply_gain(p, g, audio_only) for p, g in zip(paths, gains)]
         step('Ghép clip', 0.5)
         joins = [c.join for c in req.clips]
         assembled = work / f'ghep{ext}'
@@ -231,7 +270,7 @@ def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble
             assemble_smooth(paths, req.clips, cuts_info, assembled, audio_only)
         else:
             assemble(list(zip(paths, joins)), assembled)
-        if not (a.music or a.whoosh or a.chime or a.sfx):
+        if not (a.music or a.whoosh or a.chime or a.items or a.voice_chain or a.sfx):
             shutil.move(str(assembled), final)
             return final
         step('Nhạc nền + SFX', 0.75)
@@ -241,7 +280,7 @@ def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble
                   else timeline([probe(p) for p in paths], joins))
         cuts = [round(s + (lp / 2 if j == 'fade' else 0.0), 3) for s, j, lp in zip(starts[1:], joins[1:], laps[1:])]
         spans: list[tuple[float, float]] = []
-        if (a.music and a.duck) or a.chime:
+        if (a.music and a.duck) or a.chime or any(i.get('duck') for i in a.items):
             try:
                 spans = [(round(s + sp['start'], 3), round(s + sp['end'], 3))
                          for s, sp in zip(starts, spans_fn(paths)) if sp.get('start') is not None]
@@ -249,7 +288,9 @@ def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble
                 traceback.print_exc()
                 job['notes'].append(f'Không đọc được đoạn thoại, bỏ tự hạ nhạc và chime: {str(exc)[-200:]}')
         job['audio'] = {**audio_bed.mix(assembled, final, cuts, spans, music=a.music or None, volume_db=a.volume_db,
-                                        duck=a.duck, whoosh=a.whoosh, chime=a.chime, cues=a.sfx), 'speech': spans}
+                                        duck=a.duck, whoosh=a.whoosh, chime=a.chime, items=a.items,
+                                        voice_chain=a.voice_chain, whoosh_id=a.whoosh_id or None,
+                                        chime_id=a.chime_id or None, whoosh_at=a.whoosh_at, cues=a.sfx), 'speech': spans}
         return final
     finally:
         shutil.rmtree(work, ignore_errors=True)
