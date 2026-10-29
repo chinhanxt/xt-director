@@ -114,7 +114,7 @@ BAD = [
     {'op': 'clip.audio_offset', 'index': 0, 'lag': 2.0},
     {'op': 'broll.add', 't0': 0, 't1': 1, 'src': '/khong/co.mp4'},
     {'op': 'broll.add', 't0': 0, 't1': 3, 'src': 'MOVE', 'in': 2},  # vượt file B-roll 4 s
-    {'op': 'text.add', 't0': 0, 't1': 2, 'text': '129.000đ', 'style': {'role': 'price'}},  # chưa có giá chinhan nhập
+    {'op': 'text.add', 't0': 0, 't1': 2, 'text': '129.000đ', 'style': {'block': 'custom:price-card'}},  # chưa có giá
 ]
 
 
@@ -150,15 +150,24 @@ def test_audio_offset_writes_join_lead_lag(api, moving, box):
 def test_price_card_needs_price_from_chinhan_verbatim(api, moving):
     client, _ = api
     eid = edit_with(client, moving)
-    assert ops(client, eid, {'op': 'meta.price', 'price': '129.000đ', 'offer': 'Freeship'}).status_code == 200
-    bad = ops(client, eid, {'op': 'text.add', 't0': 0, 't1': 2, 'text': '130.000đ', 'style': {'role': 'price'}})
+    card = {'op': 'text.add', 't0': 0, 't1': 2, 'text': '129.000đ', 'style': {'role': 'price', 'block': 'custom:price-card'}}
+    assert ops(client, eid, card).status_code == 422  # chưa có giá chinhan nhập
+    assert ops(client, eid, {'op': 'meta.price', 'price': '129.000đ', 'price_old': '159.000đ'}).status_code == 200
+    bad = ops(client, eid, {**card, 'text': '130.000đ'})
     assert bad.status_code == 422 and '129.000đ' in bad.text
-    ok = ops(client, eid, {'op': 'text.add', 't0': 0, 't1': 2, 'text': '129.000đ',
-                           'style': {'role': 'price', 'block': 'custom:price-card'}})
+    assert ops(client, eid, {**card, 'style': {**card['style'], 'old': '999K'}}).status_code == 422
+    ok = ops(client, eid, card)
     assert ok.status_code == 200, ok.text
+    assert ok.json()['texts'][0]['style']['old'] == '159.000đ'  # giá gạch lấy từ giá chinhan nhập
     html = client.get(f'/api/post/edits/{eid}/preview/index.html').text
-    assert '<span class="pv">129.000đ</span>' in html and '<span class="ps">Freeship</span>' in html
-    assert 'class="po"' not in html  # không có giá gốc thì không giá gạch
+    assert '<s class="old">159.000đ</s><span class="now">129.000đ</span>' in html
+
+
+def test_library_price_tag_without_card_block_is_not_restricted(api, moving):
+    client, _ = api
+    eid = edit_with(client, moving)
+    r = ops(client, eid, {'op': 'text.add', 't0': 0, 't1': 2, 'text': '199K', 'style': {'role': 'price'}})
+    assert r.status_code == 200, r.text
 
 
 def test_old_edit_has_no_new_keys_and_same_preview(api, moving):

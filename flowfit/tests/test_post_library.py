@@ -15,7 +15,7 @@ import skill_router  # noqa: E402
 
 SKILLS = ROOT / 'skills' / 'post'
 LIB = json.loads((SKILLS / 'library.json').read_text())
-TABS = {'chu', 'phu-de', 'hieu-ung', 'chuyen', 'am-thanh', 'mau', 'nhanh'}
+TABS = {'chu', 'phu-de', 'hieu-ung', 'chuyen', 'am-thanh', 'mau', 'kieu', 'nhanh'}
 resolve = post_library.resolve
 
 
@@ -26,9 +26,11 @@ def three_clips() -> post_edit.Edit:
 
 
 def test_every_item_resolves_to_ops_the_server_accepts():
-    edit = three_clips()
+    clips = [post_edit.Clip(src=f'/m/{i}.mp4', out=4.0, dur=4.0) for i in range(5)]  # 4 chỗ nối: kiểu edit quay vòng
+    edit = post_edit.Edit(id='abcdef0123', clips=clips, joins=[post_edit.Join() for _ in range(4)],
+                          caption_style={'style': 'K01', 'accent': '#FF0000'})
     words = [post_edit.Word(w='xin', t0=0.2, t1=0.6), post_edit.Word(w='chào', t0=0.7, t1=1.1)]
-    ctx = {'t0': 1.0, 'end': 12.0, 'join': 1, 'style': 'K01', 'caption_style': edit.caption_style}
+    ctx = {'t0': 1.0, 'end': 20.0, 'join': 1, 'joins': 4, 'style': 'K01', 'caption_style': edit.caption_style}
     ids = [it['id'] for it in LIB['items']]
     assert len(ids) == len(set(ids))
     for item in LIB['items']:
@@ -61,11 +63,18 @@ def test_library_only_uses_real_blocks_music_styles_and_templates():
     assert [it['id'] for it in items if it.get('off')] == ['phu-de-k16']
     tpls = sorted(it['template'] for it in items if it['tab'] == 'mau')
     assert tpls == sorted(p.stem for p in (SKILLS / 'templates').glob('*.md')) and len(tpls) == 13
-    assert {t[0] for t in LIB['tabs']} == {'nguon', 'chu', 'phu-de', 'hieu-ung', 'chuyen', 'am-thanh', 'mau'}
+    assert {t[0] for t in LIB['tabs']} == {'nguon', 'chu', 'phu-de', 'hieu-ung', 'chuyen', 'am-thanh', 'mau', 'kieu'}
     by_id = {it['id']: it for it in items}
-    assert [c['label'] for c in LIB['chips']] == ['Dựng chuyên nghiệp', 'Thêm hook', 'Chữ to hơn', 'Bỏ nhạc', 'Tạo phụ đề']
-    assert all(c.get('item') in by_id or c.get('chat') for c in LIB['chips'])
-    assert LIB['chips'][0]['chat'] == 'Dựng chuyên nghiệp video này'  # #121: gửi chat, router chuyển pro pass
+    sug = LIB['suggest']  # #141: menu Gợi ý thay 5 nút
+    assert [g['name'] for g in sug['groups']] == ['Chung', 'Hook', 'Phụ đề', 'Chữ', 'Chuyển cảnh', 'Hiệu ứng', 'Âm thanh', 'Kiểu edit']
+    labels = [c['label'] for g in sug['groups'] for c in g['items']]
+    for g in sug['groups']:
+        assert 4 <= len(g['items']) <= 8, g['name']
+        for c in g['items']:
+            assert (c.get('item') in by_id and not by_id[c['item']].get('off')) != bool(c.get('chat')), c
+    assert 2 <= len(sug['top']) <= 3 and all(t in labels for t in sug['top'])
+    pro = next(c for c in sug['groups'][0]['items'] if c['label'] == 'Dựng chuyên nghiệp')
+    assert pro['chat'] == 'Dựng chuyên nghiệp video này'  # #121: câu này router chuyển pro pass
     assert by_id['nhanh-bo-nhac']['ops'] == [{'op': 'audio.set', 'music': ''}]
 
 
@@ -138,7 +147,7 @@ def test_expand_use_like_dropping_a_tile():
 def test_library_brief_lists_items_in_both_prompts_and_stays_small():
     brief = post_library.brief()
     assert 'chu-hook Hook' in brief and 'K01 Karaoke' in brief and 'mau-thu-do' in brief and 'nhac-cozy-acoustic' in brief
-    assert 'K16' not in brief and len(brief) < 3500
+    assert 'K16' not in brief and len(brief) < 6500  # #141: ~240 mục, mỗi mục id + 1 cách gọi, kho SFX chỉ nêu họ id
     assert brief in post_agent.build_prompt([{'role': 'user', 'text': 'thêm hook'}], '', 1, '')
     assert brief in skill_router.light_prompt('thêm hook', [], {}, post_agent.OPS_SPEC)
 
@@ -147,13 +156,12 @@ THUMBS = ROOT.parent / 'desktop' / 'assets' / 'thumbs'
 
 
 def test_library_tiles_have_real_small_thumbnails():
-    """#134: Mẫu, Chuyển cảnh, Hiệu ứng, Hook H01–H08 có ảnh mẫu thật (make_thumbs.py), ≤ 80 KB; chuyển cảnh / hiệu
-    ứng thêm webp động khi rê chuột."""
+    """#134, #141: mọi mục hiện trên thư viện (trừ gợi ý nhanh, mục tắt) có ảnh mẫu tự dựng (make_thumbs.py), ≤ 80 KB;
+    chuyển cảnh / hiệu ứng thêm webp động khi rê chuột."""
     def wants(it):
-        return it['tab'] in ('mau', 'chuyen', 'hieu-ung') or (it['tab'] == 'chu' and it.get('group') == 'Hook')
+        return it['tab'] != 'nhanh' and not it.get('off')
     items = [it for it in LIB['items'] if wants(it)]
     assert len([it for it in items if it['tab'] == 'mau']) == 13
-    assert len([it for it in items if it['tab'] == 'chu']) == 8
     for it in items:
         assert it.get('thumb') == f"{it['id']}.jpg", it['id']
         files = [it['thumb']] + ([it['anim']] if it['tab'] in ('chuyen', 'hieu-ung') else [])

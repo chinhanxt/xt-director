@@ -131,7 +131,7 @@ Thứ tự ưu tiên khi mâu thuẫn vẫn như `../_base.md`: tin nhắn mới
 | Chậm một đoạn | `clip.speed` | `t0`, `t1` (file gốc), `rate` 0,6–1, `audio` `mute` / `keep` |
 | Dừng hình | `clip.freeze` | `t` (file gốc), `dur` 0,2–3 |
 | Khử nháy sáng | `clip.deflicker` | `size`, `mode`, `on` |
-| Thẻ giá | `meta.price` rồi `text.add` `style.role: "price"` | giá nguyên văn chinhan đưa; `text` = `meta.price` |
+| Thẻ giá | `meta.price` rồi `text.add` `style.block: "custom:price-card"` | giá nguyên văn chinhan đưa; `text` = `meta.price`, giá gạch từ `price_old` |
 
 Clip có reframe / crop / màu / tốc độ / dừng hình / khử nháy được server dựng lại bằng ffmpeg thành file riêng; xem trước và bản xuất cùng đọc file đó. Tốc độ và dừng hình làm clip dài ra: mốc text/fx/B-roll phía sau tính lại theo timeline mới.
 

@@ -59,7 +59,7 @@ Hình và thời gian trên một clip (#92; xem trước và bản xuất cùng
 {"op": "clip.audio_offset", "index": 1, "lag": 0.25}
 {"op": "broll.add", "t0": 6.35, "t1": 7.55, "src": "/files/.../chi-tiet.mp4", "in": 2.0}
 {"op": "broll.remove", "index": 0}
-{"op": "meta.price", "price": "129.000đ", "price_old": "", "offer": ""}
+{"op": "meta.price", "price": "129.000đ", "price_old": "159.000đ"}
 {"op": "text.add", "t0": 9.9, "t1": 12.4, "text": "129.000đ", "style": {"role": "price", "block": "custom:price-card"}}
 ```
 
@@ -71,7 +71,7 @@ Hình và thời gian trên một clip (#92; xem trước và bản xuất cùng
 - `clip.deflicker`: khử nháy sáng; `"on": false` = bỏ.
 - `clip.audio_offset`: J/L-cut theo clip, ghi vào `joins` — `lead` (J-cut, tiếng clip `index` vào trước hình, chỗ nối `index−1`), `lag` (L-cut, tiếng clip `index` kéo sang clip sau, chỗ nối `index`). Giống `join.set` `audio_lead` / `audio_lag` nhưng không đổi kiểu nối hình.
 - `broll.add`: phủ hình file khác lên toàn khung trong `[t0, t1]` (timeline), từ điểm `in` của file B-roll; câm, tiếng vẫn là clip chính. `clip.cut_ranges` tự dời B-roll phía sau.
-- Thẻ giá: chỉ khi chinhan đưa giá. Ghi đúng nguyên văn bằng `meta.price` (`price_old` = giá gốc chỉ khi chinhan đưa cả hai số, `offer` = dòng ưu đãi chinhan đưa), rồi `text.add` `role: price` với `text` đúng bằng `price`; khác giá đã nhập hoặc chưa nhập → 422.
+- Thẻ giá: chỉ khi chinhan đưa giá. Ghi đúng nguyên văn bằng `meta.price` (`price_old` = giá gốc chỉ khi chinhan đưa cả hai số), rồi `text.add` `style.block: "custom:price-card"` với `text` đúng bằng `price` (giá gạch server tự điền từ `price_old`); khác giá đã nhập hoặc chưa nhập → 422. Nhãn giá chinhan kéo từ thư viện (`role: price` không có block này) không bị ràng buộc.
 - Chuẩn bị: `POST /api/post/edits/{id}/analyze` (job nền, báo `step` / `done` qua stream) rồi `GET /api/post/edits/{id}/analysis` → mỗi clip `words` (chữ Whisper), `segments`, `cuts` (`silence` / `still`, đã chừa chữ), mốc trên **file gốc** của clip.
 - `{"op": "caption.from_words", "style": "K01"}`: server tự lấy chữ của các đoạn đang dùng, nhóm theo luật `captions.md`; thay cả track phụ đề.
 - `{"op": "clip.cut_ranges", "index": 1, "ranges": [[2.4, 3.1]]}`: bỏ các khoảng (mốc file gốc, thường lấy từ `cuts`) trong một clip; phụ đề, chữ, hiệu ứng phía sau tự dời.

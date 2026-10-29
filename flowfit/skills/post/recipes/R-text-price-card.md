@@ -18,12 +18,12 @@ cost: nhẹ
 
 ## Các bước
 ```json
-{"op": "meta.price", "price": "<129.000đ>", "price_old": "<giá gốc chinhan đưa hoặc rỗng>", "offer": "<dòng ưu đãi chinhan đưa hoặc rỗng>"}
+{"op": "meta.price", "price": "<129.000đ>", "price_old": "<giá gốc chinhan đưa hoặc rỗng>"}
 {"op": "text.add", "t0": <T_noi_gia - 0.1>, "t1": <T_noi_gia + 2.4>, "text": "<129.000đ>", "style": {"role": "price", "block": "custom:price-card"}}
 {"op": "fx.add", "t0": <T_noi_gia + 0.3>, "t1": <T_noi_gia + 1.1>, "block": "text-shimmer", "params": {"once": true}}
 ```
 - `meta.price` ghi giá nguyên văn chinhan đưa (bỏ qua nếu bản dựng đã có `meta.price` đúng). `text.add` thẻ giá phải có `text` đúng bằng `meta.price`, khác hoặc chưa có giá → server từ chối (422).
-- Thẻ vẽ sẵn: nền màu nhấn bo 20 px, giá 88 px Black, giá gạch từ `price_old`, dòng ưu đãi từ `offer`, đặt y ≈ 380–520, bật vào 0,3 s.
+- Thẻ vẽ bằng nhãn giá có sẵn (role `price`): giá to nền màu nhấn, giá gạch tự lấy từ `price_old` (không tự ghi `style.old`). Dòng ưu đãi chinhan đưa: `text.add` riêng `role: "note"`, chép nguyên văn.
 - Số chép nguyên văn, không làm tròn, không đổi đơn vị.
 - Số chạy: `number-wheel` hoặc `number-pop-in` 0,4–0,6 s — không đếm từ 0 lên.
 

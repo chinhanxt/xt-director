@@ -226,8 +226,9 @@ def test_every_new_join_composition_passes_hyperframes_lint(tmp_path):
 @pytest.mark.slow
 @needs_cli
 def test_draft_render_with_every_new_join_has_right_length_and_audio(server, tmp_path):  # noqa: F811
-    """Một lần render nháp thật: 8 clip, 7 chỗ nối là 7 kiểu mới (máy chỉ chạy một render một lúc)."""
-    colors = ['red', 'blue', 'green', 'yellow', 'purple', 'orange', 'white', 'cyan']
+    """Một lần render nháp thật: mỗi chỗ nối một kiểu HyperFrames (máy chỉ chạy một render một lúc)."""
+    base = ['red', 'blue', 'green', 'yellow', 'purple', 'orange', 'white', 'cyan', 'pink']
+    colors = [base[i % len(base)] for i in range(len(NEW) + 1)]
     paths = []
     for i, color in enumerate(colors):
         paths.append(tmp_path / f'{i}.mp4')
@@ -242,7 +243,7 @@ def test_draft_render_with_every_new_join_has_right_length_and_audio(server, tmp
         job = wait_jobs(client, [job_id])[job_id]
         assert job['status'] == 'done', job
         out = server.absf(job['file'])
-    expected = 8 * 1.5 - sum(post_edit.JOIN_DUR[k] for k in NEW)
+    expected = len(colors) * 1.5 - sum(post_edit.JOIN_DUR[k] for k in NEW)
     assert abs(duration(out) - expected) <= 0.1, (duration(out), expected)
     level = rms(pcm(out), 0.01)
     assert level[5:-5].min() > 0.02  # không chỗ nào tụt về im lặng

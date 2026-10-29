@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import socket
 import stat
 import sys
 from pathlib import Path
@@ -55,8 +56,21 @@ def api(monkeypatch, tmp_path):
     agy.write_text(FAKE_AGY)
     agy.chmod(agy.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setattr(module.AI, "AGY_BIN", str(agy))
-    # agy_env bỏ CLOUD_CODE_URL khi proxy app (18639) không nghe (#97); test cố định proxy "đang bật"
-    monkeypatch.setattr(module.AI, "agy_env", lambda: {**os.environ, "CLOUD_CODE_URL": os.environ.get("CLOUD_CODE_URL", module.AI.CLOUD_CODE_URL_DEFAULT)})
+    # agy_env bỏ CLOUD_CODE_URL khi proxy app (18639) không nghe (#97): cố định trạng thái cổng, không phụ thuộc
+    # app đang chạy hay biến môi trường của máy (#99). Mặc định proxy "đang bật"; test đặt proxy["open"] = False.
+    monkeypatch.delenv("CLOUD_CODE_URL", raising=False)
+    proxy = {"open": True}
+    real_connect = socket.create_connection
+
+    def fake_connect(address, *args, **kwargs):
+        if address[1] != 18639:
+            return real_connect(address, *args, **kwargs)
+        if not proxy["open"]:
+            raise ConnectionRefusedError(f"proxy {address} tắt (giả trong test)")
+        return type("Conn", (), {"close": lambda self: None})()
+
+    monkeypatch.setattr(socket, "create_connection", fake_connect)
+    module.proxy = proxy
     monkeypatch.setenv("FAKE_AGY_DIR", str(tmp_path))
 
     def respond(*texts: str):
@@ -90,6 +104,18 @@ async def test_storyboard_has_one_complete_clip_per_requested_clip(api):
     assert call["cloud_code_url"] == "http://127.0.0.1:18639"
     assert {"ref1_kol.jpg", "ref2_product.jpg"} <= set(call["files"])
     assert '"keyframe_prompt"' not in call["prompt"]  # spec JSON không còn ảnh khung đầu
+
+
+@pytest.mark.asyncio
+async def test_storyboard_without_app_proxy_lets_agy_use_its_own_login(api):
+    module, client, respond, calls = api
+    module.proxy["open"] = False
+    respond(storyboard([clip(1), clip(2)]))
+    async with client:
+        r = await client.post("/api/storyboard", json=BODY)
+    assert r.status_code == 200, r.text
+    [call] = calls()
+    assert call["cloud_code_url"] is None
 
 
 @pytest.mark.asyncio

@@ -2,7 +2,7 @@
 
 - Nhạc CC0 (flowfit/assets/audio/cc0) đặt thấp hơn giọng ~18 dB, khi có thoại duck thêm ~9 dB
   (bao theo span thoại Whisper, attack 80 ms / release 300 ms — theo motionmaxxing/claude-youtube-editor).
-- SFX: whoosh kết thúc đúng điểm nối cảnh, chime/cha-ching ở CTA (cuối câu thoại cuối).
+- SFX: whoosh kết thúc đúng điểm nối cảnh, chime/cha-ching ở CTA (cuối câu thoại cuối), SFX thư viện đặt theo mốc (#141).
 - Master: loudnorm −14 LUFS, true peak −1 dBTP.
 """
 import json
@@ -16,6 +16,7 @@ LIBRARY = Path(__file__).resolve().parent / 'assets/audio/cc0'
 MUSIC_UNDER_VOICE_DB = 18.0
 DUCK_DB = 9.0
 ATTACK, RELEASE = 0.08, 0.30
+SFX_UNDER_VOICE_DB = 12.0  # SFX thư viện đặt theo mốc (#141), như whoosh
 # Nhạc hợp video bán hàng KOC: tươi, có nhịp, không lấn giọng.
 MUSIC_PREFERENCE = ('music-funky-house', 'music-energetic-jazz-funk', 'music-happy-clap-17s', 'music-energetic-22s',
                     'music-cozy-acoustic', 'music-lofi-chill-loop')
@@ -66,9 +67,11 @@ def place(track: np.ndarray, clip: np.ndarray, start_s: float, gain_db: float):
 
 
 def plan(duration: float, cuts: list[float], spans: list[tuple[float, float]], sounds: dict,
-         music: str | None = 'auto', whoosh: bool = True, chime: bool = True, duck: bool = True) -> dict:
+         music: str | None = 'auto', whoosh: bool = True, chime: bool = True, duck: bool = True,
+         cues: list[dict] | None = None) -> dict:
     """Quyết định nhạc/SFX — tách riêng để test và để Reviewer đọc được.
-    music: 'auto' = bài đầu tiên trong MUSIC_PREFERENCE, id trong catalog = bài đó, None/'' = không nhạc."""
+    music: 'auto' = bài đầu tiên trong MUSIC_PREFERENCE, id trong catalog = bài đó, None/'' = không nhạc.
+    cues: SFX thư viện [{id, at, gain_db}] (#141), dưới giọng SFX_UNDER_VOICE_DB, id lạ thì bỏ."""
     music_id = next((m for m in MUSIC_PREFERENCE if m in sounds), None) if music == 'auto' else (music or None)
     sfx = []
     whoosh_id = 'whoosh-reverse-1s' if 'whoosh-reverse-1s' in sounds else 'whoosh-soft'
@@ -78,6 +81,10 @@ def plan(duration: float, cuts: list[float], spans: list[tuple[float, float]], s
     cta = 'cash-register-cha-ching' if 'cash-register-cha-ching' in sounds else 'success-2'
     if spans and chime:
         sfx.append({'id': cta, 'at': round(min(duration - 0.6, spans[-1][1] + 0.1), 3), 'role': 'cta', 'under_voice_db': 10})
+    for c in cues or []:
+        if c.get('id') in sounds and 0 <= float(c.get('at', -1)) < duration:
+            sfx.append({'id': c['id'], 'at': round(float(c['at']), 3), 'role': 'cue',
+                        'under_voice_db': SFX_UNDER_VOICE_DB - float(c.get('gain_db') or 0)})
     return {'music': music_id, 'music_under_voice_db': MUSIC_UNDER_VOICE_DB, 'duck_db': DUCK_DB if duck else 0.0, 'sfx': sfx}
 
 
@@ -85,14 +92,15 @@ SILENT_DB, SILENT_REF_DB = -60.0, -20.0  # clip không có thoại: đặt nhạ
 
 
 def mix(video: Path, dst: Path, cuts: list[float], spans: list[tuple[float, float]], music: str | None = 'auto',
-        volume_db: float = 0.0, duck: bool = True, whoosh: bool = True, chime: bool = True) -> dict:
+        volume_db: float = 0.0, duck: bool = True, whoosh: bool = True, chime: bool = True,
+        cues: list[dict] | None = None) -> dict:
     """Ghi dst = video với tiếng đã trộn nhạc/SFX và master. Trả về kế hoạch đã áp dụng (để log/QA).
     volume_db cộng thêm vào mức nhạc nền (âm = nhỏ hơn); duck=False thì nhạc không tự hạ khi có thoại."""
     sounds = catalog()
     voice = read(video)
     n = voice.size
     duration = n / SR
-    decision = plan(duration, cuts, spans, sounds, music=music, whoosh=whoosh, chime=chime, duck=duck)
+    decision = plan(duration, cuts, spans, sounds, music=music, whoosh=whoosh, chime=chime, duck=duck, cues=cues)
     speech = np.concatenate([voice[int(a * SR):int(b * SR)] for a, b in spans]) if spans else voice
     voice_db = db(speech)
     ref_db = voice_db if voice_db > SILENT_DB else SILENT_REF_DB

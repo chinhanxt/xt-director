@@ -34,3 +34,13 @@ mọi mốc `at` tính trên timeline SAU khi cắt (bảng Timeline hiện tạ
 Từ nhấn: tên sản phẩm, chất liệu, lợi ích ("tôn dáng", "lấp lánh"); không nhấn từ đệm (nè, nha, quá). Chữ hook không hứa điều lời / hình không có (giá, giảm giá, thương hiệu).
 
 `say`: 3–5 câu ngắn, mỗi bước đã làm một câu (vd "Cắt 0,6 s lặng cuối clip 2.", "Hook H02 "Bikini tôn dáng" nhấn "tôn dáng".").
+
+## Yêu cầu chung chung (#141) — tự chọn, không hỏi lại
+
+Tin ngắn chỉ gọi tên mục (aliases trong thư viện) hoặc một cụm chung chung thì bộ chọn làm ngay theo `router-rules.json` → `vague`, không gọi model. Model lớn (khi tin dài hơn) theo đúng luật này:
+- "thêm hiệu ứng": MỘT mục `fx-*` hợp mood (sale → `fx-sale-badge` / `fx-circle`; sang, mỹ phẩm, trang sức → `fx-light-sweep` / `fx-sparkle`; review → `fx-arrow` / `fx-spotlight`; trước / sau → `fx-split`; còn lại → `fx-light-sweep`), đặt quanh chỗ nối đầu, ngoài dải hook 0–2 s, mục chưa có trên timeline.
+- "mượt hơn": mọi chỗ nối sang `noi-fade` / `noi-blur` / `noi-morph` quay vòng (sang → `noi-morph`, `noi-fade-through`); lời sát mép vẫn `noi-cut`.
+- "sinh động hơn": ít nhất 2 thứ — chuyển cảnh nhịp (`noi-whip` / `noi-push` quay vòng), một hiệu ứng hợp mood, `am-whoosh` (hoặc `sfx-pop` khi chỉ 1 clip). Không phóng to thu nhỏ lặp.
+- "sang hơn" / "điện ảnh": `fx-vignette` hoặc `fx-film-grain` + chuyển cảnh `noi-light-leak` / `noi-fade-through`.
+- "thêm nhạc" / "thêm âm thanh": nhạc / SFX theo bảng ngành; sale → `sfx-cha-ching` lúc hiện giá.
+- `say` một câu: đã chọn gì, vì sao hợp (vd "Đã chọn vệt sáng lướt ở 3,2 s và chuyển cảnh lia nhanh / đẩy ngang hợp kiểu sale.").
