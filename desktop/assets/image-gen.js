@@ -3,7 +3,9 @@
    thẻ tiến độ từng ảnh, Kho ảnh ẩn / hiện (nhớ trạng thái), "Dùng cho Sản xuất" gắn ảnh vào luồng đang chọn.
    Mockup chinhan duyệt 29/10: docs/mockups/tao-anh.html (10–10f).
    #134: bước 1 chọn mẫu (ảnh mẫu thật desktop/assets/thumbs/img-<id>.webp), bước 2 chỉ hiện ô ảnh mẫu đó dùng
-   (front matter needs / optional + số tối đa, GET /api/images/templates). */
+   (front matter needs / optional + số tối đa, GET /api/images/templates).
+   #156: "Bạn muốn làm gì?" 3 nhóm theo ý định, chọn xong thu thành 1 dòng; nơi tạo AGY / Muse / AIDancing (nhớ lựa
+   chọn); không tự làm lại: lỗi hay tự kiểm trượt thì báo rõ + nút Tạo lại. */
 (() => {
   // Thứ tự ô = thứ tự ảnh gửi AI (Reference image N). Mã vai trò khớp flowfit/image_gen.py ROLES.
   const ROLES = [
@@ -15,10 +17,22 @@
   ];
   const R = Object.fromEntries(ROLES.map((r) => [r.k, r]));
   const GROUPS = [
-    { k: "video", nm: "Cho video", ic: "film" },
+    { k: "nguoi-mau", nm: "Người mẫu", ic: "user-round" },
     { k: "san-pham", nm: "Sản phẩm", ic: "package" },
-    { k: "quang-cao", nm: "Quảng cáo", ic: "send" },
+    { k: "video-qc", nm: "Video & quảng cáo", ic: "clapperboard" },
   ];
+  // thứ tự thẻ trong từng nhóm (FlowFit trả theo tên file)
+  const ORDER = ["look", "swap", "edit", "sheet", "bg", "studio", "flat", "detail", "psheet", "thumb", "frame", "poster", "banner", "info", "combo"];
+  const NOUN = { char: "người", outfit: "đồ", prod: "SP", acc: "phụ kiện", bg: "nền" };
+  // dòng phụ của thẻ mẫu: ảnh bắt buộc, ví dụ "1 người + 1–3 đồ"
+  const needsText = (t) => (t?.needs || []).map((k) => `${(t.max?.[k] || 1) > 1 ? `1–${t.max[k]}` : "1"} ${NOUN[k] || k}`).join(" + ");
+  // nơi tạo ảnh (#156); AIDancing chỉ cho mẫu có `aidancing` (Sửa ảnh, Đổi đồ)
+  const ENGINES = [
+    { k: "agy", nm: "AGY" },
+    { k: "muse", nm: "Muse" },
+    { k: "aidancing", nm: "AIDancing" },
+  ];
+  const engineBlocked = (engine, tpl) => (engine === "aidancing" && tpl && !tpl.aidancing ? "Chỉ cho Đổi đồ / Sửa ảnh" : "");
   const ASPECTS = ["16:9", "9:16", "1:1", "4:5"];
 
   const emptyZones = () => Object.fromEntries(ROLES.map((r) => [r.k, []]));
@@ -108,7 +122,7 @@
   function useSlot(templateId, byId) {
     const t = byId?.[templateId];
     if (templateId === "frame") return "referenceImage";
-    if (t && (t.group === "san-pham" || t.group === "quang-cao")) return "productImage";
+    if (t && (t.group === "san-pham" || ["poster", "banner", "info"].includes(templateId))) return "productImage";
     return "characterImage";
   }
 
@@ -122,16 +136,14 @@
     return out.sort((a, b) => (sort === "old" ? a.created - b.created : b.created - a.created));
   }
 
-  // Sự kiện step của FlowFit → trạng thái thẻ ảnh (#142: phase write | gen | check | fallback; sự kiện cũ không có phase).
+  // Sự kiện step của FlowFit → trạng thái thẻ ảnh (phase write | gen | check; sự kiện cũ không có phase).
   function stepState(d) {
-    const phase = d.phase || (/Tự kiểm/.test(d.text || "") ? "check" : "gen");
-    const st = phase === "check" ? "check" : phase === "fallback" ? "fb" : "gen";
-    const label = st === "check" ? "Đang tự kiểm…" : st === "fb" ? `Đang vẽ lại · lùi bậc ${d.fallback || 1}` : "Đang vẽ…";
-    return { st, label, text: d.text || "", fallback: d.fallback || 0, error: d.error || "" };
+    const st = (d.phase || (/Tự kiểm/.test(d.text || "") ? "check" : "gen")) === "check" ? "check" : "gen";
+    return { st, label: st === "check" ? "Đang tự kiểm…" : "Đang vẽ…", text: d.text || "" };
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { ROLES, GROUPS, ASPECTS, orderInputs, numbered, slotsOf, slotSub, fitZones, fitNote, thumbOf, promptBody, roleRows, missingRoles, useSlot, filterLib, stepState };
+    module.exports = { ROLES, GROUPS, ASPECTS, orderInputs, numbered, slotsOf, slotSub, fitZones, fitNote, thumbOf, promptBody, roleRows, missingRoles, useSlot, filterLib, stepState, ORDER, needsText, ENGINES, engineBlocked };
     return;
   }
 
@@ -147,6 +159,8 @@
   const LIB_KEY = "embong_img_lib_open";
   const RUN_KEY = "embong_img_run";
   const SKIP_CHECK_KEY = "embong_img_skip_check"; // #152: công tắc "Bỏ tự kiểm", nhớ lựa chọn
+  const ENGINE_KEY = "embong_img_engine"; // #156: nơi tạo ảnh AGY / Muse / AIDancing, nhớ lựa chọn
+  const ENGINE_BACK_KEY = "embong_img_engine_back"; // nơi tạo trước khi chọn AIDancing
   const EST_SEC = 90; // chạy thật 29/10: 88–235 s một ảnh; ước lượng cho thanh tiến độ
 
   const st = {
@@ -154,7 +168,7 @@
     templates: [],
     byId: {},
     tpl: null,
-    tplTab: "video",
+    tplOpen: true, // #156: chọn mẫu xong thu thành 1 dòng
     note: "",
     ai: true,
     aipOpen: true,
@@ -168,6 +182,9 @@
     count: 1,
     sensitive: false,
     skipCheck: localStorage.getItem(SKIP_CHECK_KEY) === "1",
+    engine: ENGINES.some((x) => x.k === localStorage.getItem(ENGINE_KEY)) ? localStorage.getItem(ENGINE_KEY) : "agy",
+    engineBack: ["agy", "muse"].includes(localStorage.getItem(ENGINE_BACK_KEY)) ? localStorage.getItem(ENGINE_BACK_KEY) : "agy",
+    muse: null, // { ready } tài khoản Muse sẵn sàng
     writeStage: "", // #152: tiến độ AI viết prompt (đang xem ảnh / đang viết)
     writeStarted: 0,
     writeStopped: false,
@@ -178,7 +195,6 @@
     libOpen: localStorage.getItem(LIB_KEY) !== "0",
     run: null,
     drawer: null,
-    picker: null, // { tpl, cat, q }
     pick: null, // { src: "kol"|"lib", role }
     kols: [],
     media: [],
@@ -276,11 +292,9 @@
     $("#igSrcBtns").classList.toggle("hidden", !t);
     $("#igInCount").textContent = t ? `${nums.length} ảnh · ${slots.length} ô` : "";
     const miss = t ? missingRoles(t, filledRoles(st.zones)) : [];
-    $("#igHint").innerHTML = !t
-      ? `${ic("layout-template")}<span>Chọn mẫu ở bước 1, các ô ảnh mẫu đó cần sẽ hiện ở đây.</span>`
-      : miss.length
-        ? `${ic("info")}<span>Mẫu <b>${esc(t.name)}</b> cần ảnh <b>${esc(miss.join(", "))}</b>. Số trên ảnh là thứ tự AI đọc.</span>`
-        : `${ic("check")}<span>Đủ ảnh bắt buộc cho mẫu <b>${esc(t.name)}</b>. Số trên ảnh là thứ tự AI đọc.</span>`;
+    $("#igHint").innerHTML = !t ? "" : miss.length ? `${ic("info")}<span>Cần thêm ảnh <b>${esc(miss.join(", "))}</b></span>` : `${ic("check")}<span>Đủ ảnh</span>`;
+    // #156: một hướng từ trên xuống: chưa chọn mẫu thì chưa hiện bước 2, 3
+    for (const el of document.querySelectorAll("#view-image .sec.after-tpl")) el.classList.toggle("hidden", !t);
   }
 
   function addInput(role, item) {
@@ -350,19 +364,35 @@
   function renderTpl() {
     const box = $("#igTpl");
     if (!st.templates.length) {
-      box.innerHTML = `<div class="sec-hd"><span class="stepn">1</span>Chọn mẫu</div><div class="hint-line">${ic("info")}<span>${st.ff ? "Đang tải mẫu ảnh…" : "Tạo ảnh cần dịch vụ FlowFit, hiện chưa chạy."}</span></div>`;
+      box.innerHTML = `<div class="sec-hd"><span class="stepn">1</span>Bạn muốn làm gì?</div><div class="hint-line">${ic("info")}<span>${st.ff ? "Đang tải mẫu ảnh…" : "Tạo ảnh cần dịch vụ FlowFit, hiện chưa chạy."}</span></div>`;
       return;
     }
-    const list = st.templates.filter((x) => x.group === st.tplTab);
-    box.innerHTML = `<div class="sec-hd"><span class="stepn">1</span>Chọn mẫu<span class="grow"></span>
-        <div class="seg">${GROUPS.map((g) => `<button class="seg-btn ${g.k === st.tplTab ? "is-active" : ""}" data-tpl-tab="${g.k}">${g.nm}</button>`).join("")}</div>
-        <button class="btn xs btn-ghost" data-open-picker title="Mở bảng chọn mẫu đầy đủ">${ic("layout-grid")}Tất cả ${st.templates.length}</button></div>
-      <div class="tgrid">${list
-        .map(
-          (x) =>
-            `<button class="tcard ${x.id === st.tpl ? "on" : ""}" data-tpl="${x.id}" title="${esc(x.desc)}"><span class="ok">${ic("check")}</span>${pv(x.id)}<span class="nm">${esc(x.name)}</span><span class="sub">${esc(x.needs.map((k) => R[k]?.short || k).join(" + "))} · ${esc(x.aspect)}</span></button>`
-        )
-        .join("")}</div>`;
+    const t = curTpl();
+    if (t && !st.tplOpen) {
+      box.innerHTML = `<div class="tpl-pick"><span class="stepn">1</span><span class="tpl-mini">${pv(t.id)}</span><span>Mẫu: <b>${esc(t.name)}</b></span><small>${esc(needsText(t))}</small><span class="grow"></span>
+        <button class="btn xs btn-ghost" data-tpl-change title="Chọn mẫu khác">${ic("layout-grid")}Đổi</button></div>`;
+      return;
+    }
+    box.innerHTML = `<div class="sec-hd"><span class="stepn">1</span>Bạn muốn làm gì?${t ? `<span class="grow"></span><button class="btn xs btn-ghost" data-tpl-close title="Giữ mẫu ${esc(t.name)}">${ic("chevron-up")}Thu gọn</button>` : ""}</div>
+      ${GROUPS.map((g) => {
+        const list = st.templates.filter((x) => x.group === g.k);
+        if (!list.length) return "";
+        return `<div class="tgroup" data-group="${g.k}"><div class="tg-hd">${ic(g.ic)}${g.nm}</div><div class="tgrid">${list
+          .map((x) => `<button class="tcard ${x.id === st.tpl ? "on" : ""}" data-tpl="${x.id}" title="${esc(x.desc)}"><span class="ok">${ic("check")}</span>${pv(x.id)}<span class="nm">${esc(x.name)}</span><span class="sub">${esc(needsText(x))}</span></button>`)
+          .join("")}</div></div>`;
+      }).join("")}`;
+  }
+
+  // #156: mẫu không làm được bằng AIDancing thì về nơi tạo trước đó (AGY mặc định)
+  function setEngine(k) {
+    if (st.engine !== "aidancing") st.engineBack = st.engine;
+    st.engine = k;
+    localStorage.setItem(ENGINE_KEY, k);
+    localStorage.setItem(ENGINE_BACK_KEY, st.engineBack);
+  }
+
+  function fitEngine() {
+    if (engineBlocked(st.engine, curTpl())) setEngine(st.engineBack || "agy");
   }
 
   function pickTemplate(id) {
@@ -376,50 +406,12 @@
       st.promptEdited = false;
     }
     st.tpl = id;
-    st.tplTab = st.byId[id].group || st.tplTab;
+    st.tplOpen = false;
+    fitEngine();
     renderZones();
     renderTpl();
     renderOpts();
     queueWrite();
-  }
-
-  function renderPicker() {
-    const box = $("#igOverlay");
-    const p = st.picker;
-    if (!p) return;
-    const roles = filledRoles(st.zones);
-    const q = p.q.trim().toLowerCase();
-    const match = (t) => (p.cat === "all" || t.group === p.cat) && (!q || `${t.name} ${t.desc}`.toLowerCase().includes(q));
-    const cnt = (g) => st.templates.filter((t) => t.group === g).length;
-    const sel = st.byId[p.tpl];
-    const selMiss = sel ? missingRoles(sel, roles) : [];
-    box.innerHTML = `<div class="scrim" data-close-picker></div>
-      <div class="tp-modal" role="dialog" aria-label="Chọn mẫu ảnh">
-        <div class="hd">${ic("layout-template")}<b>Chọn mẫu ảnh</b><span class="muted-badge">${st.templates.length} mẫu</span>
-          <label class="search">${ic("search")}<input class="input" id="igTplSearch" placeholder="Tìm mẫu: góc, lookbook, poster…" value="${esc(p.q)}" /></label>
-          <button class="icon-btn sm" data-close-picker title="Đóng (Esc)">${ic("x")}</button></div>
-        <nav class="tp-cats">
-          <button class="${p.cat === "all" ? "on" : ""}" data-cat="all">${ic("layout-grid")}<span>Tất cả</span><small>${st.templates.length}</small></button>
-          <span class="sep"></span>
-          ${GROUPS.map((g) => `<button class="${p.cat === g.k ? "on" : ""}" data-cat="${g.k}">${ic(g.ic)}<span>${g.nm}</span><small>${cnt(g.k)}</small></button>`).join("")}
-          <div class="note">Mẫu cần ô chưa điền có dấu nhắc «chưa có».</div>
-        </nav>
-        <div class="tp-body">
-          ${GROUPS.map((g) => {
-            const list = st.templates.filter((t) => t.group === g.k && match(t));
-            if (!list.length) return "";
-            return `<div class="gsec">${g.nm}</div><div class="tp-grid">${list
-              .map((t) => {
-                const need = t.needs.map((k) => `<span class="role ${R[k]?.cls || ""}">${ic(R[k]?.ic || "image")}${R[k]?.short || k}${roles.has(k) ? "" : " · chưa có"}</span>`).join("") +
-                  (t.optional || []).map((k) => `<span class="role opt" title="Tùy chọn">${ic(R[k]?.ic || "image")}${R[k]?.short || k}</span>`).join("");
-                return `<button class="tbig ${t.id === p.tpl ? "on" : ""}" data-pick-tpl="${t.id}"><span class="ok">${ic("check")}</span>${pv(t.id)}<div class="t"><b>${esc(t.name)}</b><span class="muted-badge">${esc(t.aspect)}</span></div><p>${esc(t.desc)}</p><div class="need">${need}</div></button>`;
-              })
-              .join("")}</div>`;
-          }).join("")}
-        </div>
-        <div class="tp-foot">${sel ? `Đang chọn <b>${esc(sel.name)}</b> · ${selMiss.length ? `cần thêm ảnh ${esc(selMiss.join(", "))}` : "đủ ảnh đầu vào"}` : "Chưa chọn mẫu"}<span class="grow"></span>
-          <button class="btn btn-ghost" data-close-picker>Hủy</button><button class="btn btn-primary" id="igPickerOk" ${sel ? "" : "disabled"}>${ic("check")}Dùng mẫu này</button></div>
-      </div>`;
   }
 
   // ==================== 3. MÔ TẢ + PROMPT ====================
@@ -525,7 +517,7 @@
     const body = $("#igAipBody");
     if (st.writing) {
       const sec = Math.round((Date.now() - st.writeStarted) / 1000);
-      body.innerHTML = `<div class="vi-sum wait" data-write-wait>${ic("loader-circle", "spin")}<span>${esc(st.writeStage)} · <b id="igWriteSec">${sec} giây</b><br><small>AI viết theo skill của mẫu và mô tả từng ảnh; AI chậm thì vẫn chờ.</small></span><button class="btn btn-ghost btn-sm" data-write-stop title="Dừng AI viết prompt">${ic("circle-stop")}Dừng</button></div>`;
+      body.innerHTML = `<div class="vi-sum wait" data-write-wait>${ic("loader-circle", "spin")}<span>${esc(st.writeStage)} · <b id="igWriteSec">${sec} giây</b></span><button class="btn btn-ghost btn-sm" data-write-stop title="Dừng AI viết prompt">${ic("circle-stop")}Dừng</button></div>`;
       return;
     }
     const again = `<button class="btn btn-ghost btn-sm" data-rewrite title="AI viết lại theo mẫu và ảnh hiện tại">${ic("refresh-cw")}Viết lại bằng AI</button>`;
@@ -558,8 +550,13 @@
     const a = curAspect();
     $("#igRatio").innerHTML = ASPECTS.map((r) => `<button class="seg-btn ${r === a ? "is-active" : ""}" data-aspect="${r}">${r}</button>`).join("");
     $("#igNum").innerHTML = [1, 2, 3, 4].map((n) => `<button class="seg-btn ${n === st.count ? "is-active" : ""}" data-count="${n}">${n}</button>`).join("");
-    const agy = st.agy ? ` · ${st.agy.ready}/${st.agy.total} tài khoản sẵn sàng` : "";
-    $("#igCost").innerHTML = `<span><b>${st.count} ảnh</b> · tối đa 3 lệnh agy cùng lúc</span><span>${ic("clock")}khoảng ${EST_SEC} giây mỗi ảnh${agy}</span>`;
+    const t = curTpl();
+    const cnt = { agy: st.agy ? `${st.agy.ready}/${st.agy.total}` : "", muse: st.muse ? String(st.muse.ready) : "", aidancing: "" };
+    $("#igEngine").innerHTML = ENGINES.map((x) => {
+      const why = engineBlocked(x.k, t);
+      const title = why || { agy: "agy generate_image · số tài khoản sẵn sàng / tổng", muse: "Engine Muse của app (muse-image) · số tài khoản Muse sẵn sàng", aidancing: "Web miễn phí, đổi đồ nhanh (~50 giây)" }[x.k];
+      return `<button class="seg-btn ${x.k === st.engine ? "is-active" : ""}" data-engine="${x.k}" ${why ? "disabled" : ""} title="${esc(title)}">${x.nm}${cnt[x.k] ? `<small>${cnt[x.k]}</small>` : ""}</button>`;
+    }).join("");
     const go = $("#igGo");
     const running = st.run?.status === "running";
     const done = st.run ? st.run.cards.filter((c) => c.st === "done" || c.st === "err").length : 0;
@@ -573,7 +570,7 @@
       go.innerHTML = `${ic("wand-sparkles")}<span>Tạo ảnh</span>`;
       const why = goBlocked();
       go.disabled = Boolean(why);
-      go.title = why || `Tạo ${st.count} ảnh bằng agy`;
+      go.title = why || `Tạo ${st.count} ảnh bằng ${ENGINES.find((x) => x.k === st.engine).nm}`;
     }
     $("#igStop").classList.toggle("hidden", !running);
   }
@@ -585,14 +582,15 @@
     if (!roles.size) return "Thêm ảnh đầu vào";
     const miss = missingRoles(t, roles);
     if (miss.length) return `Mẫu ${t.name} cần ảnh ${miss.join(", ")}`;
-    if (!st.ai && !st.note.trim()) return "Tắt AI viết prompt thì Mô tả thêm là prompt gửi agy";
-    return "";
+    if (!st.ai && !st.note.trim()) return "Tắt AI viết prompt thì Mô tả thêm là prompt";
+    return engineBlocked(st.engine, t);
   }
 
   // ==================== TẠO ẢNH + TIẾN ĐỘ ====================
-  async function startJob() {
+  async function startJob(count) {
     if (goBlocked() || st.run?.status === "running") return;
-    const body = promptBody(st);
+    const body = promptBody(count ? { ...st, count } : st);
+    if (st.engine !== "agy") body.engine = st.engine; // agy: body như cũ
     const prompt = st.ai ? (st.promptText || "").trim() : st.note.trim();
     if (prompt && !st.writing) body.prompt = prompt;
     if (st.skipCheck) body.skip_check = true; // #152: bỏ bước model xem lại ảnh sau khi tạo
@@ -611,7 +609,8 @@
       started: Date.now(),
       finished: 0,
       inputs: numbered(st.zones).map(({ n, role, url, name }) => ({ n, role, url, name })),
-      cards: Array.from({ length: job.count }, () => ({ st: "wait", text: "Chờ lượt agy trống" })),
+      engine: st.engine,
+      cards: Array.from({ length: job.count }, () => ({ st: "wait", text: "Đang chờ" })),
       collapsed: false,
       hidden: false,
     };
@@ -630,7 +629,7 @@
     es?.close();
     const run = st.run;
     // sự kiện ghi ra jsonl: mở lại (tải lại trang) thì FlowFit phát lại từ đầu
-    run.cards = Array.from({ length: run.count }, () => ({ st: "wait", text: "Chờ lượt agy trống" }));
+    run.cards = Array.from({ length: run.count }, () => ({ st: "wait", text: "Đang chờ" }));
     run.newIds = [];
     es = new EventSource(`${API}/jobs/${encodeURIComponent(run.id)}/events`);
     const on = (name, fn) =>
@@ -659,12 +658,12 @@
       if (!c || c.st === "done") return;
       if (c.st === "wait") c.started = Date.now();
       const s = stepState(d);
-      Object.assign(c, { st: s.st, label: s.label, text: s.text, ...(s.fallback ? { fallback: s.fallback } : {}), ...(s.error ? { reason: s.error } : {}) });
+      Object.assign(c, { st: s.st, label: s.label, text: s.text });
     });
     on("image", (d) => {
       const c = run.cards[d.i];
       if (!c) return;
-      Object.assign(c, { st: "done", image: d.image, checks: d.checks || [], pass: d.pass, retried: d.retried, fallback: d.fallback || 0 });
+      Object.assign(c, { st: "done", image: d.image, checks: d.checks || [], pass: d.pass });
       run.newIds.push(d.image.id);
       if (!st.lib.some((x) => x.id === d.image.id)) st.lib.unshift(d.image);
       renderLib();
@@ -672,7 +671,7 @@
     on("error", (d) => {
       if (d.i != null) {
         const c = run.cards[d.i];
-        if (c) Object.assign(c, { st: "err", text: d.error });
+        if (c) Object.assign(c, { st: "err", text: d.error, quote: d.quote || "" });
         return;
       }
       finish(run, "failed", d.error);
@@ -721,6 +720,12 @@
     }
   }
 
+  // #156: "Tạo lại" = một lượt mới với bảng hiện tại (không tự đổi prompt / người mẫu)
+  function redo(n) {
+    if (st.run && st.run.status !== "running") st.run.hidden = true;
+    return startJob(Math.min(4, Math.max(1, n)));
+  }
+
   function ring(p) {
     const C = 50.27;
     return `<svg class="ring" viewBox="0 0 22 22"><circle class="bg" cx="11" cy="11" r="8"/><circle class="fg" cx="11" cy="11" r="8" stroke-dasharray="${C}" stroke-dashoffset="${(C * (1 - p / 100)).toFixed(2)}"/></svg>`;
@@ -753,20 +758,26 @@
       const e = c.image;
       const badge = c.pass === false ? `<span class="badge warn">${ic("triangle-alert")}Bản ${k + 1} · chưa đạt</span>` : `<span class="badge">${ic("check")}Bản ${k + 1}</span>`;
       return `<div class="pc" data-card="${k}"><div class="face" style="aspect-ratio:${ratioOf(e)}"><img class="im" src="${esc(fileUrl(e.file))}" alt="" data-act="view" data-id="${e.id}" />${badge}</div>
-          <div class="meta"><b>${c.fallback ? `Lùi bậc ${c.fallback} · ` : ""}${c.retried ? "Tạo lại 1 lần · " : ""}${secText(e.seconds)}</b><span class="acts">
+          <div class="meta"><b>${secText(e.seconds)}</b><span class="acts">
             <button class="icon-btn xs" data-act="view" data-id="${e.id}" title="Xem">${ic("eye")}</button>
             <button class="icon-btn xs" data-act="kol" data-id="${e.id}" title="Lưu vào KOL">${ic("contact-round")}</button>
             <button class="icon-btn xs" data-act="again" data-id="${e.id}" title="Tạo lại tương tự">${ic("refresh-cw")}</button></span></div>
-          ${keptChips(c.checks)}</div>`;
+          ${keptChips(c.checks)}${c.pass === false ? failNote(c.checks) : ""}</div>`;
     }
     if (c.st === "err")
-      return `<div class="pc err" data-card="${k}"><div class="face gen wait" style="aspect-ratio:${curAspectOf(run)}"><div class="mid">${ic("circle-x")}<span>${esc(c.text)}</span></div></div><div class="meta"><b>Bản ${k + 1}</b><span>lỗi</span></div></div>`;
+      return `<div class="pc err" data-card="${k}"><div class="face gen wait" style="aspect-ratio:${curAspectOf(run)}"><div class="mid">${ic("circle-x")}<span>${esc(c.text)}</span></div></div>
+        <div class="meta"><b>Bản ${k + 1} · lỗi</b>${run.status !== "running" ? `<span class="acts"><button class="btn xs" data-redo="1" title="Tạo lại 1 ảnh với mẫu, ảnh và prompt hiện tại">${ic("refresh-cw")}Tạo lại</button></span>` : ""}</div></div>`;
     const wait = c.st === "wait";
     const el = c.started ? (Date.now() - c.started) / 1000 : 0;
     const p = wait ? 0 : Math.min(95, Math.round((el / EST_SEC) * 100));
-    const why = c.st === "fb" && c.reason ? `<div class="hint-line" data-fb-reason title="${esc(c.reason)}">${ic("triangle-alert")}<span>${esc(c.reason)}</span></div>` : "";
     return `<div class="pc" data-card="${k}" data-st="${c.st}"><div class="face gen ${wait ? "wait" : ""}" style="aspect-ratio:${curAspectOf(run)}"><div class="mid">${ic(wait ? "hourglass" : "loader-circle")}<span>${wait ? "Đang chờ" : esc(c.label || "Đang vẽ…")}</span></div></div>
-        <div class="meta"><b>${esc(c.text)}</b><span>${wait ? "hàng đợi" : `${Math.round(el)} giây`}</span></div>${wait ? "" : `<div class="bar-l"><i style="width:${p}%"></i></div>`}${why}</div>`;
+        <div class="meta"><b>${esc(c.text)}</b><span>${wait ? "" : `${Math.round(el)} giây`}</span></div>${wait ? "" : `<div class="bar-l"><i style="width:${p}%"></i></div>`}</div>`;
+  }
+
+  // #156: tự kiểm trượt không tự tạo lại: hiện nhận xét + nút Tạo lại
+  function failNote(checks) {
+    const notes = (checks || []).filter((x) => !x.ok && x.note).map((x) => x.note);
+    return `<div class="hint-line warn" data-fail-note>${ic("triangle-alert")}<span>${esc(notes.join(" · ") || "Tự kiểm chưa đạt")}</span><button class="btn xs" data-redo="1" title="Tạo lại 1 ảnh với mẫu, ảnh và prompt hiện tại">${ic("refresh-cw")}Tạo lại</button></div>`;
   }
 
   const curAspectOf = (run) => (run.aspect || st.byId[run.tpl]?.aspect || "1:1").replace(":", " / ");
@@ -787,7 +798,7 @@
     let hd;
     if (run.status === "running") {
       const done = run.cards.filter((c) => c.st === "done" || c.st === "err").length;
-      hd = `<div class="run-hd live">${ic("loader-circle")}Đang tạo · ${esc(name)}<small>${done}/${run.count} xong · ${esc(run.note || "tối đa 3 lệnh agy cùng lúc")}</small><span class="grow"></span>
+      hd = `<div class="run-hd live">${ic("loader-circle")}Đang tạo · ${esc(name)}<small>${done}/${run.count} xong${run.note ? ` · ${esc(run.note)}` : ""}</small><span class="grow"></span>
           <button class="btn btn-ghost" data-run-collapse title="${run.collapsed ? "Hiện thẻ từng ảnh" : "Ẩn dải này, vẫn tạo ở nền"}">${ic(run.collapsed ? "chevron-down" : "chevron-up")}${run.collapsed ? "Mở" : "Thu gọn"}</button></div>`;
     } else {
       const secs = Math.round(((run.finished || Date.now()) - run.started) / 1000);
@@ -795,6 +806,7 @@
       const what = run.status === "done" ? "Vừa tạo" : run.status === "cancelled" ? "Đã dừng" : "Lỗi";
       const sub = run.status === "failed" ? esc(run.error) : `${ok.length} ảnh${run.inputs.length >= 2 ? ` · từ ${run.inputs.length} ảnh đầu vào` : ""} · ${secText(secs)} · đã lưu vào Kho ảnh`;
       hd = `<div class="run-hd ${run.status === "done" ? "done" : "bad"}">${ic(icon)}${what} · ${esc(name)}<small>${sub}</small><span class="grow"></span>
+          ${run.status === "failed" || run.cards.some((c) => c.st === "err") ? `<button class="btn" data-redo="${run.cards.filter((c) => c.st === "err").length || run.count}" title="Tạo lại các ảnh lỗi với mẫu, ảnh và prompt hiện tại">${ic("refresh-cw")}Tạo lại</button>` : ""}
           ${ok.length ? `<button class="btn" data-use-run title="Đưa ${ok.length} ảnh làm ảnh tham chiếu cho dòng Sản xuất">${ic("layout-list")}${ok.length > 1 ? `Dùng cả ${ok.length} cho Sản xuất` : "Dùng cho Sản xuất"}</button>` : ""}
           <button class="btn btn-ghost" data-run-hide title="Ẩn dải kết quả">${ic("x")}</button></div>`;
     }
@@ -974,7 +986,8 @@
     for (const x of entry.inputs || []) if (R[x.role]) st.zones[x.role].push({ path: x.path, url: fileUrl(x.path), name: `Ảnh ${x.n}`, src: "Kho ảnh", mode: x.mode });
     if (st.byId[entry.template]) {
       st.tpl = entry.template;
-      st.tplTab = st.byId[entry.template].group || st.tplTab;
+      st.tplOpen = false;
+      fitEngine();
     }
     st.zones = fitZones(st.zones, curTpl()).zones;
     st.aspect = entry.aspect && ASPECTS.includes(entry.aspect) ? entry.aspect : "";
@@ -1117,8 +1130,6 @@
 
   async function loadTemplates() {
     try {
-      // thứ tự như mockup 10 / 10e (FlowFit trả theo tên file)
-      const ORDER = ["combo", "sheet", "look", "thumb", "frame", "bg", "psheet", "studio", "flat", "detail", "poster", "banner", "info"];
       const rank = (id) => (ORDER.includes(id) ? ORDER.indexOf(id) : ORDER.length);
       st.templates = (await api(`${API}/templates`)).sort((a, b) => rank(a.id) - rank(b.id));
       st.byId = Object.fromEntries(st.templates.map((t) => [t.id, t]));
@@ -1139,6 +1150,12 @@
     } catch {
       st.agy = null;
     }
+    try {
+      const bad = ["disabled", "die", "invalid"];
+      st.muse = { ready: ((await api("/admin/accounts")).accounts || []).filter((a) => !bad.includes(a.status)).length };
+    } catch {
+      st.muse = null;
+    }
     renderStats();
     renderOpts();
   }
@@ -1155,7 +1172,6 @@
   }
 
   function closeOverlay() {
-    st.picker = null;
     st.pick = null;
     st.drawer = null;
     $("#igOverlay").innerHTML = "";
@@ -1192,29 +1208,17 @@
         renderZones();
         return queueWrite();
       }
-      if ((el = q("[data-tpl-tab]"))) {
-        st.tplTab = el.dataset.tplTab;
+      if ((el = q("[data-tpl]"))) return pickTemplate(el.dataset.tpl);
+      if (q("[data-tpl-change]") || q("[data-tpl-close]")) {
+        st.tplOpen = !st.tplOpen;
         return renderTpl();
       }
-      if ((el = q("[data-tpl]"))) return pickTemplate(el.dataset.tpl);
-      if (q("[data-open-picker]")) {
-        st.picker = { tpl: st.tpl, cat: "all", q: "" };
-        return renderPicker();
+      if ((el = q("[data-engine]"))) {
+        if (el.disabled) return;
+        setEngine(el.dataset.engine);
+        return renderOpts();
       }
-      if (q("[data-close-picker]")) return closeOverlay();
-      if ((el = q("[data-cat]"))) {
-        st.picker.cat = el.dataset.cat;
-        return renderPicker();
-      }
-      if ((el = q("[data-pick-tpl]"))) {
-        st.picker.tpl = el.dataset.pickTpl;
-        return renderPicker();
-      }
-      if (q("#igPickerOk")) {
-        const id = st.picker?.tpl;
-        closeOverlay();
-        return pickTemplate(id);
-      }
+      if ((el = q("[data-redo]"))) return redo(Number(el.dataset.redo) || 1);
       if ((el = q("[data-aspect]"))) {
         st.aspect = el.dataset.aspect;
         renderOpts();
@@ -1297,13 +1301,6 @@
       if (t.id === "igSearch") {
         st.q = t.value;
         return renderLib();
-      }
-      if (t.id === "igTplSearch") {
-        st.picker.q = t.value;
-        renderPicker();
-        const inp = $("#igTplSearch");
-        inp.focus();
-        inp.setSelectionRange(inp.value.length, inp.value.length);
       }
     });
 

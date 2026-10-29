@@ -1,7 +1,7 @@
 ---
 id: bg
-name: Bối cảnh mới
-group: video
+name: Đổi nền
+group: nguoi-mau
 aspect: 9:16
 needs: char:1, bg:2
 optional:

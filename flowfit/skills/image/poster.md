@@ -1,7 +1,7 @@
 ---
 id: poster
-name: Poster bán hàng
-group: quang-cao
+name: Poster
+group: video-qc
 aspect: 4:5
 needs: prod:2
 optional: char:1, bg:1
