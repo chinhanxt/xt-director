@@ -916,6 +916,7 @@ tr.xp-row:hover { background: transparent !important; }
 .tl-tracks .ruler { position: relative; height: 26px; border-bottom: 1px solid var(--outline-2); font-size: 10px; color: var(--faint); font-variant-numeric: tabular-nums; cursor: pointer; }
 .tl-tracks .ruler span { position: absolute; top: 6px; transform: translateX(4px); white-space: nowrap; }
 .tl-tracks .ruler span::before { content: ""; position: absolute; left: -4px; top: 10px; width: 1px; height: 9px; background: var(--outline); }
+.tl-grid { --lh: 36px; } /* #154: cao một dòng con của track (khối trùng giờ xếp nhiều dòng) */
 .tl-tracks .track { position: relative; height: 36px; border-bottom: 1px solid var(--outline-2); }
 .tl-tracks .track:last-of-type { border-bottom: 0; }
 .tl-empty { position: absolute; left: 12px; top: 120px; font-size: 12.5px; color: var(--faint); }
@@ -1303,6 +1304,7 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 .hk-ed .tl-labels > div { height: 40px; }
 .hk-ed .tl-labels > .rh { height: 26px; }
 .hk-ed .tl-tracks .track { height: 40px; }
+.hk-ed .tl-grid { --lh: 40px; }
 .hk-ed .tc { top: 6px; bottom: 6px; }
 .tr-empty { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--faint); white-space: nowrap; pointer-events: none; }
 .tr-empty svg.lucide { width: 13px; height: 13px; }
@@ -1867,3 +1869,21 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 .sk-link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; text-align: left; }
 .sk-link:hover { text-decoration: underline; }
 .sk-ms { margin: 6px 0 0; font-size: 11.5px; color: var(--faint); }
+/* #154: khung đặt vị trí trên xem trước (post-canvas.js) — viền mảnh trắng, tay cầm tròn trắng như CapCut */
+.pv-canvas { position: absolute; inset: 0; z-index: 2; pointer-events: none; touch-action: none; }
+.pv-canvas.on { pointer-events: auto; cursor: default; }
+.pc-sel { position: absolute; border: 1px solid rgba(255, 255, 255, 0.95); box-shadow: 0 0 0 1px rgba(17, 17, 17, 0.35); cursor: move; transform-origin: 50% 50%; }
+.pc-sel.hidden, .pc-guide.hidden { display: none; }
+.pc-h { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(17, 17, 17, 0.4), 0 1px 3px rgba(0, 0, 0, 0.3); }
+.pc-h.nw { left: -5px; top: -5px; cursor: nwse-resize; }
+.pc-h.se { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.pc-h.ne { right: -5px; top: -5px; cursor: nesw-resize; }
+.pc-h.sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.pc-rot { position: absolute; left: 50%; top: -26px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(17, 17, 17, 0.4), 0 1px 3px rgba(0, 0, 0, 0.3); cursor: grab; }
+.pc-rot::after { content: ""; position: absolute; left: 5.5px; top: 12px; width: 1px; height: 14px; background: rgba(255, 255, 255, 0.9); }
+.pc-guide { position: absolute; pointer-events: none; background: rgba(255, 255, 255, 0.8); }
+.pc-guide.v { top: 0; bottom: 0; width: 1px; border-left: 1px dashed rgba(17, 17, 17, 0.25); }
+.pc-guide.h { left: 0; right: 0; height: 1px; border-top: 1px dashed rgba(17, 17, 17, 0.25); }
+.tl-tracks .track.tr-new { border: 1px dashed var(--outline); border-radius: 6px; box-sizing: border-box; }
+.tl-tracks .track.tr-new.hot, .tl-tracks .track.tr-new:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.tl-labels > div.tr-new { color: var(--faint); font-weight: 500; }
