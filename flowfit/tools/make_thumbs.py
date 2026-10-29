@@ -544,7 +544,8 @@ async def images_all(only: set[str]):
                    'path': SRC / f'{sid}.jpg', 'url': f'/files/{sid}.jpg'} for n, (role, sid, mode) in enumerate(spec, 1)]
         async with sem:
             t = time.time()
-            w = await G.write_prompt(tpl, inputs, note, tpl.get('aspect') or '1:1', 1, False)
+            w = await G.write_prompt(tpl, inputs, note, tpl.get('aspect') or '1:1', 1, False,
+                                     Path(tempfile.gettempdir()) / 'flowfit-thumb-describe')
             with tempfile.TemporaryDirectory(prefix='thumbimg_') as tmp:
                 dest = Path(tmp) / 'out.png'
                 await G.generate_one(w['prompt'], G.ref_files(inputs), dest)

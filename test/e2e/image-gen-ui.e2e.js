@@ -45,6 +45,7 @@ const TAKE = { char: "giữ mặt, tóc, màu da, dáng người", outfit: "lấ
 
 function fakeFlowfit(dir) {
   const TPL = templates();
+  const opts = {}; // #152: slowWrite (ms) giữ dòng chờ AI viết prompt; failWrite: trả lỗi
   const calls = [];
   const files = new Map(); // /files/... → đường dẫn file thật
   const lib = [];
@@ -141,6 +142,21 @@ function fakeFlowfit(dir) {
         calls.push({ kind: "prompt", body });
         return setTimeout(() => send(200, writeOut(body)), 120);
       }
+      if (url === "/api/images/describe" && req.method === "POST") {
+        calls.push({ kind: "describe", body }); // #152: thả ảnh là AI mô tả ở nền
+        return send(200, body.inputs.map((_, k) => ({ n: k + 1, status: "pending" })));
+      }
+      if (url === "/api/images/prompt/stream" && req.method === "POST") {
+        // #152: NDJSON tiến độ (xem ảnh → viết) rồi kết quả; opts.slowWrite giữ dòng chờ để chụp / bấm Dừng
+        calls.push({ kind: "prompt", body });
+        res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+        const n = body.inputs.length;
+        res.write(JSON.stringify({ phase: "view", done: 0, total: n, text: `AI đang xem ảnh (0/${n})` }) + "\n");
+        const t1 = setTimeout(() => res.write(JSON.stringify({ phase: "write", text: "AI đang viết prompt theo skill của mẫu" }) + "\n"), 60);
+        const t2 = setTimeout(() => res.end(JSON.stringify(opts.failWrite ? { error: "agy lỗi khi viết prompt: phiên agy đóng giữa lượt" } : { result: writeOut(body) }) + "\n"), opts.slowWrite || 120);
+        res.on("close", () => { if (!res.writableEnded) { clearTimeout(t1); clearTimeout(t2); calls.push({ kind: "prompt-abort" }); } });
+        return;
+      }
       if (url === "/api/images/jobs" && req.method === "POST") {
         calls.push({ kind: "job", body });
         const jid = `job${String(++seq).padStart(7, "0")}`.slice(0, 10);
@@ -200,7 +216,7 @@ function fakeFlowfit(dir) {
     return entry;
   };
   const done = (jid) => push(jid, "done", { images: lib.filter((x) => x.job === jid).map((x) => x.id), failed: 0 });
-  return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, calls, lib, jobs, addLib, finishImage, done, port: srv.address().port })));
+  return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, calls, lib, jobs, addLib, finishImage, done, opts, port: srv.address().port })));
 }
 
 async function freePort() {
@@ -450,6 +466,38 @@ async function main() {
       await shot("124-app-10.png");
     });
 
+    await check("#152: thả ảnh → /describe ở nền; AI viết prompt có tiến độ + Dừng, không nhắc prompt dựng sẵn; lỗi → Viết lại bằng AI; Bỏ tự kiểm nhớ lựa chọn", async () => {
+      const d = calls("describe").at(-1);
+      assert.deepStrictEqual(d.body, { inputs: [{ role: "char", path: "/files/uploads/kol_linh.jpg" }] });
+      fake.opts.slowWrite = 30000;
+      await ev(`document.querySelector('#igAipBody [data-rewrite]').click()`);
+      await waitFor(`document.querySelector('#igAipBody [data-write-wait]') && document.querySelector('#igAipBody [data-write-wait]').textContent.includes('AI đang viết prompt')`);
+      const wait = await ev(`return document.querySelector('#igAipBody [data-write-wait]').textContent`);
+      assert.ok(!/dựng sẵn|20 giây/.test(wait), wait);
+      assert.match(wait, /giây/);
+      await shot("152-cho-ai-viet.png");
+      await ev(`document.querySelector('#igAipBody [data-write-stop]').click()`);
+      await waitFor(`document.querySelector('#igAipBody [data-write-stopped]') || document.querySelector('#igPromptTxt')`);
+      const t0 = Date.now();
+      while (Date.now() - t0 < 3000 && !calls("prompt-abort").length) await sleep(50);
+      assert.strictEqual(calls("prompt-abort").length, 1, "Dừng ngắt kết nối tới FlowFit");
+      fake.opts.slowWrite = 0;
+      fake.opts.failWrite = true;
+      await ev(`document.querySelector('#igAipBody [data-rewrite]').click()`);
+      await waitFor(`document.querySelector('#igAipBody [data-write-err]')`);
+      const err = await ev(`const e=document.querySelector('#igAipBody [data-write-err]'); return {t:e.textContent, b:e.querySelector('[data-rewrite]').textContent.trim()}`);
+      assert.match(err.t, /agy lỗi khi viết prompt/);
+      assert.strictEqual(err.b, "Viết lại bằng AI");
+      await shot("152-loi-viet-lai.png");
+      fake.opts.failWrite = false;
+      await ev(`document.querySelector('#igAipBody [data-write-err] [data-rewrite]').click()`);
+      await waitFor(`document.querySelectorAll('#igAipBody .mrow').length===1 && document.querySelector('#igPromptTxt')`);
+      await ev(`document.querySelector('#igSkipCheck').click()`);
+      assert.strictEqual(await ev(`return localStorage.getItem('embong_img_skip_check')`), "1");
+      await ev(`document.querySelector('#igSkipCheck').click()`);
+      assert.strictEqual(await ev(`return localStorage.getItem('embong_img_skip_check')`), "0");
+    });
+
     await check("Tạo ảnh 4 bản: POST /jobs dùng prompt đã viết; 4 thẻ tiến độ (3 đang vẽ, 1 chờ), vòng tiến độ ở sidebar, nút Dừng (10b)", async () => {
       await ev(`document.querySelector('#igGo').click()`);
       await waitFor(`document.querySelectorAll('#igRunLib .pc').length===4 && document.querySelectorAll('#igRunLib .face.gen:not(.wait)').length===3`);
@@ -457,6 +505,7 @@ async function main() {
       assert.strictEqual(j.body.count, 4);
       assert.strictEqual(j.body.template, "sheet");
       assert.match(j.body.prompt, /^Reference image 1 = char/);
+      assert.ok(!("skip_check" in j.body), "Bỏ tự kiểm tắt thì không gửi");
       const s = await ev(`return {nav:document.querySelector('.nav-item[data-view="image"] .nav-prog')?.textContent.trim(), ring:Boolean(document.querySelector('.nav-item[data-view="image"] .nav-prog svg.ring')),
         stop:!document.querySelector('#igStop').classList.contains('hidden'), go:document.querySelector('#igGo').textContent.trim(), wait:document.querySelectorAll('#igRunLib .face.wait').length}`);
       assert.deepStrictEqual(s, { nav: "0/4", ring: true, stop: true, go: "Đang tạo 0/4", wait: 1 });

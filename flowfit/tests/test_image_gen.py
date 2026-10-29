@@ -18,15 +18,18 @@ MOCKUP_IDS = {"combo", "sheet", "look", "thumb", "frame", "bg", "psheet", "studi
 
 # agy giả: lệnh generate_image thì chép ảnh mẫu thành result.png trong cwd (FAKE_GEN_FAIL lần đầu: không file, trả
 # câu FAKE_GEN_REPLY); lệnh viết prompt / tự kiểm thì trả lần lượt từng câu trong writer.json / check.json.
-# --input-format stream-json: phiên giữ sẵn (#142), ảnh đọc từ khối "# ĐƯỜNG DẪN ẢNH" (đường dẫn tuyệt đối).
+# Mô tả ảnh (#152): trả describe.json nếu có, không thì một mô tả riêng theo thứ tự gọi.
+# --input-format stream-json: phiên giữ sẵn (#142), ảnh đọc từ khối "# ĐƯỜNG DẪN ẢNH" (đường dẫn tuyệt đối);
+# phiên `writer` chỉ chữ, không có ảnh.
 FAKE_AGY = f"""#!{sys.executable}
 import json, os, re, shutil, sys, time
 folder = os.environ["FAKE_AGY_DIR"]
 calls = os.path.join(folder, "calls.jsonl")
 model = sys.argv[sys.argv.index("--model") + 1]
 
-def answer(prompt, files, mode):
-    kind = "gen" if "IMAGE PROMPT:" in prompt else "check" if "TỰ KIỂM" in prompt else "writer"
+def answer(prompt, files, mode, paths=()):
+    kind = ("gen" if "IMAGE PROMPT:" in prompt else "check" if "TỰ KIỂM" in prompt
+            else "describe" if "MÔ TẢ ẢNH THAM CHIẾU" in prompt else "writer")
     seen = [json.loads(l) for l in open(calls)] if os.path.exists(calls) else []
     n = sum(1 for c in seen if c["kind"] == kind)
     with open(calls, "a") as f:
@@ -40,6 +43,13 @@ def answer(prompt, files, mode):
         return "done"
     if kind == "writer":
         time.sleep(float(os.environ.get("FAKE_WRITER_SLOW") or 0))
+    if kind == "describe":
+        time.sleep(float(os.environ.get("FAKE_DESCRIBE_SLOW") or 0))
+        if not os.path.exists(os.path.join(folder, "describe.json")):
+            import hashlib
+            key = hashlib.md5(open(paths[0] if paths else [f for f in files if f.startswith("ref")][0], "rb").read()).hexdigest()[:6]
+            return "```json\\n" + json.dumps({{"en": f"described {{key}}", "vi": f"món {{key}}",
+                "details": f"thing {{key}} with a matte charcoal surface, rounded edges and a small white logo"}}) + "\\n```"
     replies = json.load(open(os.path.join(folder, kind + ".json")))
     return replies[min(n, len(replies) - 1)]
 
@@ -47,15 +57,21 @@ if "-p" in sys.argv:
     text = answer(sys.argv[sys.argv.index("-p") + 1], sorted(os.listdir(".")), "oneshot")
     print(json.dumps({{"status": "SUCCESS", "response": text}}))
     sys.exit(0)
-assert sys.argv[sys.argv.index("--agent") + 1] == "viewer"
+agent = sys.argv[sys.argv.index("--agent") + 1]
+assert agent in ("viewer", "describe", "writer"), agent
+# agy thật chỉ nhận agent có file .agents/agents/<agent>.md với đúng "name: <agent>" (chạy thật 29/10)
+assert "name: " + agent + "\\n" in open(os.path.join(".agents", "agents", agent + ".md")).read(), agent
 for line in sys.stdin:
     prompt = json.loads(line)["message"]["content"]
     if prompt == "ok":
         text = "ok"
     else:
         found = re.findall(r"^- `([^`]+)`: (/.+)$", prompt, re.M)
-        assert found and all(os.path.isfile(path) for _, path in found), found
-        text = answer(prompt, sorted(name for name, _ in found), "session")
+        if agent == "writer":
+            assert not found and "ĐƯỜNG DẪN ẢNH" not in prompt
+        else:
+            assert found and all(os.path.isfile(path) for _, path in found), found
+        text = answer(prompt, sorted(name for name, _ in found), "session:" + agent, [p for _, p in found])
     print(json.dumps({{"event": "result", "result": {{"status": "SUCCESS", "response": text}}}}), flush=True)
 """
 
@@ -64,14 +80,9 @@ def fenced(data) -> str:
     return "```json\n" + json.dumps(data, ensure_ascii=False) + "\n```"
 
 
+RUBRIC_OK = {"roles": 2, "composition": 2, "lighting": 2, "frame": 2, "consistency": 2, "template": 2}
 WRITER = fenced({
-    "items": [
-        {"n": 1, "en": "young woman with long black hair", "vi": "cô gái tóc đen dài"},
-        {"n": 2, "en": "wide-leg beige linen trousers", "vi": "quần ống suông lanh be"},
-        {"n": 3, "en": "black leather shoulder bag", "vi": "túi kẹp nách da đen"},
-        {"n": 4, "en": "gold hoop earrings", "vi": "bông tai vàng"},
-        {"n": 5, "en": "tortoiseshell sunglasses", "vi": "kính mát đồi mồi"},
-    ],
+    "rubric": RUBRIC_OK,
     "scene": ("One photorealistic full-body photo of the character from reference image 1, the only person in the "
               "frame, wearing the trousers from reference image 2, holding the bag from reference image 3 at her hip, "
               "earrings from reference image 4 on both ears, sunglasses from reference image 5 on her face."),
@@ -97,8 +108,10 @@ def api(monkeypatch, tmp_path):
     img = tmp_path / "fake.png"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=96x64", "-frames:v", "1",
                     str(img)], check=True)
-    for name in ("model", "pants-worn", "bag", "earrings", "glasses"):
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(img), str(uploads / f"{name}.jpg")], check=True)
+    for name, color in (("model", "red"), ("pants-worn", "blue"), ("bag", "green"), ("earrings", "yellow"),
+                        ("glasses", "white")):  # màu khác nhau: cache mô tả theo băm ảnh (#152)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={color}:s=96x64", "-frames:v", "1",
+                        str(uploads / f"{name}.jpg")], check=True)
     agy = tmp_path / "agy"
     agy.write_text(FAKE_AGY)
     agy.chmod(agy.stat().st_mode | stat.S_IXUSR)
@@ -223,8 +236,17 @@ async def test_prompt_numbers_roles_in_order_and_auto_picks_combo(api):
     assert prompt.index("Reference image 1") < prompt.index("Reference image 2") < prompt.index("Reference image 5")
     assert "Aspect ratio 9:16." in prompt
     [call] = calls("writer")
-    assert {"ref-1.jpg", "ref-2.jpg", "ref-3.jpg", "ref-4.jpg", "ref-5.jpg"} <= set(call["files"])
+    assert not [f for f in call["files"] if f.startswith("ref")]  # #152: viết prompt chỉ bằng chữ
     assert "Kết hợp nhiều ảnh" in call["prompt"] and "phố cà phê buổi sáng" in call["prompt"]
+    describes = calls("describe")
+    assert len(describes) == 5 and all(len([f for f in d["files"] if f.startswith("ref")]) == 1 for d in describes)
+    [worn] = [d for d in describes if "(outfit.worn)" in d["prompt"]]
+    assert "the clothes being worn, not the wearer" in worn["prompt"]  # mô tả theo vai trò
+    assert len(set(re.findall(r"described ([0-9a-f]{6}) — thing", call["prompt"]))) == 5
+    assert "RUBRIC TỰ CHẤM PROMPT" in call["prompt"]
+    assert "```fallback-model" not in call["prompt"] and "```roles-vi" not in call["prompt"]  # khối chỉ code dùng
+    assert "```roles\n" in call["prompt"] and "```rules\n" in call["prompt"]
+    assert out["rubric"] == {"roles": 2, "composition": 2, "lighting": 2, "frame": 2, "consistency": 2, "template": 2}
 
 
 @pytest.mark.asyncio
@@ -450,10 +472,9 @@ def test_fallback_scenes_follow_swimwear_rules():
 
 
 @pytest.mark.asyncio
-async def test_writer_goes_through_one_warm_session_for_many_prompts(api, monkeypatch):
+async def test_writer_and_describer_go_through_warm_sessions_and_writer_gets_no_images(api, monkeypatch):
     module, client, respond, calls = api
     monkeypatch.setenv("FLOWFIT_AGY_SESSION", "1")
-    monkeypatch.setattr(sys.modules["agy_session"], "VIEWER_TURNS", 20)
     respond("writer", WRITER)
     S = sys.modules["agy_session"]
     try:
@@ -465,18 +486,23 @@ async def test_writer_goes_through_one_warm_session_for_many_prompts(api, monkey
         await S.close_all()
     assert all(o.status_code == 200 for o in outs), outs[0].text
     writers = calls("writer")
-    assert len(writers) == 3 and {w["mode"] for w in writers} == {"session"}
-    assert len({w["pid"] for w in writers}) == 1  # một tiến trình agy cho nhiều lần viết
-    assert writers[0]["files"] == ["ref-1.jpg", "ref-2.jpg", "ref-3.jpg", "ref-4.jpg", "ref-5.jpg"]
-    assert writers[0]["model"] == image_gen().WRITER_MODEL and outs[0].json()["summary_vi"].startswith("Giữ mặt ảnh 1")
+    assert len(writers) == 3 and {w["mode"] for w in writers} == {"session:writer"}
+    assert writers[0]["files"] == [] and writers[0]["model"] == image_gen().WRITER_MODEL
+    assert len({w["pid"] for w in writers[:3]}) <= 1 + 3 // S.WRITER_TURNS
+    describes = calls("describe")
+    assert len(describes) == 5 and {d["mode"] for d in describes} == {"session:describe"}  # lần 2, 3 dùng cache
+    assert outs[0].json()["summary_vi"].startswith("Giữ mặt ảnh 1")
 
 
 @pytest.mark.asyncio
-async def test_slow_writer_falls_back_to_template_prompt_and_says_so(api, monkeypatch):
+async def test_slow_writer_still_waits_for_ai_and_never_uses_a_template_prompt(api, monkeypatch):
     module, client, respond, calls = api
-    monkeypatch.setattr(image_gen(), "WRITER_DEADLINE", 0.5)
-    monkeypatch.setenv("FAKE_WRITER_SLOW", "5")
-    respond("writer", WRITER)
+    monkeypatch.setenv("FLOWFIT_IMAGE_WRITER_DEADLINE", "0.5")  # biến cũ không còn tác dụng
+    monkeypatch.setenv("FAKE_WRITER_SLOW", "1.5")
+    look = fenced({"scene": "Fashion lookbook triptych of the person from reference image 1 wearing the trousers from "
+                            "reference image 2 in all three panels, soft key light, warm beige seamless studio.",
+                   "summary_vi": "Giữ mặt ảnh 1 · mặc quần ảnh 2, ba dáng.", "rubric": RUBRIC_OK})
+    respond("writer", look)
     respond("check", check_reply(2))
     async with client:
         r = await client.post("/api/images/prompt", json={"template": "look", "inputs": LOOK, "note": "nền biển"})
@@ -484,10 +510,125 @@ async def test_slow_writer_falls_back_to_template_prompt_and_says_so(api, monkey
         events = await wait_job(module, job.json()["job"]["id"])
     assert r.status_code == 200, r.text
     out = r.json()
-    assert out["fallback"] is True and "quá 0.5 giây" in out["notice"] and "prompt dựng sẵn" in out["notice"]
-    assert out["prompt"].startswith("Reference image 1 = character") and "Fashion lookbook triptych" in out["prompt"]
-    assert "[" not in out["prompt"] and "warm beige seamless studio" in out["prompt"] and "nền biển" in out["prompt"]
-    assert out["seconds"] < 3
+    assert "fallback" not in out and "notice" not in out and out["seconds"] >= 1.5
+    assert out["summary_vi"] == "Giữ mặt ảnh 1 · mặc quần ảnh 2, ba dáng."
+    assert not hasattr(image_gen(), "template_prompt") and not hasattr(image_gen(), "WRITER_DEADLINE")
     [written] = [e["data"] for e in events if e["event"] == "step" and e["data"].get("prompt")]
-    assert written["phase"] == "write" and written["fallback"] is True and "prompt dựng sẵn" in written["text"]
-    assert events[-1]["event"] == "done"
+    assert "fallback" not in written and "dựng sẵn" not in json.dumps(events, ensure_ascii=False)
+    assert written["rubric"] == RUBRIC_OK and events[-1]["event"] == "done"
+    phases = [e["data"].get("phase") for e in events if e["event"] == "step"]
+    assert phases.index("write") < phases.index("gen")
+
+
+@pytest.mark.asyncio
+async def test_writer_error_is_reported_not_replaced(api):
+    module, client, respond, calls = api
+    respond("writer", "không phải JSON")
+    async with client:
+        r = await client.post("/api/images/prompt", json={"template": "look", "inputs": LOOK})
+        stream = await client.post("/api/images/prompt/stream", json={"template": "look", "inputs": LOOK})
+    assert r.status_code == 502 and "agy lỗi khi viết prompt" in r.json()["detail"]
+    lines = [json.loads(x) for x in stream.text.splitlines()]
+    assert "error" in lines[-1] and "agy lỗi khi viết prompt" in lines[-1]["error"]
+    assert not any("result" in x for x in lines)
+
+
+@pytest.mark.asyncio
+async def test_prompt_stream_reports_view_then_write_then_result(api):
+    module, client, respond, calls = api
+    respond("writer", WRITER)
+    async with client:
+        r = await client.post("/api/images/prompt/stream", json={"inputs": FOUR_ROLES})
+        again = await client.post("/api/images/prompt/stream", json={"inputs": FOUR_ROLES})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/x-ndjson")
+    lines = [json.loads(x) for x in r.text.splitlines()]
+    phases = [x.get("phase") for x in lines[:-1]]
+    assert phases[0] == "view" and phases[-1] == "write" and lines[-2]["text"].startswith("AI đang viết prompt")
+    assert lines[-1]["result"]["template"] == "combo" and "Reference image 5" in lines[-1]["result"]["prompt"]
+    assert [x for x in lines if x.get("phase") == "view"][-1]["done"] == 5
+    second = [json.loads(x) for x in again.text.splitlines()]
+    assert [x.get("phase") for x in second[:-1]] == ["write"]  # mô tả đã có cache: không xem ảnh lại
+    assert len(calls("describe")) == 5
+
+
+@pytest.mark.asyncio
+async def test_drop_describes_in_background_and_caches_by_image_hash_and_role(api, monkeypatch):
+    module, client, respond, calls = api
+    monkeypatch.setenv("FAKE_DESCRIBE_SLOW", "0.3")
+    respond("writer", WRITER)
+    async with client:
+        first = await client.post("/api/images/describe", json={"inputs": FOUR_ROLES[:2]})
+        assert first.status_code == 200 and [x["status"] for x in first.json()] == ["pending", "pending"]
+        await asyncio.gather(*list(image_gen()._described.values()))
+        done = await client.post("/api/images/describe", json={"inputs": FOUR_ROLES[:2]})
+        as_product = await client.post("/api/images/describe", json={"inputs": [{**FOUR_ROLES[1], "mode": "product"}]})
+        await asyncio.gather(*list(image_gen()._described.values()))
+        r = await client.post("/api/images/prompt", json={"inputs": FOUR_ROLES})
+    assert [x["status"] for x in done.json()] == ["done", "done"]
+    assert as_product.json() == [{"n": 1, "status": "pending"}]  # cùng ảnh, vai trò khác: mô tả lại
+    cache = sorted((module.DATA / "images" / "describe").glob("*.json"))
+    assert len(cache) == 3 + 3 and {p.stem.split("-", 1)[1] for p in cache} >= {"char", "outfit.worn", "outfit.product"}
+    assert r.status_code == 200, r.text
+    assert len(calls("describe")) == 3 + 3  # lúc viết prompt chỉ mô tả 3 ảnh chưa có cache
+    [w] = calls("writer")
+    assert not [f for f in w["files"] if f.startswith("ref")]
+    take = r.json()["roles"][0]["take"]
+    assert re.match(r"món [0-9a-f]{6}: giữ mặt", take)
+
+
+@pytest.mark.asyncio
+async def test_cancelled_prompt_keeps_describing_in_background(api, monkeypatch):
+    module, client, respond, calls = api
+    monkeypatch.setenv("FAKE_DESCRIBE_SLOW", "0.5")
+    G = image_gen()
+    tpl, inputs, aspect = G.plan(module.DATA, G.PromptIn(template="look", inputs=LOOK))
+    cache = module.DATA / "images" / "describe"
+    task = asyncio.get_running_loop().create_task(G.write_prompt(tpl, inputs, "", aspect, 1, False, cache))
+    await asyncio.sleep(0.1)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    await asyncio.gather(*list(G._described.values()))
+    assert len(list(cache.glob("*.json"))) == 2 and calls("writer") == []
+
+
+@pytest.mark.asyncio
+async def test_rubric_below_two_or_missing_reference_gets_one_rewrite(api):
+    module, client, respond, calls = api
+    weak = fenced({"scene": "Fashion lookbook triptych of the person from reference image 1 in three poses, warm beige "
+                            "seamless studio, soft light, editorial photography.",
+                   "summary_vi": "x", "rubric": {**RUBRIC_OK, "lighting": 1}})
+    fixed = fenced({"scene": "Fashion lookbook triptych of the person from reference image 1 wearing the trousers from "
+                             "reference image 2, large softbox key light from the left, warm beige seamless studio.",
+                    "summary_vi": "Giữ mặt ảnh 1 · mặc quần ảnh 2.", "rubric": RUBRIC_OK, "fixed": "thêm ảnh 2, đèn"})
+    respond("writer", weak, fixed)
+    async with client:
+        r = await client.post("/api/images/prompt", json={"template": "look", "inputs": LOOK})
+    assert r.status_code == 200, r.text
+    first, second = calls("writer")
+    assert "rubric roles: scene chưa gọi reference image 2" in second["prompt"]
+    assert "rubric còn dưới 2 ở lighting" in second["prompt"] or "reference image 2" in second["prompt"]
+    assert r.json()["attempts"] == 2 and "softbox" in r.json()["prompt"]
+
+
+def test_check_prompt_does_not_carry_the_prompt_rubric():
+    G = image_gen() if "image_gen" in sys.modules else None
+    if G is None:
+        sys.path.insert(0, str(ROOT))
+        import image_gen as G  # noqa: N813
+    text = G.check_prompt({"name": "x"}, [], [], "p")
+    assert "TỰ KIỂM ẢNH" in text and "RUBRIC" not in text and "```rubric" not in text
+    assert "roles:" in G.rubric_text() and "template:" in G.rubric_text()
+
+
+@pytest.mark.asyncio
+async def test_skip_check_switch_does_not_ask_the_model_to_review_images(api):
+    module, client, respond, calls = api
+    async with client:
+        r = await client.post("/api/images/jobs", json={"inputs": FOUR_ROLES[:1], "prompt": "Character sheet.", "count": 2,
+                                                         "skip_check": True})
+        events = await wait_job(module, r.json()["job"]["id"])
+    images = [e["data"] for e in events if e["event"] == "image"]
+    assert len(images) == 2 and all(x["pass"] is None and x["checks"] == [] for x in images)
+    assert all(x["image"]["check_skipped"] is True for x in images)
+    assert calls("check") == [] and len(calls("gen")) == 2
+    assert not [e for e in events if e["event"] == "step" and e["data"].get("phase") == "check"]
