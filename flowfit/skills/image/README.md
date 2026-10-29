@@ -6,27 +6,31 @@ Dùng cho dịch vụ tạo ảnh bằng agy (`flowfit/image_gen.py`, API `/api/
 |---|---|
 | `_base.md` | luật chung, câu gọi vai trò (`roles`, `roles-vi`), lời dặn mô tả ảnh theo vai trò (`describe`), luật cuối prompt (`rules`), chế độ nhạy cảm, định dạng AI trả |
 | `_check.md` | tiêu chí tự kiểm sau mỗi ảnh + khối `rubric` AI tự chấm prompt trước khi trả (#152) |
-| 13 file mẫu | front matter `id, name, group, aspect, needs, optional, desc` + cấu trúc chung (#152): Mục đích · Bố cục và khung · Ánh sáng · Chất liệu bề mặt · Màu và tông · Vai trò từng ảnh tham chiếu · Câu chống lỗi · Khung prompt (```text) · Ví dụ prompt hay |
+| 15 file mẫu | front matter `id, name, group, aspect, needs, optional, desc` (+ `aidancing`, `short` ở edit / swap) + cấu trúc chung (#152): Mục đích · Bố cục và khung · Ánh sáng · Chất liệu bề mặt · Màu và tông · Vai trò từng ảnh tham chiếu · Câu chống lỗi · Khung prompt (```text) · Ví dụ prompt hay |
 
 Luồng (#152): thả ảnh vào ô là AI xem ảnh ngay ở nền và mô tả theo vai trò (cache theo băm ảnh + vai trò); bấm viết / tạo thì AI viết prompt **chỉ bằng chữ** (mô tả + skill mẫu + rubric) qua phiên agy giữ sẵn. Luôn là AI viết, không có prompt dựng sẵn.
 
-## 13 mẫu
+## 15 mẫu (#156: 3 nhóm theo ý định, tên ngắn)
 
 | id | Tên | Nhóm | Tỉ lệ | Bắt buộc | Tùy chọn |
 |---|---|---|---|---|---|
-| combo | Kết hợp nhiều ảnh | video | 9:16 | char:1 | outfit:3, prod:2, acc:4, bg:2 |
-| sheet | Bảng nhân vật nhiều góc | video | 16:9 | char:1 | — |
-| look | Người mẫu mặc sản phẩm | video | 4:5 | char:1, outfit:3 | acc:4, bg:1 |
-| thumb | Ảnh bìa video | video | 9:16 | char:1, prod:2 | bg:1 |
-| frame | Khung đầu cho clip | video | 9:16 | char:1 | outfit:3, prod:2, bg:1 |
-| bg | Bối cảnh mới | video | 9:16 | char:1, bg:2 | — |
-| psheet | Bảng sản phẩm nhiều góc | san-pham | 16:9 | prod:2 | — |
-| studio | Ảnh sản phẩm studio | san-pham | 1:1 | prod:2 | bg:2 |
-| flat | Flat lay | san-pham | 4:5 | outfit:3, acc:4 | bg:1 |
-| detail | Cận chất liệu / chi tiết | san-pham | 1:1 | prod:2 | — |
-| poster | Poster bán hàng | quang-cao | 4:5 | prod:2 | char:1, bg:1 |
-| banner | Banner khuyến mãi | quang-cao | 16:9 | prod:2 | bg:1 |
-| info | Infographic tính năng | quang-cao | 1:1 | prod:1 | — |
+| look | Mặc thử | nguoi-mau | 4:5 | char:1, outfit:3 | acc:4, bg:1 |
+| swap | Đổi đồ | nguoi-mau | 9:16 | char:1, outfit:1 | — |
+| edit | Sửa ảnh | nguoi-mau | 9:16 | char:1 | — |
+| sheet | Nhiều góc | nguoi-mau | 16:9 | char:1 | — |
+| bg | Đổi nền | nguoi-mau | 9:16 | char:1, bg:2 | — |
+| studio | Studio | san-pham | 1:1 | prod:2 | bg:2 |
+| flat | Trải phẳng | san-pham | 4:5 | outfit:3, acc:4 | bg:1 |
+| detail | Cận chi tiết | san-pham | 1:1 | prod:2 | — |
+| psheet | Nhiều góc SP | san-pham | 16:9 | prod:2 | — |
+| thumb | Ảnh bìa | video-qc | 9:16 | char:1, prod:2 | bg:1 |
+| frame | Khung đầu | video-qc | 9:16 | char:1 | outfit:3, prod:2, bg:1 |
+| poster | Poster | video-qc | 4:5 | prod:2 | char:1, bg:1 |
+| banner | Banner | video-qc | 16:9 | prod:2 | bg:1 |
+| info | Thông tin SP | video-qc | 1:1 | prod:1 | — |
+| combo | Ghép ảnh | video-qc | 9:16 | char:1 | outfit:3, prod:2, acc:4, bg:2 |
+
+`swap` và `edit` (#156) có thêm `aidancing: OUTFIT_SWAP | EDIT_IMAGE` (tạo được bằng AIDancing) và `short: yes` (AI viết lệnh sửa ngắn tiếng Việt, prompt gửi đi đúng câu đó, không ghép dòng `Reference image N`).
 
 `banner` và `info` là 2 mẫu lấy cảm hứng từ awesome-gpt-image-2 ("Product Commerce Visual", "Infographic Engine").
 

@@ -56,7 +56,7 @@ test("có .venv: /flowfit/* chuyển sang Python, dừng server thì tắt uvico
       "app = FastAPI()",
       "@app.get('/api/status')",
       "async def status():",
-      "    return {'from': 'python', 'data': os.environ['KOL_DATA_DIR'], 'cc': os.environ['CLOUD_CODE_URL'], 'agy': os.environ['AGYXT_BIN']}",
+      "    return {'from': 'python', 'data': os.environ['KOL_DATA_DIR'], 'cc': os.environ['CLOUD_CODE_URL'], 'agy': os.environ['AGYXT_BIN'], 'muse': os.environ['FLOWFIT_MUSE_URL']}",
       "@app.post('/api/echo')",
       "async def echo(request: Request):",
       "    return {'method': request.method, 'body': (await request.body()).decode(), 'x': request.headers.get('x-test'), 'q': request.query_params.get('q')}",
@@ -83,6 +83,7 @@ test("có .venv: /flowfit/* chuyển sang Python, dừng server thì tắt uvico
       data: path.join(dataDir, "flowfit"),
       cc: "http://127.0.0.1:18639",
       agy: "agy",
+      muse: base, // #156: tạo ảnh bằng Muse gọi ngược engine của chính server này
     });
 
     const e = await fetch(`${base}/flowfit/api/echo?q=1`, { method: "POST", body: "xin chào", headers: { "x-test": "ok" } });
@@ -306,6 +307,43 @@ test("/flowfit/* chuyển tiếp text/event-stream ngay, không chờ hết lu�
     assert.match(Buffer.from(value).toString(), /event: op/);
     assert.ok(ms < 1000, `sự kiện đầu tới sau ${ms} ms`);
     await reader.cancel();
+  } finally {
+    await srv.stop();
+  }
+});
+
+// #156: tab Tạo ảnh chọn Muse → FlowFit gọi /v1/images/edits (JSON) kèm tỉ lệ + ảnh tham chiếu. Engine giả, không Muse thật.
+test("/v1/images/edits nhận aspect_ratio + ảnh tham chiếu theo thứ tự, trả url ảnh", async () => {
+  const calls = [];
+  const fake = {
+    ...engine,
+    generateImage: async (opts) => {
+      calls.push(opts);
+      return { taskId: "t1", accountName: "a", images: [{ url: "/v1/media/muse_1.png", filename: "muse_1.png" }] };
+    },
+  };
+  const srv = new MuseServer({ rootDir: path.resolve(__dirname, ".."), dataDir: tmp("muse-edits-"), port: 0, engine: fake });
+  const base = await srv.start();
+  try {
+    const images = [
+      { b64: "AAA=", mime: "image/jpeg", name: "ref-1.jpg" },
+      { b64: "BBB=", mime: "image/png", name: "ref-2.png" },
+    ];
+    const r = await fetch(`${base}/v1/images/edits`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "muse-image", prompt: "Reference image 1 = character.", aspect_ratio: "4:5", images, response_format: "url" }),
+    });
+    assert.strictEqual(r.status, 200);
+    assert.deepStrictEqual((await r.json()).data, [{ url: `${base}/v1/media/muse_1.png`, revised_prompt: "Reference image 1 = character." }]);
+    assert.strictEqual(calls.length, 1);
+    assert.deepStrictEqual(
+      { prompt: calls[0].prompt, model: calls[0].model, aspectRatio: calls[0].aspectRatio, refs: calls[0].referenceImages },
+      { prompt: "Reference image 1 = character.", model: "muse-image", aspectRatio: "4:5", refs: images }
+    );
+    // không gửi tỉ lệ thì giữ mặc định của engine như trước
+    await fetch(`${base}/v1/images/edits`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: "x" }) });
+    assert.ok(!("aspectRatio" in calls[1]));
   } finally {
     await srv.stop();
   }

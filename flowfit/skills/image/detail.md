@@ -1,6 +1,6 @@
 ---
 id: detail
-name: Cận chất liệu / chi tiết
+name: Cận chi tiết
 group: san-pham
 aspect: 1:1
 needs: prod:2

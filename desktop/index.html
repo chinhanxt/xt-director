@@ -778,12 +778,11 @@
                 <div id="igRunMk"></div>
                 <div class="sec" id="igTpl"></div>
 
-                <div class="sec">
+                <div class="sec after-tpl hidden">
                   <div class="sec-hd">
                     <span class="stepn">2</span>Ảnh đầu vào<small id="igInCount"></small>
                     <span class="grow"></span>
                     <span class="src-btns hidden" id="igSrcBtns">
-                      <small>Lấy từ</small>
                       <button class="btn xs btn-dark-soft" data-src="kol" title="Chọn chân dung trong thư viện KOL"><i data-lucide="contact-round"></i>KOL</button>
                       <button class="btn xs btn-dark-soft" data-src="lib" title="Chọn từ Thư viện / Kho ảnh"><i data-lucide="images"></i>Thư viện</button>
                       <button class="btn xs btn-dark-soft" data-src="pc" title="Chọn file trên máy"><i data-lucide="upload"></i>Máy</button>
@@ -793,12 +792,11 @@
                   <div class="hint-line" id="igHint"></div>
                 </div>
 
-                <div class="sec">
+                <div class="sec after-tpl hidden">
                   <div class="sec-hd"><span class="stepn">3</span>Mô tả thêm<small>(không bắt buộc)</small></div>
-                  <textarea class="textarea desc" id="igDesc" placeholder="Ví dụ: nền xám trơn, tóc buộc thấp, thêm góc cận giày…"></textarea>
+                  <textarea class="textarea desc" id="igDesc" placeholder="Ví dụ: nền xám trơn, tóc buộc thấp…"></textarea>
                   <div class="prow">
-                    <label class="switch" title="AI dịch và mở rộng mô tả thành prompt tiếng Anh theo mẫu đã chọn · tắt thì gửi nguyên Mô tả thêm làm prompt"><input type="checkbox" id="igAiOn" checked />AI viết prompt</label>
-                    <small>Viết theo mẫu và vai trò từng ảnh, sửa được trước khi tạo</small>
+                    <label class="switch" title="AI viết prompt theo mẫu và ảnh, sửa được trước khi tạo · tắt thì gửi nguyên Mô tả thêm làm prompt"><input type="checkbox" id="igAiOn" checked />AI viết prompt</label>
                   </div>
                   <details class="aip" id="igAip" open>
                     <summary><i data-lucide="wand-sparkles"></i><span class="lab">Prompt AI viết</span><span class="dx-sub" id="igAipSub"></span><i data-lucide="chevron-down" class="chev"></i></summary>
@@ -811,13 +809,15 @@
                 <div class="opts">
                   <div class="field"><span class="field-label">Tỉ lệ</span><div class="seg" id="igRatio"></div></div>
                   <div class="field"><span class="field-label">Số ảnh</span><div class="seg" id="igNum"></div></div>
-                  <label class="chk" title="Giống Đạo diễn AI: cho phép nội dung người lớn (đồ bơi, nội y…); prompt viết theo luật nhóm sản phẩm"><input type="checkbox" id="igSens" />Chế độ nhạy cảm (18+)<i data-lucide="info"></i></label>
-                  <label class="chk" title="Bỏ bước AI xem lại từng ảnh sau khi tạo (nhanh hơn khoảng 1 phút mỗi ảnh, không tự vẽ lại khi lỗi)"><input type="checkbox" id="igSkipCheck" />Bỏ tự kiểm<i data-lucide="info"></i></label>
+                  <label class="chk" title="Giống Đạo diễn AI: cho phép nội dung người lớn (đồ bơi, nội y…); prompt viết theo luật nhóm sản phẩm"><input type="checkbox" id="igSens" />18+</label>
+                  <label class="chk" title="Bỏ bước AI xem lại từng ảnh sau khi tạo (nhanh hơn khoảng 1 phút mỗi ảnh)"><input type="checkbox" id="igSkipCheck" />Bỏ tự kiểm</label>
                 </div>
-                <div class="cost" id="igCost"></div>
-                <span class="grow"></span>
-                <button class="btn btn-danger-soft hidden" id="igStop" title="Dừng các ảnh chưa xong, giữ ảnh đã xong"><i data-lucide="circle-stop"></i>Dừng</button>
-                <button class="btn btn-primary" id="igGo"></button>
+                <div class="go-row">
+                  <div class="field"><span class="stepn">4</span><span class="field-label">Tạo bằng</span><div class="seg eng" id="igEngine"></div></div>
+                  <span class="grow"></span>
+                  <button class="btn btn-danger-soft hidden" id="igStop" title="Dừng các ảnh chưa xong, giữ ảnh đã xong"><i data-lucide="circle-stop"></i>Dừng</button>
+                  <button class="btn btn-primary" id="igGo"></button>
+                </div>
               </div>
             </div>
 
