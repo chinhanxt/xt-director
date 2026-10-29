@@ -24,7 +24,7 @@ cost: nhẹ
 ```
 3. Có lời trong đoạn lỗi (cắt sẽ cụt câu): giữ tiếng, phủ hình bằng B-roll (R-broll-detail) đúng khoảng lỗi:
 ```json
-{"op": "fx.add", "t0": <T_loi_dau - 0.05>, "t1": <T_loi_cuoi + 0.05>, "block": "custom:broll", "params": {"src": "<src_khac>", "in": <t>, "out": <t + do_dai>, "audio": false}}
+{"op": "broll.add", "t0": <T_loi_dau - 0.05>, "t1": <T_loi_cuoi + 0.05>, "src": "<src_khac>", "in": <t>}
 ```
 4. Chat: `Bỏ đoạn tay bị méo ở giây <a>–<b> clip <i+1>.`
 

@@ -2,13 +2,13 @@
 
 Bạn dựng bằng các thao tác nhỏ gửi vào `POST /api/post/edit/{id}/ops`. Mỗi thao tác tăng `rev` và ghi vào `ops.jsonl`. Chế độ **Hiện** phát lại từng thao tác bằng con trỏ trên timeline; chế độ **Nền** áp thẳng. Cùng một chuỗi thao tác cho ra cùng một video ở cả hai chế độ, nên thứ tự phải giống một editor người: thô trước, tinh sau.
 
-Tên thao tác theo `PLAN-hau-ky.md` §2: `clip.trim`, `clip.move`, `clip.split`, `join.set`, `caption.set`, `text.add`, `fx.add`, `audio.set`, `undo`. Trường dữ liệu dưới đây là dạng dự kiến; schema chốt ở GĐ H1 và thắng tài liệu này khi khác.
+Tên thao tác và trường là schema thật của `flowfit/post_edit.py` (mục 2); server từ chối (422) thao tác sai trường hoặc ngoài khoảng.
 
 ## 0. Tra recipe trước khi nghĩ
 
 - Mỗi tình huống dựng (đứng chờ đầu clip, cắt lặng, nối clip, chèn chi tiết, CTA, chỉnh màu, sửa khung lỗi, SFX) đã có recipe làm sẵn trong `recipes/`. Trước mỗi bước ở mục 1, mở `recipes/_index.md`, tra bảng tình huống → id, làm đúng file `<id>.md`: thay `<...>` bằng số thật từ `analysis` / `snapshot`, gửi thao tác, chạy mục "Kiểm tra sau khi làm".
 - Không có dòng nào khớp: dùng luật chung ở `_base.md`, `captions.md`, `motion.md`.
-- Recipe dùng tên trường thật của `flowfit/post_edit.py` (`index`, `in`/`out`, `t`, `t0`/`t1`, `block`, `params`); ví dụ ở mục 2 bên dưới là dạng dự kiến cũ. Quy ước mốc giờ và các khối `custom:` ở `recipes/_index.md` mục 2–3.
+- Recipe và ví dụ mục 2 dùng tên trường thật của `flowfit/post_edit.py` (`index`, `in`/`out`, `t`, `t0`/`t1`, `block`, `params`). Quy ước mốc giờ ở `recipes/_index.md` mục 2–3.
 
 ## 1. Trình tự (luôn theo thứ tự này)
 
@@ -29,26 +29,54 @@ Tên thao tác theo `PLAN-hau-ky.md` §2: `clip.trim`, `clip.move`, `clip.split`
 
 Chế độ Hiện: mỗi thao tác là một động tác nhìn thấy được; gộp những việc người thật làm một lần (một `caption.set` cho cả track, một `audio.set`), tách những việc người thật làm từng cái (mỗi lần cắt một `clip.split`). Không quá ~40 thao tác cho video 30 giây.
 
-## 2. Dạng thao tác (dự kiến)
+## 2. Dạng thao tác
+
+Mốc **file gốc** của clip: `in`/`out`, `clip.split.t`, `clip.cut_ranges.ranges`, `clip.speed.t0/t1`, `clip.freeze.t`. Mốc **timeline**: `t0`/`t1` của `caption.*`, `text.*`, `fx.*`, `broll.*`.
 
 ```json
-{"op": "clip.trim", "clip": "c2", "in": 0.42, "out": 7.10}
-{"op": "clip.split", "clip": "c3", "at": 4.85}
-{"op": "clip.move", "clip": "c3b", "index": 1}
-{"op": "join.set", "after": "c1", "kind": "cut"}
-{"op": "caption.set", "style": "K01", "accent": "#FFD400", "keywords": ["vải rủ", "giỏ hàng"], "raise": [[12.4, 15.0]]}
-{"op": "text.add", "role": "hook", "text": "Ai dáng nhỏ coi nè", "start": 0.1, "end": 2.2, "block": "per-word-rise", "y": 300}
-{"op": "fx.add", "kind": "transition", "at": 8.3, "block": "whip-pan-cut", "dur": 0.3}
-{"op": "fx.add", "kind": "overlay", "start": 5.0, "end": 6.0, "block": "light-sweep-pass"}
+{"op": "clip.trim", "index": 1, "in": 0.42, "out": 7.10}
+{"op": "clip.split", "index": 2, "t": 4.85}
+{"op": "clip.move", "index": 3, "to": 1}
+{"op": "join.set", "index": 0, "type": "cut", "audio_lead": 0.2}
+{"op": "caption.from_words", "style": "K01"}
+{"op": "caption.style", "style": {"style": "K01", "accent": "#FFD400", "keywords": ["vải rủ", "giỏ hàng"], "raise": [[12.4, 15.0]]}}
+{"op": "text.add", "t0": 0.1, "t1": 2.2, "text": "Ai dáng nhỏ coi nè", "style": {"role": "hook", "preset": "H02"}, "pos": "top"}
+{"op": "fx.add", "t0": 5.0, "t1": 6.0, "block": "light-sweep-pass", "params": {}}
 {"op": "audio.set", "music": "music-cozy-acoustic", "volume_db": 0, "duck": true, "whoosh": false, "chime": true}
-{"op": "undo", "to_rev": 17}
+{"op": "undo"}
 ```
 
+Hình và thời gian trên một clip (#92; xem trước và bản xuất cùng đọc một file đã dựng lại nên giống nhau; gửi lại cùng op để sửa, giá trị trung tính để bỏ):
+
+```json
+{"op": "clip.reframe", "index": 1, "scale": 1.1, "x": 0.5, "y": 0.35}
+{"op": "clip.crop", "index": 1, "left": 0, "right": 0.08, "top": 0.05, "bottom": 0}
+{"op": "clip.grade", "index": 0, "preset": "natural-portrait", "exposure": 0.1, "wb": -0.03, "tint": 0, "contrast": 0, "saturation": 0}
+{"op": "clip.speed", "index": 2, "t0": 3.1, "t1": 3.9, "rate": 0.6, "audio": "mute"}
+{"op": "clip.freeze", "index": 2, "t": 4.2, "dur": 0.9}
+{"op": "clip.deflicker", "index": 0, "size": 5, "mode": "am"}
+{"op": "clip.audio_offset", "index": 1, "lead": 0.4}
+{"op": "clip.audio_offset", "index": 1, "lag": 0.25}
+{"op": "broll.add", "t0": 6.35, "t1": 7.55, "src": "/files/.../chi-tiet.mp4", "in": 2.0}
+{"op": "broll.remove", "index": 0}
+{"op": "meta.price", "price": "129.000đ", "price_old": "159.000đ"}
+{"op": "text.add", "t0": 9.9, "t1": 12.4, "text": "129.000đ", "style": {"role": "price", "block": "custom:price-card"}}
+```
+
+- `clip.reframe`: đổi cỡ tĩnh cả clip, `scale` 1,0–1,15; `x`, `y` = tâm khung mới (tỉ lệ 0–1 của khung gốc, 0,5 = giữa). `scale` 1 + tâm giữa = bỏ. Không phải zoom: không chạy, không nhịp.
+- `clip.crop`: cắt mép (tỉ lệ 0–0,25 mỗi cạnh) rồi phủ lại đủ khung 9:16; mọi cạnh 0 = bỏ.
+- `clip.grade`: độ lệch quanh 0 — `exposure` (stop, −1..1), `wb` (> 0 ấm), `tint` (> 0 hồng), `contrast` (−0,5..0,5), `saturation` (−1..1); `preset` `natural-portrait` (da) | `product-polish` (sản phẩm) | `""`. Mọi trường 0 + không preset = bỏ.
+- `clip.speed`: một đoạn chậm mỗi clip, `rate` 0,6–1,0 (1 = bỏ); đoạn dài ra `1/rate` lần; `audio` `mute` (mặc định) hoặc `keep` (giữ cao độ). Mốc text/fx phía sau tính lại theo timeline mới.
+- `clip.freeze`: dừng khung tại `t` (trong đoạn in–out) thêm `dur` giây 0,2–3 (0 = bỏ), tiếng im; phần sau lùi `dur` giây.
+- `clip.deflicker`: khử nháy sáng; `"on": false` = bỏ.
+- `clip.audio_offset`: J/L-cut theo clip, ghi vào `joins` — `lead` (J-cut, tiếng clip `index` vào trước hình, chỗ nối `index−1`), `lag` (L-cut, tiếng clip `index` kéo sang clip sau, chỗ nối `index`). Giống `join.set` `audio_lead` / `audio_lag` nhưng không đổi kiểu nối hình.
+- `broll.add`: phủ hình file khác lên toàn khung trong `[t0, t1]` (timeline), từ điểm `in` của file B-roll; câm, tiếng vẫn là clip chính. `clip.cut_ranges` tự dời B-roll phía sau.
+- Thẻ giá: chỉ khi chinhan đưa giá. Ghi đúng nguyên văn bằng `meta.price` (`price_old` = giá gốc chỉ khi chinhan đưa cả hai số), rồi `text.add` `style.block: "custom:price-card"` với `text` đúng bằng `price` (giá gạch server tự điền từ `price_old`); khác giá đã nhập hoặc chưa nhập → 422. Nhãn giá chinhan kéo từ thư viện (`role: price` không có block này) không bị ràng buộc.
 - Chuẩn bị: `POST /api/post/edits/{id}/analyze` (job nền, báo `step` / `done` qua stream) rồi `GET /api/post/edits/{id}/analysis` → mỗi clip `words` (chữ Whisper), `segments`, `cuts` (`silence` / `still`, đã chừa chữ), mốc trên **file gốc** của clip.
 - `{"op": "caption.from_words", "style": "K01"}`: server tự lấy chữ của các đoạn đang dùng, nhóm theo luật `captions.md`; thay cả track phụ đề.
 - `{"op": "clip.cut_ranges", "index": 1, "ranges": [[2.4, 3.1]]}`: bỏ các khoảng (mốc file gốc, thường lấy từ `cuts`) trong một clip; phụ đề, chữ, hiệu ứng phía sau tự dời.
 - Mốc giờ của `text.add`, `fx.add` tính trên timeline **sau** dựng thô; dựng thô đổi thì tính lại các mốc sau đó.
-- Mỗi `block` phải là tên có trong danh sách khối đã cài (`motion.md`); kiểu tự dựng ghi `"block": "custom:<tên-mô-tả>"`.
+- Mỗi `block` của `fx.add` phải là tên có trong danh sách khối đã cài (`motion.md`); reframe, crop, màu, tốc độ, dừng hình, khử nháy, B-roll, J/L-cut dùng thao tác riêng ở trên, không dùng `custom:`.
 
 ## 3. Nói gì trong khung chat
 

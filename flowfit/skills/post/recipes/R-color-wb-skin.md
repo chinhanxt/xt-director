@@ -21,16 +21,17 @@ cost: vừa
 1. Đo: `hyperframes media-treatment --analyze` trên clip (signalstats) + `snapshot` 3 khung (đầu, giữa, cuối).
 2. Áp payload `Natural Portrait` (media-use) với điều chỉnh nhỏ:
 ```json
-{"op": "fx.add", "t0": <T_dau_clip_i>, "t1": <T_cuoi_clip_i>, "block": "custom:grade", "params": {"clip": <i>, "grading": {"preset": "skin-soft", "intensity": 0.55, "adjust": {"temperature": <-0.05..0.10>, "tint": <-0.03..0.05>, "shadows": 0.06, "highlights": -0.06}}}}
+{"op": "clip.grade", "index": <i>, "preset": "natural-portrait", "wb": <-0.05..0.10>, "tint": <-0.03..0.05>}
 ```
-- Ám vàng: `temperature` âm (−0,02 tới −0,05). Ám xanh: dương (0,02 tới 0,08). Ám hồng/lục: `tint`.
+- Ám vàng: `wb` âm (−0,02 tới −0,05). Ám xanh: dương (0,02 tới 0,08). Ám hồng/lục: `tint`.
+- Một clip một grade: gửi lại `clip.grade` cho clip đó là thay cả grade (gửi đủ các trường cần giữ).
 
 ## Số liệu (giới hạn Natural Portrait)
 - intensity 0,45–0,75; exposure −0,06…0,14; contrast −0,05…0,08; temperature −0,05…0,10; tint −0,03…0,05; vibrance 0…0,06; saturation −0,04…0,06.
 - Thứ tự: cân trắng + phơi sáng trước, tương phản sau (R-color-contrast-soft).
 
 ## HyperFrames
-Grading lõi của HyperFrames (`data-color-grading` trên phần tử `<video>`, preset `skin-soft`, khối `adjust`), áp bằng `hyperframes media-treatment --grading … --apply`. Không cần khối registry. Schema chưa có trường màu → ghi `custom:grade`.
+Grading lõi của HyperFrames (`data-color-grading` trên phần tử `<video>`, preset `skin-soft`, khối `adjust`), áp bằng `hyperframes media-treatment --grading … --apply`. Không cần khối registry. Bản dựng dùng `clip.grade` (#92): ffmpeg `colorchannelmixer` / `colorbalance` / `eq` dựng lại clip, xem trước = bản xuất; `temperature` ở bảng số = `wb`.
 
 ## Kiểm tra sau khi làm
 - So `grade-compare` trước/sau trên một khung: da tự nhiên, vật trắng gần trắng, không đỏ/không xám.

@@ -18,20 +18,18 @@ cost: vừa
 
 ## Các bước
 ```json
-{"op": "clip.split", "index": <i>, "t": <t_khung_dep>}
-{"op": "fx.add", "t0": <T_khung_dep>, "t1": <T_khung_dep + 0.9>, "block": "custom:freeze", "params": {"clip": <i>, "at": <t_khung_dep>, "hold": 0.9}}
+{"op": "clip.freeze", "index": <i>, "t": <t_khung_dep>, "dur": 0.9}
 {"op": "fx.add", "t0": <T_khung_dep>, "t1": <T_khung_dep + 0.9>, "block": "freeze-frame-dressing", "params": {"tape": true, "flash": "soft"}}
 {"op": "text.add", "t0": <T_khung_dep + 0.1>, "t1": <T_khung_dep + 0.9>, "text": "<Tên món>", "style": {"role": "label", "block": "spring-pop", "size": 64, "weight": 800}, "pos": "540,420"}
 ```
-- `custom:freeze` chèn ảnh tĩnh của khung `at` dài `hold` giây vào timeline tại chỗ split (đẩy phần sau lùi `hold` giây); tiếng: im hoặc nhạc.
-- `clip.split` để có điểm nối đúng khung; join giữa hai nửa giữ `lien`.
+- `clip.freeze` dừng khung tại `t` (mốc file gốc, trong đoạn in–out) thêm `dur` giây (0,2–3; 0 = bỏ), đẩy phần sau lùi `dur` giây; tiếng clip im trong lúc dừng, nhạc vẫn chạy. Không cần `clip.split`.
 
 ## Số liệu
 - Giữ 0,6–1,2 s. SFX `paper-handle-1` (giấy) hoặc `pop-1` (nhãn), thấp hơn giọng 12 dB.
-- Mốc chữ/hiệu ứng phía sau +`hold` giây.
+- Mốc chữ/hiệu ứng phía sau +`dur` giây.
 
 ## HyperFrames
-`freeze-frame-dressing` (giấy, băng dính, flash nhẹ). Ảnh tĩnh: ffmpeg xuất khung (`-ss <at> -frames:v 1`) — tự dựng; chưa có trường dừng hình trong schema nên ghi `custom:freeze`.
+`freeze-frame-dressing` (giấy, băng dính, flash nhẹ). Dừng hình: thao tác `clip.freeze` (#92, ffmpeg nhân khung khi dựng lại clip; xem trước = bản xuất).
 
 ## Kiểm tra sau khi làm
 - Khung dừng nét (không chọn khung nhoè chuyển động), mắt mở.

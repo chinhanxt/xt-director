@@ -21,7 +21,7 @@ cost: vừa
 2. `snapshot` khung cuối clip i và khung đầu clip i+1; so vùng trung tính (tường, nền) chứ không so sản phẩm.
 3. Chỉnh clip lệch về phía clip chuẩn chỉ bằng `temperature`, `tint`, `exposure`:
 ```json
-{"op": "fx.add", "t0": <T_dau_clip_j>, "t1": <T_cuoi_clip_j>, "block": "custom:grade", "params": {"clip": <j>, "grading": {"intensity": 0.6, "adjust": {"temperature": <±0.05>, "tint": <±0.03>, "exposure": <±0.08>}}}}
+{"op": "clip.grade", "index": <j>, "wb": <±0.05>, "tint": <±0.03>, "exposure": <±0.08>}
 ```
 
 ## Số liệu

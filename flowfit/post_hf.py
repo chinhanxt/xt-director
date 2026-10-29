@@ -252,6 +252,8 @@ def text_role(t) -> str:
     role = str(t.style.get('role') or '').lower()
     if role in ROLES:
         return role
+    if is_price_card(t):  # #92: thẻ giá của agent vẽ như nhãn giá
+        return 'price'
     return {'top': 'hook', 'bottom': 'cta'}.get(t.pos, 'label')
 
 
@@ -462,6 +464,9 @@ def text_parts(edit, warn: Callable[[str], None] = print) -> tuple[list[str], li
     for i, t in enumerate(edit.texts):
         tid = f'txt-{i}'
         role = text_role(t)
+        if is_price_card(t) and t.text.strip() != str(edit.meta.get('price') or '').strip():
+            warn('Thẻ giá bỏ qua: chưa có giá chinhan nhập hoặc chữ khác giá đã nhập')  # #92
+            continue
         pos = t.pos if t.pos in ('top', 'center', 'middle', 'bottom') else {'hook': 'top', 'cta': 'bottom'}.get(role, 'center')
         css = []
         if t.style.get('color'):
@@ -528,6 +533,27 @@ def text_parts(edit, warn: Callable[[str], None] = print) -> tuple[list[str], li
         out = 0.15 if role == 'hook' else 0.12
         js.append(f'tl.to("{sel}", {{opacity: 0, duration: {num(out)}, ease: "power2.in"}}, {num(max(t.t0, t.t1 - out))});')
     return markup, js
+
+
+def is_price_card(t) -> bool:
+    """Thẻ giá agent đặt theo recipe R-text-price-card (#92): chỉ vẽ khi đúng giá chinhan nhập (meta.price)."""
+    return t.style.get('block') in ('custom:price-card', 'price-card')
+
+
+BROLL_CSS = '.broll { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }\n'
+
+
+def broll_name(i: int, src: str) -> str:
+    """Tên file B-roll trong dự án / bản xem trước (#92), đổi theo nguồn như clip_name."""
+    return f'broll/{i}-{hashlib.sha1(src.encode()).hexdigest()[:8]}.mp4'
+
+
+def broll_layer(edit) -> list[str]:
+    """Lớp B-roll (#92): mỗi đoạn một <video> câm phủ toàn khung trên clip chính trong [t0, t1], tiếng vẫn của clip
+    chính. Hàm riêng để mô hình nhiều track (#143) nối vào track overlay."""
+    return [f'<video id="broll-{i}" class="clip broll" data-start="{num(b.t0)}" '
+            f'data-duration="{num(max(b.t1 - b.t0, 0.05))}" data-media-start="{num(b.in_)}" data-track-index="1" '
+            f'muted playsinline src="{broll_name(i, b.src)}"></video>' for i, b in enumerate(getattr(edit, 'broll', []))]
 
 
 def fx_parts(edit, width: int, height: int, warn: Callable[[str], None]) -> tuple[list[str], set[str]]:
@@ -752,6 +778,9 @@ def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str],
         css += STYLE_CSS[style] % {'s': num(scale), 'accent': esc(str(accent)), 'bar': esc(str(bar))} + '\n'
     for key in roles_used(edit):
         css += ROLE_CSS[key] % {'accent': esc(str(accent))} + '\n'
+    broll = broll_layer(edit)
+    if broll:
+        css += BROLL_CSS
     hooks = hook_presets_used(edit)
     if hooks:
         css += '\n'.join([HOOK_BASE_CSS.replace('{acc}', esc(str(accent)))] + [HOOK_CSS[p] for p in hooks]) + '\n'
@@ -786,7 +815,7 @@ def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str],
 </head>
 <body>
 <div id="root" data-composition-id="main" data-start="0" data-duration="{d}" data-width="{width}" data-height="{height}" data-fps="{FPS}">
-{base}
+{base}{"".join(chr(10) + b for b in broll)}
 {stage}
 {chr(10).join(fx)}
 </div>
@@ -989,7 +1018,7 @@ def link(src: Path, target: Path):
 
 
 def build(edit, base: Path, duration: float, out: Path, scale: float = 1.0,
-          warn: Callable[[str], None] = print, clips: list[Path] | None = None) -> Path:
+          warn: Callable[[str], None] = print, clips: list[Path] | None = None, broll: list[Path] | None = None) -> Path:
     """Ghi dự án HyperFrames vào out/: index.html, assets (video nền, font, gsap), khối đã dùng. clips = file gốc của
     từng clip, chép vào clips/ khi bản xuất vẽ hình bằng lớp clip (#120: kiểu nối HyperFrames)."""
     (out / 'assets' / 'fonts').mkdir(parents=True, exist_ok=True)
@@ -1005,6 +1034,10 @@ def build(edit, base: Path, duration: float, out: Path, scale: float = 1.0,
         (out / 'clips').mkdir(exist_ok=True)
         for i, (c, src) in enumerate(zip(edit.clips, clips or [Path(c.src) for c in edit.clips])):
             link(Path(src), out / clip_name(i, c.src))
+    if getattr(edit, 'broll', None):  # #92: file B-roll (đã giải đường dẫn) vào broll/
+        (out / 'broll').mkdir(exist_ok=True)
+        for i, (b, src) in enumerate(zip(edit.broll, broll or [Path(b.src) for b in edit.broll])):
+            link(Path(src), out / broll_name(i, b.src))
     for name in used:
         src = (HF / 'compositions' / f'{name}.html').read_text()
         (out / 'compositions' / f'{name}.html').write_text(CDN_GSAP.sub('<script src="assets/gsap.min.js"></script>', src))
