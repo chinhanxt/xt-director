@@ -480,7 +480,8 @@ async function main() {
     });
 
     await check("ảnh mẫu thật (#134): thẻ Mẫu 9:16, ô Chuyển cảnh / Hiệu ứng / Hook có ảnh render, webp động chỉ khi rê chuột", async () => {
-      const loaded = (sel) => `[...document.querySelectorAll(${JSON.stringify(sel)})].length && [...document.querySelectorAll(${JSON.stringify(sel)})].every(i=>i.complete && i.naturalWidth>100)`;
+      // ảnh loading="lazy": chỉ ảnh trong khung nhìn tải ngay (#141: mỗi tab nhiều mục hơn, kiểm 6 ảnh đầu)
+      const loaded = (sel) => `[...document.querySelectorAll(${JSON.stringify(sel)})].length && [...document.querySelectorAll(${JSON.stringify(sel)})].slice(0,6).every(i=>i.complete && i.naturalWidth>100)`;
       await tab("mau");
       await waitFor(loaded("#paLibBody .tpl-row .ph img"));
       const m = await ev(`return [...document.querySelectorAll('#paLibBody .tpl-row')].map(r=>r.querySelector('.ph img').getAttribute('src')===\`/assets/thumbs/\${r.dataset.item}.jpg\`)`);
@@ -489,7 +490,7 @@ async function main() {
       await tab("chuyen");
       await waitFor(loaded("#paLibBody .lt .face.shot-face img.shot"));
       const j = await ev(`return {n:document.querySelectorAll('#paLibBody .lt .shot-face').length, anim:[...document.querySelectorAll('#paLibBody img.anim')].filter(i=>i.getAttribute('src')).length}`);
-      assert.deepStrictEqual(j, { n: 10, anim: 0 });
+      assert.deepStrictEqual(j, { n: 17, anim: 0 }); // #141: 17 kiểu nối, mục nào cũng có ảnh mẫu
       const r = await rect('#paLibBody [data-item="noi-fade"] .face');
       await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: r.x, y: r.y });
       await waitFor(`document.querySelector('#paLibBody [data-item="noi-fade"] img.anim').complete && document.querySelector('#paLibBody [data-item="noi-fade"] img.anim').naturalWidth>100`);
@@ -501,8 +502,19 @@ async function main() {
       await shot("134-hau-ky-hieu-ung.png");
       await tab("chu");
       await waitFor(loaded("#paLibBody .lt .face.shot-face img.shot"));
-      assert.strictEqual(await ev(`return document.querySelectorAll('#paLibBody .lt .shot-face').length`), 8);
+      assert.strictEqual(await ev(`return document.querySelectorAll('#paLibBody .lt .shot-face').length`), 25);
       await shot("134-hau-ky-hook.png");
+      // #141: phụ đề, âm thanh (dạng sóng), phong cách cũng có ảnh mẫu tự dựng
+      await tab("phu-de");
+      await waitFor(`document.querySelectorAll('#paLibBody .lt .shot-face').length===15 && [...document.querySelectorAll('#paLibBody .lt img.shot')].slice(0,3).every(i=>i.complete && i.naturalWidth>100)`);
+      await shot("141-phu-de.png");
+      await tab("am-thanh");
+      await waitFor(`document.querySelectorAll('#paLibBody .au-row').length===129 && document.querySelectorAll('#paLibBody .au-row img.au-th').length===129`);
+      await shot("141-am-thanh.png");
+      await tab("kieu");
+      await waitFor(loaded("#paLibBody .tpl-row .ph img"));
+      assert.strictEqual(await ev(`return document.querySelectorAll('#paLibBody .tpl-row').length`), 11);
+      await shot("141-phong-cach.png");
     });
 
     await check("Xuất MP4: nút đổi thành Đang xuất x%, bảng tiến độ (khung, còn khoảng); xong lưu vào Thư viện", async () => {
