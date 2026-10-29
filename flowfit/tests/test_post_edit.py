@@ -295,6 +295,20 @@ def test_two_renders_run_one_after_another_and_write_mp4(api, clips):
     assert any(e['event'] == 'render' and 0 < e['data']['progress'] < 1 and e['data']['stage'] for e in events)
 
 
+def test_export_without_overlay_is_1080x1920_like_the_preview_says(api, clips):
+    """Bản dựng chỉ có clip + fade (không chữ / hiệu ứng) đi đường ffmpeg: vẫn phải ra 1080×1920 như nhãn xem trước."""
+    client, server = api
+    a, b = clips
+    eid = client.post('/api/post/edits', json={'clips': [{'src': str(a)}, {'src': str(b)}]}).json()['id']
+    jid = client.post(f'/api/post/edits/{eid}/render').json()['id']
+    job = wait_jobs(client, [jid])[jid]
+    assert job['status'] == 'done', job
+    out = server.absf(job['file'])
+    size = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height',
+                           '-of', 'csv=p=0', str(out)], capture_output=True, text=True, check=True).stdout.strip()
+    assert size == '1080,1920'
+
+
 def test_render_of_empty_edit_is_refused(api):
     client, _ = api
     eid = new_edit(client)
