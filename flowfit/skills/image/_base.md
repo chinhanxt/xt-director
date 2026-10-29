@@ -24,9 +24,20 @@ Code ghép prompt cuối theo thứ tự:
 
 Ảnh đầu vào được đánh số theo thứ tự người dùng xếp: `ref-1.jpg`, `ref-2.jpg`… Prompt gọi đúng số đó: `reference image N = <vai trò>: <giữ gì / lấy gì / bỏ gì>`. Một ảnh một dòng, kể cả hai phụ kiện liền nhau.
 
-Bạn chỉ trả, cho từng ảnh, tên ngắn của thứ cần lấy (`item`), tiếng Anh và tiếng Việt: `cream cable-knit cardigan` / `áo cardigan len kem`. Nhìn tận mắt ảnh để gọi đúng màu, chất liệu, kiểu dáng. Ảnh người khác mặc thì gọi **món đồ**, không tả người đó.
+Mỗi ảnh được AI xem tận mắt ngay khi người dùng thả vào ô (bước mô tả, #152): ra tên ngắn (`item`) tiếng Anh + tiếng Việt (`cream cable-knit cardigan` / `áo cardigan len kem`) và một đoạn mô tả chi tiết theo vai trò. Bước viết prompt **không có ảnh**, chỉ có các mô tả này: tin đúng mô tả, dùng lại màu / chất liệu / chữ in đúng như mô tả, không thêm chi tiết trái với nó. Ảnh người khác mặc thì chỉ tả **món đồ**, không tả người đó.
 
-Khối dưới đây code đọc để viết dòng vai trò (`{n}` số ảnh, `{item}` tên bạn trả). Sửa câu ở đây là đổi prompt thật.
+Bước mô tả xem ảnh theo vai trò, tả đúng những thứ dưới đây (code đọc khối này, sửa câu là đổi lời dặn thật):
+
+```describe
+char = the person only: face shape, eyes, eyebrows, nose, lips, hairstyle, hair length and color, skin tone, apparent age range, body build and height impression, any glasses or facial hair; mention the clothes in one short phrase only.
+outfit.product = the garment only: type, cut and silhouette, length, fit (loose / fitted), fabric and its texture, exact colors, pattern, neckline, sleeves, closures (buttons, zip), pockets, trims, stitching, any printed text exactly as written.
+outfit.worn = only the clothes being worn, not the wearer: type, cut and silhouette, length, fit, fabric and texture, exact colors, pattern, neckline, sleeves, closures, trims; do not describe the wearer's face, hair, skin or body.
+prod = the product: type, shape and proportions, material and surface finish (matte, glossy, brushed, frosted), exact colors, logo and label text exactly as printed and where it sits, parts (cap, handle, strap, buttons), approximate real-world size.
+acc = the accessory: type, how it is worn or held, shape, size relative to the body, material and finish, exact colors, hardware, how many pieces (one or a pair).
+bg = the setting only: location type, surfaces and materials, main light source, light direction and quality, time of day, color palette, mood, camera height; ignore people, text, signs and logos.
+```
+
+Khối dưới đây code đọc để viết dòng vai trò (`{n}` số ảnh, `{item}` tên ngắn của bước mô tả). Sửa câu ở đây là đổi prompt thật.
 
 ```roles
 char = Reference image {n} = character: keep this exact person — face, facial features, hairstyle, hair color, skin tone and body shape ({item}); this is the only person in the result.
@@ -110,13 +121,14 @@ Trả duy nhất một khối ```json:
 
 ```json
 {
-  "items": [{"n": 1, "en": "short English noun phrase", "vi": "tên ngắn tiếng Việt"}],
-  "scene": "English prompt body following the template scaffold (subject, composition, pose, lighting, camera, background, text rules). Do NOT repeat the reference image lines.",
-  "summary_vi": "Một câu tiếng Việt cho người dùng: giữ gì của ảnh nào, ra ảnh gì."
+  "scene": "English prompt body following the template skill (subject, composition, camera, lighting, materials, background, text rules, anti-error line). Do NOT repeat the reference image lines.",
+  "summary_vi": "Một câu tiếng Việt cho người dùng: giữ gì của ảnh nào, ra ảnh gì.",
+  "rubric": {"roles": 2, "composition": 2, "lighting": 2, "frame": 2, "consistency": 2, "template": 2},
+  "fixed": "điểm đã tự sửa sau khi chấm bản nháp, rỗng nếu không sửa"
 }
 ```
 
-- `items` đủ mọi ảnh, đúng số `n`.
-- `scene` 60–180 từ, theo prompt mẫu của mẫu, thay mọi `[...]` bằng nội dung thật từ ảnh + mô tả của người dùng. Gọi ảnh bằng `reference image N` khi cần (ví dụ "she holds the bag from reference image 4 at her hip").
+- `scene` 70–200 từ, theo cấu trúc và ví dụ của skill mẫu, thay mọi `[...]` bằng nội dung thật từ mô tả ảnh + mô tả của người dùng. **Gọi từng ảnh bằng đúng số** (`reference image N`) và nói giữ / lấy gì của ảnh đó ("she holds the bag from reference image 4 at her hip").
 - `summary_vi` một câu, gọi ảnh bằng số ("Giữ mặt ảnh 1 · mặc áo ảnh 2 …").
+- `rubric`: tự chấm theo rubric ở `_check.md` (mỗi tiêu chí 0, 1, 2); dưới 2 thì sửa `scene` trước khi trả.
 - Chế độ nhạy cảm bật: thêm `sensitive_group` (một nhóm trong `_sensitive.md` hoặc `none`).
