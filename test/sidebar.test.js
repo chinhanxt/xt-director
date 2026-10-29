@@ -34,8 +34,8 @@ test("mỗi mục sidebar có đúng một view-panel tương ứng", () => {
   }
 });
 
-test("1 view chưa làm có tiêu đề và dòng Đang làm; Hậu kỳ, KOL đã có màn thật", () => {
-  const titles = { ref: "Video mẫu" }; // Đăng bài có màn thật từ #158 (test/publish-ui.test.js), KOL từ #157
+test("mọi view đã có màn thật: Hậu kỳ, KOL, Video mẫu không còn dòng Đang làm", () => {
+  const titles = {}; // Đăng bài có màn thật từ #158 (test/publish-ui.test.js), KOL từ #157, Video mẫu từ #159
   for (const [v, title] of Object.entries(titles)) {
     const start = html.indexOf(`id="view-${v}"`);
     const section = html.slice(start, html.indexOf("</section>", start));
@@ -46,6 +46,10 @@ test("1 view chưa làm có tiêu đề và dòng Đang làm; Hậu kỳ, KOL đ
   const post = html.slice(start, html.indexOf("</section>", start));
   assert.match(post, /<h1 class="view-title">Hậu kỳ<\/h1>/);
   assert.doesNotMatch(post, /Đang làm/);
+  const r0 = html.indexOf('id="view-ref"');
+  const ref = html.slice(r0, html.indexOf("</section>", r0));
+  assert.match(ref, /<h1 class="view-title">Video mẫu<\/h1>/);
+  assert.doesNotMatch(ref, /Đang làm/);
   const kolStart = html.indexOf('id="view-kol"');
   const kol = html.slice(kolStart, html.indexOf("</section>", kolStart));
   assert.match(kol, /<h1 class="view-title">KOL<\/h1>/);

@@ -1,0 +1,20 @@
+{
+ "_doc": "BPM đo bằng style_measure.bpm_of (30 s đầu) cho mục nhạc thư viện; style_skill chọn nhạc gần nhịp video mẫu nhất. Tạo lại: python -c \"import style_skill; style_skill.remeasure_music()\"",
+ "bpm": {
+  "nhac-funky-house": 129.0,
+  "nhac-energetic-jazz-funk": 138.0,
+  "nhac-energetic-22s": 87.0,
+  "nhac-happy-clap-17s": 111.0,
+  "nhac-cozy-acoustic": 99.5,
+  "nhac-lofi-chill-loop": 106.5,
+  "nhac-lofi-tea": 70.0,
+  "nhac-lofi-lobby": 111.0,
+  "nhac-calm-loop": 99.5,
+  "nhac-ambient-piano": 127.5,
+  "nhac-emotional-piano-loop": 136.0,
+  "nhac-contemplation": 117.5,
+  "nhac-inspiring-orchestral": 129.0,
+  "nhac-tension-soft": 152.0,
+  "nhac-tension-22s": 172.5
+ }
+}

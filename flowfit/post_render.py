@@ -635,8 +635,9 @@ def create_router(data: Path, assemble: Callable, probe: Callable, rel: Callable
 
     @router.get('/library')
     async def library():
-        """Thư viện kéo thả của tab Hậu kỳ (#108): skills/post/library.json nguyên văn."""
-        return json.loads(LIBRARY.read_text())
+        """Thư viện kéo thả của tab Hậu kỳ (#108): skills/post/library.json + phong cách học từ Video mẫu (#159)."""
+        import post_library
+        return post_library.library()
 
     @router.get('/voice/{name}')
     async def voice_file(name: str):
