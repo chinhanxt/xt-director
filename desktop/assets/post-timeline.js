@@ -16,6 +16,16 @@
   const frac = (x) => x - Math.floor(x);
   const rnd = (seed) => frac(Math.sin(seed * 12.9898 + 78.233) * 43758.5453);
 
+  // Độ dài clip trên timeline như clip_fx.span (#92): đoạn chậm dài ra 1/rate, dừng hình thêm dur giây.
+  function clipSpan(c, cin) {
+    let d = c.out - cin;
+    const s = c.speed;
+    if (s) d += Math.max(0, Math.min(c.out, s.t1) - Math.max(cin, s.t0)) * (1 / s.rate - 1);
+    const f = c.freeze;
+    if (f && cin <= f.t && f.t < c.out) d += f.dur;
+    return d;
+  }
+
   // Mốc bắt đầu từng clip trên video ghép, như post_edit.starts / post_render.timeline.
   function layout(edit) {
     const list = (edit && edit.clips) || [];
@@ -25,7 +35,7 @@
     let end = 0;
     list.forEach((c, i) => {
       const cin = c.in || 0;
-      let d = c.out - cin;
+      let d = clipSpan(c, cin);
       const t0 = i === 0 ? 0 : end - overlap(raw[i]);
       if (i > 0 && joins[i] === "lien") d -= 1 / FPS;
       clips.push({ i, t0, t1: t0 + d, src: c.src, in: cin, out: c.out, dur: c.dur || c.out, join: joins[i] });

@@ -19,11 +19,11 @@ cost: vừa
 
 ## Các bước
 ```json
-{"op": "fx.add", "t0": <T_dau_clip_i>, "t1": <T_cuoi_clip_i>, "block": "custom:grade", "params": {"clip": <i>, "grading": {"intensity": 0.6, "adjust": {"contrast": 0.06, "blacks": -0.04, "whites": 0.03, "highlights": -0.06, "vibrance": 0.03}}}}
+{"op": "clip.grade", "index": <i>, "contrast": 0.06, "saturation": 0.03}
 ```
-- Nếu clip đã có `custom:grade` (cân trắng), sửa chính hiệu ứng đó bằng `fx.update` (một clip một grade), không thêm grade thứ hai.
+- Nếu clip đã có `grade` (cân trắng), gửi lại `clip.grade` gộp cả trường cũ (một clip một grade, gửi lại là thay cả grade).
 ```json
-{"op": "fx.update", "index": <fx_grade_cua_clip>, "params": {"clip": <i>, "grading": {"...": "payload gộp"}}}
+{"op": "clip.grade", "index": <i>, "preset": "<preset cũ>", "wb": <wb cũ>, "tint": <tint cũ>, "contrast": 0.06, "saturation": 0.03}
 ```
 
 ## Số liệu

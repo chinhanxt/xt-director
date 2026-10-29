@@ -30,7 +30,7 @@ cost: vừa
 - Đoạn chồng tiếng: crossfade tiếng 20–40 ms ở đầu, không chồng hai giọng nói.
 
 ## HyperFrames
-Không có khối. Tự dựng ở bước trộn âm (ffmpeg/`audio_bed`): tách tiếng khỏi hình tại chỗ nối. Schema `join.set` chưa có trường lệch tiếng, nên ghi bằng `fx.add` `custom:split-audio` (renderer phải đọc).
+Không có khối. Bước trộn tiếng (`post_render.audio_plan`) đặt tiếng theo `audio_lead`; xem trước nghe đúng bản trộn của bản xuất. Cách khác cùng kết quả: `{"op": "clip.audio_offset", "index": <i + 1>, "lead": 0.2}` (giữ nguyên kiểu nối hình).
 
 ## Kiểm tra sau khi làm
 - Nghe chỗ nối: câu sau vào tự nhiên, không bị cắt phụ âm đầu.

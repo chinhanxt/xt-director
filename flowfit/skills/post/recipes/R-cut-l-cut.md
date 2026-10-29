@@ -30,7 +30,7 @@ cost: vừa
 - Hình sau phải đứng đủ để đọc: ≥ 0,8 s.
 
 ## HyperFrames
-Không có khối. Tự dựng ở bước trộn âm như R-cut-j-cut (`custom:split-audio`, renderer phải đọc).
+Không có khối. Bước trộn tiếng đặt tiếng theo `audio_lag` như R-cut-j-cut. Cách khác: `{"op": "clip.audio_offset", "index": <i>, "lag": 0.25}`.
 
 ## Kiểm tra sau khi làm
 - Câu của clip trước nghe trọn tới thanh điệu cuối.

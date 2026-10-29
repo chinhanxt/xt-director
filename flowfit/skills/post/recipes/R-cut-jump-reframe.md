@@ -21,11 +21,11 @@ cost: nhẹ
 
 ## Các bước
 ```json
-{"op": "fx.add", "t0": <T_cat>, "t1": <T_het_doan>, "block": "custom:reframe", "params": {"scale": 1.10, "cx": <x_tam_mat>, "cy": <y_tam_mat>}}
+{"op": "clip.reframe", "index": <i_doan_sau>, "scale": 1.10, "x": <x_tam_mat / 1080>, "y": <y_tam_mat / 1920>}
 ```
-- `T_cat` = mốc timeline của chỗ cắt (đúng khung đầu đoạn sau). `T_het_doan` = chỗ cắt kế tiếp hoặc hết clip.
+- `i_doan_sau` = clip của đoạn sau chỗ cắt (sau `clip.cut_ranges` / `clip.split` mỗi đoạn là một clip riêng). Reframe áp cho cả clip đó, từ khung đầu.
 - Đổi cỡ **tức thì** tại chỗ cắt (không tween, không ease). Đây không phải zoom.
-- `cx`, `cy` = tâm phóng (px trên khung 1080×1920), đặt sao cho mặt ở 1/3 trên và sản phẩm còn trọn.
+- `x`, `y` = tâm khung mới, tỉ lệ 0–1 của khung gốc (0,5 = giữa), đặt sao cho mặt ở 1/3 trên và sản phẩm còn trọn.
 
 ## Số liệu
 - Cỡ: 1,10 (chuẩn), tối đa 1,15 (ảnh 1080 phóng hơn nữa bị mềm).
@@ -33,7 +33,7 @@ cost: nhẹ
 - Ở 110%: mất ~49 px mỗi mép ngang, ~96 px mỗi mép dọc — kiểm chữ hook/sản phẩm gần mép.
 
 ## HyperFrames
-Tự dựng bằng HTML/GSAP: `gsap.set(wrapper, {scale, transformOrigin})` tại `T_cat` trên wrapper chứa video (không tween). Không dùng `yt-camera-move`, `push-in`, `ui-focus-zoom` cho việc này (đó là chuyển động).
+Thao tác `clip.reframe` (#92): server dựng lại clip bằng ffmpeg (crop + scale tĩnh), xem trước và bản xuất cùng đọc file đó. Không dùng `yt-camera-move`, `push-in`, `ui-focus-zoom` cho việc này (đó là chuyển động).
 
 ## Kiểm tra sau khi làm
 - Khung trước và sau chỗ cắt: mặt khác cỡ rõ (cảm giác đổi góc máy), không còn cảm giác "giật đầu".

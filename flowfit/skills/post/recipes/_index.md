@@ -112,27 +112,32 @@ Thứ tự ưu tiên khi mâu thuẫn vẫn như `../_base.md`: tin nhắn mới
 ## 2. Quy ước trường trong recipe (theo `flowfit/post_edit.py`)
 
 - Index tính từ 0. `joins[i]` nối clip `i` với clip `i+1`; `join.set.type`: `lien` (nối liền, render `trim`), `cut`, `fade`.
-- Mốc **file gốc** của clip: `clip.add.in/out`, `clip.trim.in/out`, `clip.split.t`, `clip.cut_ranges.ranges`. Mốc **timeline** (sau dựng thô): `text.*.t0/t1`, `fx.*.t0/t1`, `caption.set.captions[].t0/t1`. Trong recipe: `t_...` = file gốc, `T_...` = timeline.
+- Mốc **file gốc** của clip: `clip.add.in/out`, `clip.trim.in/out`, `clip.split.t`, `clip.cut_ranges.ranges`, `clip.speed.t0/t1`, `clip.freeze.t`. Mốc **timeline** (sau dựng thô): `text.*.t0/t1`, `fx.*.t0/t1`, `broll.*.t0/t1`, `caption.set.captions[].t0/t1`. Trong recipe: `t_...` = file gốc, `T_...` = timeline.
 - `clip.cut_ranges` và `clip.split` tách một clip thành nhiều clip → index phía sau tăng. Làm từ clip cuối về clip đầu. Dời phụ đề/chữ/fx phía sau là việc server tự làm khi `cut_ranges`; sau dựng thô vẫn gửi `caption.from_words` để nhóm chữ tính lại.
 - `caption.style` ghi đè **cả** dict: luôn gửi đủ `style`, `accent`, `keywords`, `raise`.
 - `undo` lùi đúng một thao tác (không có `to_rev`).
 - `text.add.style`: `role` (`hook` | `label` | `cta` | `price`), `block`, `size` (px), `weight`, `stroke`, `accent`, cùng các khoá riêng của recipe. `text.add.pos`: `"x,y"` px trên khung 1080×1920, là tâm của khối chữ.
-- `fx.add.block`: tên khối có thật trong kho HyperFrames, hoặc `custom:<tên>` cho phần tự dựng (bảng dưới). `fx.add.params`: tham số của khối.
-- Phụ đề, chữ, hiệu ứng được lưu trong `edit.json` nhưng renderer GĐ H2 chưa vẽ hết; recipe là đặc tả để renderer làm theo.
+- `fx.add.block`: tên khối có thật trong kho HyperFrames, hoặc `custom:sfx` (bảng dưới). `fx.add.params`: tham số của khối.
+- Reframe, crop, màu, tốc độ, dừng hình, khử nháy, B-roll, J/L-cut, thẻ giá là thao tác thật (#92, mục 3, cú pháp ở `../ops.md` mục 2), không dùng `custom:`.
 
-## 3. Khối tự dựng (`custom:`) — chưa có trong kho HyperFrames, renderer phải hiểu
+## 3. Thao tác #92 (thay các khối `custom:` cũ) và khối tự dựng còn lại
 
-| `block` | Làm gì | `params` | Cách dựng |
+| Việc | Thao tác thật | Trường |
+|---|---|---|
+| Đổi cỡ khung tĩnh / che mép | `clip.reframe` · `clip.crop` | `index`, `scale` 1–1,15, `x`, `y` (tâm, 0–1) · `left`/`right`/`top`/`bottom` 0–0,25 |
+| J-cut / L-cut | `join.set` `audio_lead` / `audio_lag` hoặc `clip.audio_offset` | `index`, `lead` (J) / `lag` (L), 0–1,5 s |
+| B-roll phủ, giữ tiếng chính | `broll.add` · `broll.remove` | `t0`, `t1` (timeline), `src`, `in` (file B-roll) |
+| Chỉnh màu một clip | `clip.grade` | `exposure`, `wb`, `tint`, `contrast`, `saturation`, `preset` `natural-portrait` / `product-polish` |
+| Chậm một đoạn | `clip.speed` | `t0`, `t1` (file gốc), `rate` 0,6–1, `audio` `mute` / `keep` |
+| Dừng hình | `clip.freeze` | `t` (file gốc), `dur` 0,2–3 |
+| Khử nháy sáng | `clip.deflicker` | `size`, `mode`, `on` |
+| Thẻ giá | `meta.price` rồi `text.add` `style.role: "price"` | giá nguyên văn chinhan đưa; `text` = `meta.price` |
+
+Clip có reframe / crop / màu / tốc độ / dừng hình / khử nháy được server dựng lại bằng ffmpeg thành file riêng; xem trước và bản xuất cùng đọc file đó. Tốc độ và dừng hình làm clip dài ra: mốc text/fx/B-roll phía sau tính lại theo timeline mới.
+
+| `block` còn lại | Làm gì | `params` | Cách dựng |
 |---|---|---|---|
-| `custom:reframe` | Đổi cỡ khung tĩnh / crop che mép | `scale` (1,06–1,15), `cx`, `cy` | `gsap.set` trên wrapper video, không tween |
-| `custom:split-audio` | J-cut / L-cut | `join`, `lead` (s; > 0 = J, < 0 = L) | Tách tiếng khỏi hình ở bước trộn âm |
-| `custom:broll` | Phủ hình clip khác lên track chính, giữ tiếng chính | `src`, `in`, `out`, `audio` | Lớp `<video>` thứ hai, tắt tiếng |
-| `custom:grade` | Chỉnh màu một clip | `clip`, `grading` (payload `data-color-grading`: `preset`, `intensity`, `adjust`, `details`) | Grading lõi HyperFrames (`hyperframes media-treatment --grading`) |
-| `custom:speed` | Speed ramp | `ramp` [[giây, tốc độ]…], `ease` | ffmpeg `setpts` theo đoạn trước khi dựng |
-| `custom:freeze` | Dừng hình | `clip`, `at`, `hold` | ffmpeg xuất một khung, chèn thành clip tĩnh |
-| `custom:deflicker` | Khử nháy sáng | `clip`, `size`, `mode` | ffmpeg `deflicker` trước khi dựng |
 | `custom:sfx` | SFX đặt theo mốc | `sfx` (id kho CC0), `rel_voice_db`, tuỳ chọn `loop`, `fade_in`, `fade_out`, `duck_music_db`, `repeat_every`, `count` | `audio_bed` |
-| `custom:price-card` (trong `text.add.style.block`) | Thẻ giá | `sub`, `strike`, `enter` | HTML/GSAP (`motion.md` mục 3) |
 
 ## 4. Danh sách theo nhóm
 

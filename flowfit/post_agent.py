@@ -51,7 +51,16 @@ OPS_SPEC = """Thao tác hợp lệ (schema thật của server, mốc giờ tín
 - {"op": "fx.add", "t0": s, "t1": s, "block": "<tên khối motion.md>", "params": {}} · {"op": "fx.update", "index": i, ...} · {"op": "fx.remove", "index": i}
 - {"op": "audio.set", "music": "<id nhạc>", "volume_db": 0, "duck": true, "whoosh": false, "chime": false}
 - {"op": "undo"}  (lùi một thao tác)
-Mốc của text/fx/caption tính trên timeline SAU dựng thô."""
+- {"op": "clip.reframe", "index": i, "scale": 1.0..1.15, "x": 0..1, "y": 0..1}  (đổi cỡ tĩnh cả clip, x/y = tâm; không phải zoom)
+- {"op": "clip.crop", "index": i, "left": 0..0.25, "right": ..., "top": ..., "bottom": ...}  (che mép có vật lạ)
+- {"op": "clip.grade", "index": i, "exposure": -1..1, "wb": -1..1, "tint": -1..1, "contrast": -0.5..0.5, "saturation": -1..1, "preset": "" | "natural-portrait" | "product-polish"}
+- {"op": "clip.speed", "index": i, "t0": s, "t1": s, "rate": 0.6..1, "audio": "mute" | "keep"}  (một đoạn chậm, mốc file gốc)
+- {"op": "clip.freeze", "index": i, "t": s, "dur": 0.2..3}  (dừng hình, mốc file gốc) · {"op": "clip.deflicker", "index": i}
+- {"op": "clip.audio_offset", "index": i, "lead": s}  (J-cut) / "lag": s (L-cut), 0..1.5
+- {"op": "broll.add", "t0": s, "t1": s, "src": "<file>", "in": s}  (hình phủ, giữ tiếng clip chính) · {"op": "broll.remove", "index": i}
+- {"op": "meta.price", "price": "<giá nguyên văn chinhan đưa>", "price_old": "", "offer": ""} rồi
+  {"op": "text.add", ..., "text": "<đúng giá đó>", "style": {"role": "price"}}  (thẻ giá; KHÔNG tự nghĩ giá)
+Mốc của text/fx/caption/broll tính trên timeline SAU dựng thô (đoạn chậm / dừng hình làm timeline dài ra)."""
 
 
 @dataclass
