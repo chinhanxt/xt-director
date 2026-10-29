@@ -1063,7 +1063,7 @@
     if (!p) return (box.innerHTML = "");
     const items =
       p.src === "kol"
-        ? st.kols.map((k) => ({ key: `k:${k.id}`, path: k.image, url: fileUrl(k.image), name: k.name, src: "KOL" }))
+        ? st.kols.map((k) => ({ key: `k:${k.id}`, path: k.image, url: fileUrl(k.thumb || k.image), name: k.name, src: "KOL" }))
         : [
             ...st.lib.map((x) => ({ key: `i:${x.id}`, path: x.file, url: fileUrl(x.file), name: x.summary_vi || tplName(x.template), src: "Kho ảnh" })),
             ...st.media.map((m) => ({ key: `m:${m.name}`, media: m.url, url: m.url, name: m.name, src: "Thư viện" })),

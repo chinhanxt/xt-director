@@ -9,6 +9,7 @@ const renderer = fs.readFileSync(path.join(__dirname, "../desktop/renderer.js"),
 const postJs = fs.readFileSync(path.join(__dirname, "../desktop/assets/post.js"), "utf8");
 const directorJs = fs.readFileSync(path.join(__dirname, "../desktop/assets/director.js"), "utf8");
 const postAgentJs = fs.readFileSync(path.join(__dirname, "../desktop/assets/post-agent.js"), "utf8");
+const kolJs = ["kol.js", "kol-picker.js"].map((f) => fs.readFileSync(path.join(__dirname, "../desktop/assets", f), "utf8")).join("\n");
 
 const navViews = [...html.matchAll(/class="nav-item[^"]*" data-view="([^"]+)"/g)].map((m) => m[1]);
 
@@ -33,8 +34,8 @@ test("mỗi mục sidebar có đúng một view-panel tương ứng", () => {
   }
 });
 
-test("2 view chưa làm có tiêu đề và dòng Đang làm; Hậu kỳ đã có màn thật", () => {
-  const titles = { kol: "KOL", ref: "Video mẫu" }; // Đăng bài có màn thật từ #158 (test/publish-ui.test.js)
+test("1 view chưa làm có tiêu đề và dòng Đang làm; Hậu kỳ, KOL đã có màn thật", () => {
+  const titles = { ref: "Video mẫu" }; // Đăng bài có màn thật từ #158 (test/publish-ui.test.js), KOL từ #157
   for (const [v, title] of Object.entries(titles)) {
     const start = html.indexOf(`id="view-${v}"`);
     const section = html.slice(start, html.indexOf("</section>", start));
@@ -45,6 +46,11 @@ test("2 view chưa làm có tiêu đề và dòng Đang làm; Hậu kỳ đã c�
   const post = html.slice(start, html.indexOf("</section>", start));
   assert.match(post, /<h1 class="view-title">Hậu kỳ<\/h1>/);
   assert.doesNotMatch(post, /Đang làm/);
+  const kolStart = html.indexOf('id="view-kol"');
+  const kol = html.slice(kolStart, html.indexOf("</section>", kolStart));
+  assert.match(kol, /<h1 class="view-title">KOL<\/h1>/);
+  assert.match(kol, /id="kolGrid"/);
+  assert.doesNotMatch(kol, /Đang làm/);
 });
 
 test("dòng AI agy ẩn mặc định", () => {
@@ -58,6 +64,7 @@ test("mọi icon dùng trong HTML và thẻ Thư viện đều có trong bảng 
     ...[...postJs.matchAll(/ic\("([^"]+)"\)|\["(?:trim|cut|fade)", "([^"]+)"/g)].map((m) => m[1] || m[2]),
     ...[...directorJs.matchAll(/ic\("([^"]+)"\)/g)].map((m) => m[1]),
     ...[...postAgentJs.matchAll(/ic\("([^"]+)"\)/g)].map((m) => m[1]),
+    ...[...kolJs.matchAll(/ic\("([^"]+)"/g)].map((m) => m[1]),
   ]);
   for (const name of used) assert.ok(uiJs.includes(`"${name}":`), name);
 });
