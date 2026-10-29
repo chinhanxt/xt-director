@@ -1,0 +1,35 @@
+<!-- em-bong-block: fx-arrow · tự dựng cho Hậu kỳ (#141), dựa trên hw-arrow của HyperFrames registry -->
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; margin: 0; overflow: hidden; background: transparent; }
+      #xarrow { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+      #xarrow svg.full { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+      #xarrow path { fill: none; stroke: #ffd400; stroke-width: 16; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.45)); }
+    </style>
+  </head>
+  <body>
+    <div id="fx-arrow" data-composition-id="fx-arrow" data-start="0" data-duration="3" data-width="1080" data-height="1920">
+      <div id="xarrow" aria-hidden="true">
+        <svg class="full" viewBox="0 0 1080 1920" preserveAspectRatio="xMidYMid slice"><path class="s" d="M210 1420 C 260 1240, 330 1120, 470 1030" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" /><path class="h" d="M392 1016 L 476 1026 L 452 1106" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" /></svg>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      var root = document.getElementById("xarrow");
+      var host = root && root.closest("[data-composition-id]");
+      if (!host) throw new Error("fx-arrow: không thấy composition host");
+      var D = Number(host.getAttribute("data-duration")) || 3;
+      var tl = gsap.timeline({ paused: true });
+      tl.to({}, { duration: D, ease: "none" }, 0);
+      tl.to("#xarrow .s", { strokeDashoffset: 0, duration: 0.45, ease: "power2.out" }, 0);
+      tl.to("#xarrow .h", { strokeDashoffset: 0, duration: 0.2, ease: "power2.out" }, 0.42);
+      tl.to("#xarrow", { opacity: 0, duration: 0.25, ease: "power1.in" }, D - 0.25);
+      window.__timelines[host.getAttribute("data-composition-id")] = tl;
+    </script>
+  </body>
+</html>

@@ -1,0 +1,35 @@
+<!-- em-bong-block: fx-frame · tự dựng cho Hậu kỳ (#141), dựa trên outline-draw của HyperFrames registry -->
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; margin: 0; overflow: hidden; background: transparent; }
+      #xframe { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+      #xframe svg.full { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+      #xframe rect { fill: none; stroke: #fff; stroke-width: 10; }
+      #xframe rect.in { stroke: rgba(255, 255, 255, 0.45); stroke-width: 3; }
+    </style>
+  </head>
+  <body>
+    <div id="fx-frame" data-composition-id="fx-frame" data-start="0" data-duration="4" data-width="1080" data-height="1920">
+      <div id="xframe" aria-hidden="true">
+        <svg class="full" viewBox="0 0 1080 1920" preserveAspectRatio="none"><rect x="36" y="36" width="1008" height="1848" rx="40" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" /><rect class="in" x="60" y="60" width="960" height="1800" rx="26" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" /></svg>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      var root = document.getElementById("xframe");
+      var host = root && root.closest("[data-composition-id]");
+      if (!host) throw new Error("fx-frame: không thấy composition host");
+      var D = Number(host.getAttribute("data-duration")) || 4;
+      var tl = gsap.timeline({ paused: true });
+      tl.to({}, { duration: D, ease: "none" }, 0);
+      tl.to("#xframe rect", { strokeDashoffset: 0, duration: Math.min(0.8, D / 3), ease: "power2.inOut", stagger: 0.12 }, 0);
+      tl.to("#xframe", { opacity: 0, duration: 0.3, ease: "power1.in" }, D - 0.3);
+      window.__timelines[host.getAttribute("data-composition-id")] = tl;
+    </script>
+  </body>
+</html>

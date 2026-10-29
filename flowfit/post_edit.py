@@ -34,9 +34,13 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_serializer
 MIN_KEEP = 0.2  # giống post_render: clip sau khi cắt còn ít nhất chừng này giây
 # Kiểu nối (#120). cut / lien: không chồng hình. Các kiểu còn lại chồng hai clip `dur` giây (mặc định ở JOIN_DUR);
 # fade vẽ được bằng ffmpeg, kiểu khác vẽ ở HyperFrames trên lớp clip (post_hf.clip_layer), xem trước y như bản xuất.
-JoinType = Literal['cut', 'fade', 'lien', 'blur', 'fade-through', 'flash', 'light-leak', 'whip', 'iris', 'zoom']
+# #141 thêm push, slide, wipe, mask, morph, glitch, spin (spin như zoom: tối đa 1 lần mỗi video).
+JoinType = Literal['cut', 'fade', 'lien', 'blur', 'fade-through', 'flash', 'light-leak', 'whip', 'iris', 'zoom',
+                   'push', 'slide', 'wipe', 'mask', 'morph', 'glitch', 'spin']
 JOIN_DUR = {'fade': 0.25, 'blur': 0.35, 'fade-through': 0.5, 'flash': 0.4, 'light-leak': 0.6, 'whip': 0.3, 'iris': 0.5,
-            'zoom': 0.5}  # fade không ghi dur = 0,25 s như bản dựng cũ
+            'zoom': 0.5, 'push': 0.4, 'slide': 0.45, 'wipe': 0.4, 'mask': 0.5, 'morph': 0.5, 'glitch': 0.3,
+            'spin': 0.5}  # fade không ghi dur = 0,25 s như bản dựng cũ
+ONCE = ('zoom', 'spin')  # kiểu nối tối đa 1 lần mỗi video (chinhan ghét chuyển động lặp)
 HF_JOINS = frozenset(JOIN_DUR) - {'fade'}  # kiểu nối cần lớp clip HyperFrames
 SMOOTH = 'fade'  # kiểu nối mặc định khi không ai chỉ định (chinhan 29/10: không cắt cứng)
 SMOOTH_DUR = 0.3
@@ -105,6 +109,13 @@ class Fx(Model):
     params: dict = {}
 
 
+class Cue(Model):
+    """SFX đặt ở một mốc trên timeline (#141): id trong assets/audio/cc0/catalog.json."""
+    id: str = Field(min_length=1)
+    at: float = Field(ge=0)
+    gain_db: float = Field(0.0, ge=-12, le=6)  # cộng vào mức SFX mặc định (dưới giọng 12 dB)
+
+
 class Audio(Model):
     music: str = ''
     volume_db: float = Field(0.0, ge=-20, le=20)
@@ -113,6 +124,7 @@ class Audio(Model):
     chime: bool = False
     voice_lock: bool = False
     voice: str = ''
+    sfx: list[Cue] = []
 
 
 class Edit(Model):
@@ -243,6 +255,18 @@ class AudioSet(Op):
     voice: Optional[str] = None
 
 
+class SfxAdd(Op):
+    op: Literal['sfx.add']
+    id: str = Field(min_length=1)
+    at: float = Field(ge=0)
+    gain_db: float = Field(0.0, ge=-12, le=6)
+
+
+class SfxRemove(Op):
+    op: Literal['sfx.remove']
+    index: int
+
+
 class CaptionFromWords(Op):
     op: Literal['caption.from_words']
     style: str = ''  # bỏ trống = theo caption_style của bản dựng
@@ -260,8 +284,8 @@ class Undo(Op):
 
 
 AnyOp = Annotated[Union[ClipAdd, ClipTrim, ClipMove, ClipSplit, ClipRemove, JoinSet, CaptionSet, CaptionStyle,
-                        TextAdd, TextUpdate, TextRemove, FxAdd, FxUpdate, FxRemove, AudioSet, CaptionFromWords,
-                        ClipCutRanges, Undo],
+                        TextAdd, TextUpdate, TextRemove, FxAdd, FxUpdate, FxRemove, AudioSet, SfxAdd, SfxRemove,
+                        CaptionFromWords, ClipCutRanges, Undo],
                   Field(discriminator='op')]
 OP = TypeAdapter(AnyOp)
 
@@ -333,8 +357,8 @@ def join_rule_error(joins: list[Join], at: int) -> str:
     1 lần mỗi video (chinhan ghét zoom ra vào lặp). cut / lien không tính. Trả câu lỗi hoặc ''."""
     types = [j.type for j in joins]
     t = types[at]
-    if t == 'zoom' and types.count('zoom') > 1:
-        return 'zoom tối đa 1 lần mỗi video, chọn kiểu khác (fade, blur, light-leak…)'
+    if t in ONCE and types.count(t) > 1:
+        return f'{t} tối đa 1 lần mỗi video, chọn kiểu khác (fade, blur, light-leak…)'
     for i in range(max(at - 2, 0), min(at, len(types) - 3) + 1):
         if t not in ('cut', 'lien') and types[i] == types[i + 1] == types[i + 2] == t:
             return f'kiểu {t} lặp quá 2 lần liền (chỗ nối {i}–{i + 2}), đổi một chỗ sang kiểu khác'
@@ -420,6 +444,7 @@ def cut_ranges(e: Edit, op: ClipCutRanges):
     e.captions = caps
     e.texts = [x for x in (t.model_copy(update={'t0': shift(t.t0), 't1': shift(t.t1)}) for t in e.texts) if x.t1 > x.t0]
     e.fx = [x for x in (f.model_copy(update={'t0': shift(f.t0), 't1': shift(f.t1)}) for f in e.fx) if x.t1 > x.t0]
+    e.audio.sfx = [c.model_copy(update={'at': shift(c.at)}) for c in e.audio.sfx]
 
 
 def apply(edit: Edit, op: Op) -> Edit:
@@ -491,6 +516,14 @@ def apply(edit: Edit, op: Op) -> Edit:
         e.fx.pop(op.index)
     elif isinstance(op, AudioSet):
         e.audio = e.audio.model_copy(update=op.model_dump(exclude={'op'}, exclude_none=True))
+    elif isinstance(op, SfxAdd):
+        import audio_bed
+        if op.id not in audio_bed.catalog():
+            raise OpError(f'sfx.add: không có âm thanh {op.id!r} trong catalog')
+        e.audio.sfx = sorted([*e.audio.sfx, Cue(id=op.id, at=op.at, gain_db=op.gain_db)], key=lambda c: c.at)
+    elif isinstance(op, SfxRemove):
+        pick(e.audio.sfx, op.index, 'sfx.remove')
+        e.audio.sfx.pop(op.index)
     elif isinstance(op, CaptionFromWords):
         import post_analyze
         style = op.style or e.caption_style.get('style', '')

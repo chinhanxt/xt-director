@@ -1,0 +1,41 @@
+<!-- em-bong-block: fx-split · tự dựng cho Hậu kỳ (#141), dựa trên comparison-split của HyperFrames registry -->
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; margin: 0; overflow: hidden; background: transparent; }
+      @font-face { font-family: "Be Vietnam Pro"; font-weight: 800; src: url("assets/fonts/BeVietnamPro-ExtraBold.ttf") format("truetype"); }
+      #xsplit { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+      #xsplit svg.full { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+      #xsplit .ln { position: absolute; left: calc(50% - 4px); top: 0; width: 8px; height: 100%; background: #fff; box-shadow: 0 0 18px rgba(0, 0, 0, 0.35); transform-origin: 50% 0; }
+      #xsplit .tg { position: absolute; top: 15%; padding: 0.6% 2.6%; border-radius: 999px; font-family: "Be Vietnam Pro", sans-serif; font-weight: 800; font-size: 46px; letter-spacing: 3px; color: #111; background: #fff; }
+      #xsplit .tg.a { left: 9%; }
+      #xsplit .tg.b { right: 9%; background: #ffd400; }
+    </style>
+  </head>
+  <body>
+    <div id="fx-split" data-composition-id="fx-split" data-start="0" data-duration="4" data-width="1080" data-height="1920">
+      <div id="xsplit" aria-hidden="true">
+        <div class="ln"></div>
+        <div class="tg a">TRƯỚC</div>
+        <div class="tg b">SAU</div>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      var root = document.getElementById("xsplit");
+      var host = root && root.closest("[data-composition-id]");
+      if (!host) throw new Error("fx-split: không thấy composition host");
+      var D = Number(host.getAttribute("data-duration")) || 4;
+      var tl = gsap.timeline({ paused: true });
+      tl.to({}, { duration: D, ease: "none" }, 0);
+      tl.fromTo("#xsplit .ln", { scaleY: 0 }, { scaleY: 1, duration: 0.4, ease: "power2.out" }, 0);
+      tl.fromTo("#xsplit .tg", { opacity: 0, y: -20 }, { opacity: 1, y: 0, duration: 0.25, stagger: 0.1, ease: "power2.out" }, 0.25);
+      tl.to("#xsplit", { opacity: 0, duration: 0.3, ease: "power1.in" }, D - 0.3);
+      window.__timelines[host.getAttribute("data-composition-id")] = tl;
+    </script>
+  </body>
+</html>

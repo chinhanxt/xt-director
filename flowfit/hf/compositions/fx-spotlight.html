@@ -1,0 +1,34 @@
+<!-- em-bong-block: fx-spotlight · tự dựng cho Hậu kỳ (#141), dựa trên focus-swap của HyperFrames registry -->
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; margin: 0; overflow: hidden; background: transparent; }
+      #xspotlight { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+      #xspotlight svg.full { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+      #xspotlight .s { position: absolute; inset: 0; background: radial-gradient(ellipse 34% 22% at 50% 48%, transparent 0 62%, rgba(0, 0, 0, 0.62) 100%); }
+    </style>
+  </head>
+  <body>
+    <div id="fx-spotlight" data-composition-id="fx-spotlight" data-start="0" data-duration="3" data-width="1080" data-height="1920">
+      <div id="xspotlight" aria-hidden="true">
+        <div class="s"></div>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      var root = document.getElementById("xspotlight");
+      var host = root && root.closest("[data-composition-id]");
+      if (!host) throw new Error("fx-spotlight: không thấy composition host");
+      var D = Number(host.getAttribute("data-duration")) || 3;
+      var tl = gsap.timeline({ paused: true });
+      tl.to({}, { duration: D, ease: "none" }, 0);
+      tl.fromTo("#xspotlight", { opacity: 0 }, { opacity: 1, duration: Math.min(0.4, D / 4), ease: "power1.out" }, 0);
+      tl.to("#xspotlight", { opacity: 0, duration: Math.min(0.4, D / 4), ease: "power1.in" }, D - Math.min(0.4, D / 4));
+      window.__timelines[host.getAttribute("data-composition-id")] = tl;
+    </script>
+  </body>
+</html>
