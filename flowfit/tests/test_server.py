@@ -165,3 +165,35 @@ def test_uvicorn_serves_status_and_skills(tmp_path):
     finally:
         proc.terminate()
         proc.wait(timeout=10)
+
+
+@pytest.mark.asyncio
+async def test_batch_sensitive_flag_reaches_director_and_replan(studio, monkeypatch):
+    """#122: lô có cờ sensitive thì đạo diễn và Làm lại cảnh dùng cùng cờ + nhóm; lô cũ không cờ = tắt."""
+    module, batch, video = studio
+    seen = []
+
+    async def direct(*a, sensitive=False, **k):
+        seen.append(("direct", sensitive))
+        return {"kol_bible": "k", "product_bible": "p", "sensitive_group": "swimwear" if sensitive else None,
+                "scenes": [{"transition": "start", "video_prompt": "v"}]}
+
+    async def replan(*a, sensitive=False, **k):
+        seen.append(("replan", sensitive, a[1].get("sensitive_group")))
+        return {"redo": "video", "video_prompt": "v", "diagnosis": "d"}
+
+    monkeypatch.setattr(module.AI, "direct", direct)
+    monkeypatch.setattr(module.AI, "replan", replan)
+    monkeypatch.setattr(module, "continuity_profile", lambda b, v: {})
+    for flag in (None, True):
+        b = {"id": "batch", "skill_id": "kol", "prompt": "bikini", "scenes": 1, "duration": 8, "aspect": "9:16",
+             "kol": None, "shared": []}
+        if flag:
+            b["sensitive"] = True
+        v = {"id": "v", "log": [], "product": {"name": "", "images": []}}
+        await module.step_direct(b, v)
+        assert ("sensitive_group" in v["storyboard"]) == bool(flag)
+        s = v["scenes"][0]
+        s["redo_request"] = {"feedback": "", "target": "video"}
+        await module.step_replan(b, v, s)
+    assert seen == [("direct", False), ("replan", False, None), ("direct", True), ("replan", True, "swimwear")]

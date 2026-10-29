@@ -402,6 +402,33 @@ async function main() {
       assert.deepStrictEqual(r, { prompt: fixed, plan: true });
     });
 
+    await check("#122 Chế độ nhạy cảm (18+): chỉ hiện ở Đạo diễn AI, mặc định tắt, tích thì body có sensitive true, lưu sau tải lại", async () => {
+      assert.strictEqual(await ev(`return ${shown("#dirSensitiveCheck")}`), false, "Prompt cố định không hiện ô 18+");
+      await ev(`document.querySelector('[data-dir-mode="director"]').click()`);
+      const before = await ev(`return {shown:${shown("#dirSensitiveCheck")},checked:document.querySelector('#dirSensitiveCheck').checked,sub:document.querySelector('#bulkAdvancedSub').textContent}`);
+      assert.deepStrictEqual(before, { shown: true, checked: false, sub: "Có thoại · Từng clip" });
+      await ev(`document.querySelector('#dirSensitiveCheck').click()`);
+      assert.strictEqual(await ev(`return document.querySelector('#bulkAdvancedSub').textContent`), "Có thoại · Từng clip · 18+");
+      const n = fake.calls.storyboard.length;
+      await ev(`document.querySelector('#btnDirWrite').click()`);
+      for (let t = 0; fake.calls.storyboard.length === n && t < 100; t++) await sleep(100);
+      assert.strictEqual(fake.calls.storyboard[n].sensitive, true);
+      await waitFor(`JSON.parse(localStorage.getItem('embong_storyboard')||'{}').meta?.sensitive===true`);
+      await ev(`window.EmBongUI.getRows()[0].status='error';document.querySelector('#btnDirRun').click()`);
+      await waitFor(`window.EmBongUI.getRows()[0].status==='done'`);
+      assert.strictEqual(await ev(`return window.EmBongUI.getRows()[0].sensitive`), true);
+      await shot("122-nhay-cam.png");
+      await send("Page.navigate", { url: `${base}/` });
+      await sleep(300);
+      await waitFor(`document.readyState==='complete' && window.DirectorView && document.querySelector('#dirSensitiveCheck')`);
+      const after = await ev(`return {checked:document.querySelector('#dirSensitiveCheck').checked,sub:document.querySelector('#bulkAdvancedSub').textContent}`);
+      assert.deepStrictEqual(after, { checked: true, sub: "Có thoại · Từng clip · 18+" });
+      await waitFor(`window.EmBongUI.getRows().length>0`);
+      assert.strictEqual(await ev(`return window.EmBongUI.getRows().find(r=>r.id==='r1').sensitive`), true, "cờ lưu theo luồng");
+      await ev(`document.querySelector('#dirSensitiveCheck').click();document.querySelector('[data-dir-mode="prompt"]').click()`);
+      assert.strictEqual(await ev(`return document.querySelector('#bulkAdvancedSub').textContent`), "Có thoại · Muse ghép clip");
+    });
+
     await check("Cài đặt: dòng FlowFit đang chạy · cổng", async () => {
       await ev(`document.querySelector('.nav-item[data-view="api"]').click()`);
       await waitFor(`/Đang chạy/.test(document.querySelector('#setFlowfitLine').textContent)`);

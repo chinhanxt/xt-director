@@ -95,3 +95,18 @@ test("Đạo diễn AI có ô Muse ghép clip riêng: mặc định tắt, có t
   const renderer = fs.readFileSync(path.join(__dirname, "../desktop/renderer.js"), "utf8");
   assert.match(renderer, /museStitch: plan \? Boolean\(\$\("#dirMuseStitchCheck"\)\?\.checked\)/);
 });
+
+test("#122 Chế độ nhạy cảm: ô director-only trong Nâng cao cạnh Muse ghép clip, mặc định tắt, có title", () => {
+  const adv = html.slice(html.indexOf('id="bulkAdvanced"'), html.indexOf("</details>", html.indexOf('id="bulkAdvanced"')));
+  const m = adv.match(/<label class="check director-only" title="([^"]+)">\s*<input type="checkbox" id="dirSensitiveCheck"( checked)? \/>\s*<span>Chế độ nhạy cảm \(18\+\)<\/span>/);
+  assert.ok(m, "thiếu ô #dirSensitiveCheck director-only trong #bulkAdvanced");
+  assert.strictEqual(m[2], undefined, "mặc định tắt");
+  assert.ok(adv.indexOf("dirMuseStitchCheck") < adv.indexOf("dirSensitiveCheck"));
+});
+
+test("#122 body storyboard: sensitive: true chỉ khi bật, tắt thì body y như cũ", () => {
+  const base = { skillId: "s", prompt: "", kolImage: "", productImage: "/files/uploads/a.jpg", duration: "20s", aspect: "9:16", model: "" };
+  assert.strictEqual("sensitive" in Director.storyboardBody(base), false);
+  assert.strictEqual("sensitive" in Director.storyboardBody({ ...base, sensitive: false }), false);
+  assert.strictEqual(Director.storyboardBody({ ...base, sensitive: true }).sensitive, true);
+});

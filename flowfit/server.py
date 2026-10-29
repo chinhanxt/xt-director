@@ -225,10 +225,11 @@ async def step_direct(b, v):
     prompt = b['prompt']
     if b.get('reference_analysis'):
         prompt += '\nVideo mẫu: chỉ học phong cách, giữ yêu cầu user và ảnh sản phẩm/người mẫu. ' + json.dumps(b['reference_analysis'], ensure_ascii=False)
+    sensitive = bool(b.get("sensitive"))
     sb = await AI.direct(b["skill_id"], prompt, manifest, b["scenes"], b["duration"], b["aspect"],
-                         v["product"].get("name", ""))
+                         v["product"].get("name", ""), sensitive=sensitive)
     v["storyboard"] = {k: sb.get(k) for k in ("kol_bible", "product_bible", "product_name_vi", "setting",
-                                              "title", "caption")}
+                                              "title", "caption") + (("sensitive_group",) if sensitive else ())}
     v["scenes"] = [{
         "idx": i, "purpose": s.get("purpose", ""), "transition": s["transition"],
         "keyframe_prompt": s.get("keyframe_prompt", ""), "video_prompt": s["video_prompt"],
@@ -291,7 +292,7 @@ async def step_replan(b, v, s):
         files["current_video_frames.jpg"] = ("các khung hình của video hiện tại, trái→phải, trên→dưới", sheet)
     try:
         plan = await AI.replan(b["skill_id"], v["storyboard"], v["scenes"], s["idx"], req["feedback"], files,
-                               req["target"], b["duration"])
+                               req["target"], b["duration"], sensitive=bool(b.get("sensitive")))
     except AI.DirectorError as e:
         s["status"] = "done" if s.get("video") else "pending"
         s["error"] = f"AI không lập được kế hoạch sửa: {e}"
@@ -451,6 +452,7 @@ class StoryboardIn(BaseModel):
     duration: int = 8
     aspect: str = "9:16"
     model: str | None = None
+    sensitive: bool = False  # Chế độ nhạy cảm (18+, #122)
 
 
 @app.post("/api/storyboard")
@@ -471,7 +473,7 @@ async def write_storyboard(body: StoryboardIn):
                          local_upload(DATA, url)))
     try:
         return await AI.direct(body.skill_id, body.prompt, manifest, body.clips, body.duration, body.aspect,
-                               body.product_name, model=body.model)
+                               body.product_name, model=body.model, sensitive=body.sensitive)
     except AI.DirectorError as e:
         raise HTTPException(502, str(e))
 
@@ -613,6 +615,7 @@ class BatchIn(BaseModel):
     agent_session_id: str | None = None
     shared: list[str] = []
     approve_first: bool = False
+    sensitive: bool = False  # Chế độ nhạy cảm (18+, #122): đạo diễn + Làm lại cảnh dùng cùng cờ
     products: list[ProductIn]
 
 

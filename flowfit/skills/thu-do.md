@@ -20,7 +20,7 @@ Bán quần áo cần người xem thấy **phom, độ dài, độ ôm, độ r
 - **Góc tủ đồ gọn**: thanh treo vài móc đồ trung tính, tường be, đèn trần trắng ấm + cửa sổ. Hợp đồ công sở, set đồ.
 - **Phòng khách tối giản**: sofa be, cây xanh lớn, sàn sáng, nắng chiều qua rèm mỏng. Hợp đồ mặc nhà, đồ đi chơi.
 Brief nói bối cảnh khác thì theo brief.
-- **Đồ bơi, đồ lót, đồ ngủ**: không dùng phòng ngủ; theo mục 9b sổ tay (bãi biển ban ngày / hồ bơi resort / studio nền trơn, người mẫu hư cấu trưởng thành, có áo khoác ngoài khi thoại).
+- **Đồ bơi, đồ lót, đồ ngủ**: không dùng phòng ngủ; đổi sang bãi biển ban ngày / hồ bơi resort / studio nền trơn, người mẫu hư cấu trưởng thành (Chế độ nhạy cảm bật thì theo nhóm swimwear).
 
 ## Khung hình theo nhịp
 - Hook và phom: `medium-full shot` hoặc `full shot`, máy ngang ngực hơi thấp, `35mm lens feel`, chừa khoảng trống hai bên cho xoay.

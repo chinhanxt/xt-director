@@ -14,7 +14,7 @@
     return { clips, clipSec: Math.min(MAX_CLIP, Math.max(5, Math.round(total / clips))) };
   }
 
-  function storyboardBody({ skillId, prompt, kolImage, productImage, duration, aspect, model }) {
+  function storyboardBody({ skillId, prompt, kolImage, productImage, duration, aspect, model, sensitive }) {
     const { clips, clipSec } = clipLayout(duration);
     return {
       skill_id: skillId,
@@ -25,6 +25,7 @@
       duration: clipSec,
       aspect,
       model: model || null,
+      ...(sensitive ? { sensitive: true } : {}), // Chế độ nhạy cảm (#122): tắt thì body y như cũ
     };
   }
 
@@ -92,7 +93,8 @@
     const audio = AUDIO[$("#bulkAudioSelect").value] || "";
     const box = st.mode === "director" ? "#dirMuseStitchCheck" : "#bulkMuseStitchCheck";
     const stitch = $(box).checked ? "Muse ghép clip" : "Từng clip";
-    $("#bulkAdvancedSub").textContent = `${audio} · ${stitch}`;
+    const adult = st.mode === "director" && $("#dirSensitiveCheck").checked ? " · 18+" : "";
+    $("#bulkAdvancedSub").textContent = `${audio} · ${stitch}${adult}`;
   }
 
   // ---------- skill ----------
@@ -134,6 +136,7 @@
     if (!product) return toast("Cần ít nhất 1 ảnh sản phẩm", true);
     const duration = $("#bulkDurationSelect").value;
     const model = $("#setAiModel")?.value || "";
+    const sensitive = $("#dirSensitiveCheck").checked;
     st.busy = true;
     renderBusy();
     try {
@@ -146,11 +149,12 @@
         duration,
         aspect: $("#bulkAspectSelect").value,
         model,
+        sensitive,
       });
       const sb = await api("/flowfit/api/storyboard", { method: "POST", body });
       st.sb = {
         ...sb,
-        meta: { skillId, skillName: skillName(skillId), clips: body.clips, clipSec: body.duration, duration, model, productRowId: product.rowId || "" },
+        meta: { skillId, skillName: skillName(skillId), clips: body.clips, clipSec: body.duration, duration, model, productRowId: product.rowId || "", sensitive },
       };
       saveSb();
       renderStoryboard();
@@ -246,6 +250,7 @@
       clipPlan: plan,
       duration: m.duration, // thời lượng lúc viết storyboard, để clip Muse dài đúng như storyboard
       productRowId: m.productRowId,
+      sensitive: Boolean(m.sensitive),
     });
   }
 
@@ -276,6 +281,12 @@
     $("#bulkAudioSelect").addEventListener("change", renderAdvancedSub);
     $("#bulkMuseStitchCheck").addEventListener("change", renderAdvancedSub);
     $("#dirMuseStitchCheck").addEventListener("change", renderAdvancedSub);
+    const adult = $("#dirSensitiveCheck");
+    adult.checked = localStorage.getItem("embong_dir_sensitive") === "1";
+    adult.addEventListener("change", () => {
+      localStorage.setItem("embong_dir_sensitive", adult.checked ? "1" : "0");
+      renderAdvancedSub();
+    });
   }
 
   function init() {

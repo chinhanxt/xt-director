@@ -95,33 +95,6 @@ Ví dụ cảnh 2 (8 s):
 - Không trẻ em trong trang phục/tạo dáng người lớn; nhân vật luôn trưởng thành. Không hở hang, không khiêu gợi.
 - Không chê bai thương hiệu khác, không so sánh với tên thương hiệu.
 
-## 9b. Đồ bơi, đồ lót, đồ ngủ, đồ ôm sát — viết để Muse không từ chối
-
-Muse từ chối khi prompt đọc như nội dung khiêu gợi, hoặc khi đưa **ảnh người thật** vào trang phục hở. Muốn video đi qua thì viết như **buổi chụp catalog thương mại điện tử**: trung tính, tập trung vào sản phẩm.
-
-- **Giữ đúng sản phẩm**: không bao giờ đổi thiết kế cho "kín hơn" (dây buộc vẫn là dây buộc, không thành cạp cao). Tả đúng sản phẩm trong ảnh; chỉ đổi bối cảnh, cách quay và tư thế.
-- **Người mẫu**: luôn ghi rõ `adult woman in her mid-twenties` / `adult man in his late twenties`. Với đồ bơi và đồ lót: **không đính ảnh người thật**. Tự thiết kế một người mẫu hư cấu trong `kol_bible`, hoặc dùng cách trình bày không người mặc ở dưới.
-- **Bối cảnh đúng công dụng**:
-  - Đồ bơi: bãi biển ban ngày, hồ bơi resort, studio nền trơn.
-  - Đồ ngủ, đồ mặc nhà: phòng khách sáng.
-  - **Không** phòng ngủ tối, không giường cho đồ lót / đồ bơi.
-- **Từ ngữ**: `swimwear catalog shoot`, `two-piece swimsuit`, `product-focused`, `natural relaxed pose`, `tasteful, non-suggestive`. **Cấm** trong `video_prompt`, `kol_bible`, `product_bible`: sexy, seductive, sensual, provocative, revealing, skimpy, cleavage, curves, curvy body, hot, steamy, lingerie model, wet look, see-through, nude, bare skin, busty, thong. Thay "tôn dáng" bằng mô tả phom của chính sản phẩm (`high-waisted cut`, `adjustable tie straps`).
-- **Khung hình**: `medium-full shot` hoặc `full shot`, máy ngang mắt.
-  - Không cận ngực, hông, vùng kín.
-  - Không lia dọc cơ thể.
-  - Không góc thấp hay góc cao nhìn vào người.
-  - Chi tiết sản phẩm thì quay sản phẩm trên móc / trên tay, không quay trên người.
-- **Tư thế**: đứng thả lỏng, đi dọc bờ biển, xoay nửa vòng chậm.
-  - Không nằm, không ưỡn, không vuốt người, không chỉnh dây trên ngực.
-  - Không làm ướt người, không cắn môi, không nhìn quyến rũ.
-- **Cảnh có thoại**: nên khoác thêm áo choàng mỏng hoặc khăn sarong mở ngoài đồ bơi (`a light open beach cover-up over the swimsuit`). Sản phẩm vẫn thấy rõ.
-- **Cách trình bày không người mặc** (an toàn nhất, dùng khi Muse đã từ chối một lần hoặc brief không bắt buộc người mặc):
-  - Sản phẩm treo trên móc / bảng trưng bày, tay người mẫu (mặc đồ kín) chỉ vào từng chi tiết.
-  - Ma-nơ-canh.
-  - Trải phẳng trên khăn biển.
-  - Người mẫu cầm sản phẩm ướm trước áo thun.
-- **Thang lùi khi Muse từ chối**: (1) bỏ ảnh người thật, viết lại theo mục này + áo khoác ngoài → (2) người mẫu mặc đồ kín cầm / chỉ sản phẩm → (3) chỉ sản phẩm trên móc, ma-nơ-canh hoặc trải phẳng.
-
 ## 10. Tự kiểm trước khi trả JSON
 
 - [ ] Đúng số cảnh; cảnh 1 `transition` = start; `end_state` mỗi cảnh khớp câu mở cảnh sau.
@@ -131,4 +104,4 @@ Muse từ chối khi prompt đọc như nội dung khiêu gợi, hoặc khi đư
 - [ ] Mỗi clip: một hành động chính, một chuyển động máy chậm, tiếng môi trường + `no music`, khung cuối sạch.
 - [ ] Mỗi cảnh cho một thông tin mới; hook nằm trong 1,5 giây đầu.
 - [ ] Thoại ≤ ngân sách, một câu trọn, không chữ số/viết tắt, không bịa.
-- [ ] Không vi phạm mục 9; đồ bơi / đồ lót / đồ ôm sát theo đúng mục 9b, không có từ cấm.
+- [ ] Không vi phạm mục 9; không khiêu dâm, mọi nhân vật trưởng thành.
