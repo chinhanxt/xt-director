@@ -155,14 +155,20 @@ async def test_prompt_numbers_roles_in_order_and_auto_picks_combo(api):
 
 
 @pytest.mark.asyncio
-async def test_sensitive_mode_adds_rules_to_writer_and_prompt(api):
+async def test_sensitive_mode_uses_director_group_rules_and_rewrites_banned_words(api):
     module, client, respond, calls = api
-    respond("writer", WRITER)
+    good = json.loads(WRITER.removeprefix("```json\n").removesuffix("\n```"))
+    bad = {**good, "sensitive_group": "cosmetics", "scene": good["scene"] + " Whitening glow on her skin."}
+    respond("writer", fenced(bad), fenced({**good, "sensitive_group": "cosmetics"}))
     async with client:
         r = await client.post("/api/images/prompt", json={"inputs": FOUR_ROLES, "sensitive": True})
     assert r.status_code == 200, r.text
-    assert "adult woman in her mid-twenties" in r.json()["prompt"]
-    assert "CHẾ ĐỘ NHẠY CẢM" in calls("writer")[0]["prompt"]
+    out = r.json()
+    assert out["sensitive_group"] == "cosmetics"
+    assert "adult woman in her mid-twenties" in out["prompt"] and "Whitening" not in out["prompt"]
+    first, second = calls("writer")
+    assert (module.AI.SKILLS_DIR / "_sensitive.md").read_text()[:60] in first["prompt"]
+    assert '"sensitive_group"' in first["prompt"] and "whitening" in second["prompt"]
 
 
 @pytest.mark.asyncio

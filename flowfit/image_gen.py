@@ -7,6 +7,7 @@
 - Kho: `<data>/images/<id>.png` + `index.json`.
 """
 import asyncio
+import functools
 import json
 import os
 import re
@@ -36,7 +37,9 @@ IMAGE_EXT = ('.png', '.jpg', '.jpeg', '.webp')
 PARALLEL = int(os.environ.get('FLOWFIT_IMAGE_PARALLEL', '3'))
 WRITER_MODEL = os.environ.get('FLOWFIT_IMAGE_WRITER_MODEL', AI.AGY_MODELS[-1])  # model nhẹ
 IMAGE_MODEL = os.environ.get('FLOWFIT_IMAGE_MODEL', AI.AGY_MODELS[0])
-CHECK_MODEL = os.environ.get('FLOWFIT_IMAGE_CHECK_MODEL', AI.AGY_MODELS[0])
+# chạy thật 29/10: flash-medium kiểm 1 ảnh 64 s; flash-high 360–616 s và có lần không trả JSON
+CHECK_MODEL = os.environ.get('FLOWFIT_IMAGE_CHECK_MODEL', AI.AGY_MODELS[-1])
+CHECK_TIMEOUT = int(os.environ.get('FLOWFIT_IMAGE_CHECK_TIMEOUT', '240'))
 GEN_TIMEOUT = int(os.environ.get('FLOWFIT_IMAGE_TIMEOUT', '480'))  # chạy thật 29/10: 1 ảnh 88–235 s
 
 _slot = {'loop': None, 'sem': None}
@@ -96,16 +99,6 @@ def block_map(name: str) -> dict[str, str]:
         if v:
             out[k.strip()] = v.strip()
     return out
-
-
-def sensitive_rules() -> str:
-    """Luật Chế độ nhạy cảm của đạo diễn (#122): `skills/_sensitive.md` nếu có, không thì mục 9b của `skills/_base.md`."""
-    own = AI.SKILLS_DIR / '_sensitive.md'
-    if own.is_file():
-        return own.read_text()
-    text = (AI.SKILLS_DIR / '_base.md').read_text()
-    m = re.search(r'^## 9b\..*?(?=^## |\Z)', text, re.S | re.M)
-    return m.group(0).strip() if m else ''
 
 
 def auto_template(roles: set[str]) -> str:
@@ -210,6 +203,8 @@ def compose(lines: list[str], scene: str, aspect: str, sensitive: bool) -> str:
 
 
 WRITER_SPEC = """{"items": [{"n": 1, "en": "...", "vi": "..."}], "scene": "...", "summary_vi": "..."}"""
+SENSITIVE_WRITER_SPEC = ('{"sensitive_group": "nhóm sản phẩm theo luật Chế độ nhạy cảm: ' + ' | '.join(AI.SENSITIVE_GROUPS)
+                         + '", "items": [{"n": 1, "en": "...", "vi": "..."}], "scene": "...", "summary_vi": "..."}')
 
 
 def writer_prompt(tpl: dict, inputs: list[dict], files: list[str], note: str, aspect: str, count: int,
@@ -218,7 +213,7 @@ def writer_prompt(tpl: dict, inputs: list[dict], files: list[str], note: str, as
         f"- `{name}` = reference image {i['n']}: {ROLE_VI[i['role']]}"
         + (' (ảnh sản phẩm)' if i['mode'] == 'product' else ' (người khác đang mặc, chỉ lấy đồ)' if i['mode'] == 'worn' else '')
         for name, i in zip(files, inputs))
-    sens = f"\n\n# CHẾ ĐỘ NHẠY CẢM (18+) ĐANG BẬT\n\n{sensitive_rules()}" if sensitive else ''
+    sens = f"\n\n---\n\n{AI.sensitive_handbook()}" if sensitive else ''
     return f"""{base_text()}{sens}
 
 # MẪU ĐÃ CHỌN: {tpl['name']} (`{tpl['id']}`)
@@ -233,8 +228,8 @@ Mở và xem kỹ từng ảnh đầu vào:
 Mô tả thêm của người dùng: «{note.strip() or '(không có)'}»
 Tỉ lệ khung: {aspect} · số ảnh sẽ tạo: {count} (cùng một prompt).
 
-Viết `items` (đủ {len(inputs)} ảnh), `scene` theo prompt mẫu ở trên, `summary_vi`. Trả duy nhất một khối ```json:
-{WRITER_SPEC}"""
+Viết `items` (đủ {len(inputs)} ảnh), `scene` theo prompt mẫu ở trên, `summary_vi`{', `sensitive_group`' if sensitive else ''}. Trả duy nhất một khối ```json:
+{SENSITIVE_WRITER_SPEC if sensitive else WRITER_SPEC}"""
 
 
 def validate_writer(d: dict, n: int, sensitive: bool) -> list[str]:
@@ -251,8 +246,11 @@ def validate_writer(d: dict, n: int, sensitive: bool) -> list[str]:
         problems.append('scene không được viết lại dòng "Reference image N = …" (code đã viết)')
     if not isinstance(d.get('summary_vi'), str) or not d['summary_vi'].strip():
         problems.append('summary_vi phải là một câu tiếng Việt')
-    if sensitive and isinstance(scene, str) and (bad := AI.refusal_words(scene)):
-        problems.append('scene có từ cấm của Chế độ nhạy cảm: ' + ', '.join(bad))
+    group = d.get('sensitive_group')
+    if sensitive and group not in AI.SENSITIVE_GROUPS:
+        problems.append(f"sensitive_group phải là một trong: {', '.join(AI.SENSITIVE_GROUPS)}")
+    if sensitive and isinstance(scene, str) and (bad := AI.refusal_words(scene, group=group)):
+        problems.append(f"scene có từ cấm: {', '.join(bad)} — {AI.refusal_hint(group)}")
     return problems
 
 
@@ -265,7 +263,8 @@ async def write_prompt(tpl: dict, inputs: list[dict], note: str, aspect: str, co
     items = {x['n']: x for x in d['items']}
     lines, roles = role_lines(inputs, items)
     return {'template': tpl['id'], 'summary_vi': d['summary_vi'].strip(), 'roles': roles,
-            'prompt': compose(lines, d['scene'], aspect, sensitive), 'aspect': aspect}
+            'prompt': compose(lines, d['scene'], aspect, sensitive), 'aspect': aspect,
+            **({'sensitive_group': d['sensitive_group']} if sensitive else {})}
 
 
 # ─── Tạo ảnh + tự kiểm ────────────────────────────────────────────────────────
@@ -363,7 +362,7 @@ async def self_check(result: Path, refs: dict[str, Path], tpl: dict, inputs: lis
     try:
         d = await AI.ask_json(check_prompt(tpl, inputs, list(refs), prompt), files,
                               lambda d: validate_check(d, len(inputs)), attempts=2, models=[CHECK_MODEL],
-                              runner=AI.exec_agy)
+                              runner=functools.partial(AI.exec_agy, timeout=CHECK_TIMEOUT))
     except AI.DirectorError as exc:
         return {'checks': [], 'pass': None, 'fix': '', 'error': f'Không tự kiểm được: {exc}'}
     roles = {i['n']: i['role'] for i in inputs}
@@ -445,19 +444,24 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
                 prompt = job['prompt']
                 seconds = await generate_one(prompt, refs, out)
                 log.emit('step', {'job': jid, 'i': k, 'text': f'Tự kiểm ảnh {k + 1}', 'seconds': seconds})
+                checked = time.time()
                 check = await self_check(out, refs, tpl, inputs, prompt)
-                attempts = [{'seconds': seconds, 'pass': check['pass'], 'checks': check['checks']}]
+                attempts = [{'seconds': seconds, 'check_seconds': round(time.time() - checked, 1), 'pass': check['pass'],
+                             'checks': check['checks']}]
                 if check['pass'] is False:
                     log.emit('step', {'job': jid, 'i': k, 'text': f'Ảnh {k + 1} chưa đạt, tạo lại một lần',
                                       'checks': check['checks']})
                     prompt = fix_prompt(prompt, check)
                     seconds = await generate_one(prompt, refs, out)
+                    checked = time.time()
                     check = await self_check(out, refs, tpl, inputs, prompt)
-                    attempts.append({'seconds': seconds, 'pass': check['pass'], 'checks': check['checks']})
+                    attempts.append({'seconds': seconds, 'check_seconds': round(time.time() - checked, 1),
+                                     'pass': check['pass'], 'checks': check['checks']})
                 entry = lib.add(out, template=tpl['id'], prompt=prompt, summary_vi=job['summary_vi'],
                                 inputs=record_inputs, checks=check['checks'], **{'pass': check['pass']},
                                 aspect=job['aspect'], job=jid, model=IMAGE_MODEL,
                                 seconds=round(sum(a['seconds'] for a in attempts), 1), attempts=len(attempts),
+                                check_seconds=round(sum(a['check_seconds'] for a in attempts), 1),
                                 **({'check_error': check['error']} if check.get('error') else {}))
         job['images'].append(entry['id'])
         log.emit('image', {'job': jid, 'i': k, 'image': entry, 'checks': check['checks'], 'pass': check['pass'],

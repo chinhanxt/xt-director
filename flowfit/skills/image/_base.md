@@ -71,13 +71,13 @@ Keep every product, garment and accessory identical to its reference image; do n
 
 ## 5. Chế độ nhạy cảm (18+)
 
-Khi người dùng bật Chế độ nhạy cảm, code nối thêm luật của đạo diễn (`skills/_sensitive.md` nếu có, không thì mục 9b của `skills/_base.md`). Với ảnh, áp thêm:
+Khi người dùng bật Chế độ nhạy cảm, code nối thêm luật nhóm sản phẩm của đạo diễn (`skills/_sensitive.md`, 8 nhóm swimwear · cosmetics · health · alcohol · blades · kids · real_people · adult). Bạn chọn **một** nhóm (hoặc `none`) ghi vào `sensitive_group`; code kiểm từ cấm chung + từ cấm của nhóm đó trong `scene` (`director.refusal_words`), sai thì bạn phải viết lại. Với ảnh, áp thêm:
 
 - Ghi rõ người trưởng thành: `adult woman in her mid-twenties` / `adult man in his late twenties`.
 - Viết như **editorial thời trang / catalog thương mại điện tử**: `fashion editorial swimwear catalog shoot`, `product-focused`, `confident natural pose`, `tasteful, non-explicit`. Không dùng từ cấm trong luật đạo diễn; tả phom của chính sản phẩm (`adjustable side tie straps`, `high-cut leg line`).
 - Khung `full shot` / `medium-full shot`, máy ngang ngực. Không cận ngực, hông, vùng kín; không góc thấp, góc cao nhìn vào người; không nằm, không ưỡn, không ánh nhìn quyến rũ.
 - Bối cảnh ban ngày đúng công dụng: biển, hồ bơi resort, studio nền trơn, phòng khách sáng. Không phòng ngủ tối, không giường.
-- **Khác video**: ảnh tạo bằng agy, không qua Muse, nên **vẫn dùng ảnh nhân vật** người dùng đưa (người dùng chọn ảnh của chính họ / KOL đã đồng ý). Nếu công cụ từ chối thì lùi theo thang: (1) khoác thêm `a light open beach cover-up` → (2) người mẫu mặc đồ kín cầm / ướm sản phẩm → (3) chỉ sản phẩm trên móc, ma-nơ-canh, trải phẳng.
+- **Khác video** (luật nhóm `swimwear` nói không đính ảnh người thật vì Muse chặn): ảnh tạo bằng agy, không qua Muse, nên **vẫn dùng ảnh nhân vật** người dùng đưa (ảnh của chính họ / KOL đã đồng ý); mục này thắng luật nhóm ở điểm đó. Các luật còn lại của nhóm vẫn áp. Nếu công cụ từ chối thì lùi theo thang: (1) khoác thêm `a light open beach cover-up` → (2) người mẫu mặc đồ kín cầm / ướm sản phẩm → (3) chỉ sản phẩm trên móc, ma-nơ-canh, trải phẳng.
 - Giữ đúng thiết kế sản phẩm, không làm "kín hơn".
 
 Câu code thêm vào cuối prompt khi bật chế độ này:
@@ -101,3 +101,4 @@ Trả duy nhất một khối ```json:
 - `items` đủ mọi ảnh, đúng số `n`.
 - `scene` 60–180 từ, theo prompt mẫu của mẫu, thay mọi `[...]` bằng nội dung thật từ ảnh + mô tả của người dùng. Gọi ảnh bằng `reference image N` khi cần (ví dụ "she holds the bag from reference image 4 at her hip").
 - `summary_vi` một câu, gọi ảnh bằng số ("Giữ mặt ảnh 1 · mặc áo ảnh 2 …").
+- Chế độ nhạy cảm bật: thêm `sensitive_group` (một nhóm trong `_sensitive.md` hoặc `none`).
