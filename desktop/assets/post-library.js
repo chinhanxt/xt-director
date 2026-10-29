@@ -153,7 +153,7 @@
       return `<div class="auto-cap"><button class="btn btn-primary" data-run="${esc(auto?.id || "")}" title="Chép lời bằng Whisper, khớp từng chữ, đặt kiểu đang chọn lên track Phụ đề">${ic("wand-sparkles")}<span>Tạo phụ đề tự động</span></button>` +
         `<span>Chép lời ${n || ""} clip rồi đặt kiểu <b>${esc(style)}</b>. Kéo kiểu khác vào track để đổi.</span></div>` +
         `<div class="grp">Kiểu phụ đề</div><div class="tiles three">${list.filter((it) => it.style).map((it) => tile(it, it.preview, it.style === "K15" ? "k15-face" : "")).join("")}</div>` +
-        `<p class="lib-note">K03 là lớp nhấn: kéo đè lên phụ đề đang có. K16 cần mặt nạ tách người (GĐ H6). Bản xuất hiện vẽ được K01, K02, K03, K05; kiểu khác tạm hiện như K01.</p>`;
+        `<p class="lib-note">K03 là lớp nhấn: kéo đè lên phụ đề đang có. K16 cần mặt nạ tách người (GĐ H6), tạm chưa dùng. Bản xuất vẽ đúng K01–K15 như ô mẫu.</p>`;
     }
     if (tab === "hieu-ung")
       return `<div class="grp">Khối đã cài</div><div class="tiles">${list.map((it) => tile(it, `<span class="dur">${String(it.dur).replace(".", ",")} s</span>`, `fx-face fx-${esc(it.block)}`)).join("")}</div>` +

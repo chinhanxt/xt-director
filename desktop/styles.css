@@ -4,6 +4,7 @@
 @font-face { font-family: "Be Vietnam Pro"; font-weight: 500; src: url("/assets/BeVietnamPro-Medium.ttf"); }
 @font-face { font-family: "Be Vietnam Pro"; font-weight: 600; src: url("/assets/BeVietnamPro-SemiBold.ttf"); }
 @font-face { font-family: "Be Vietnam Pro"; font-weight: 700; src: url("/assets/BeVietnamPro-Bold.ttf"); }
+@font-face { font-family: "Pangolin"; font-weight: 400; src: url("/assets/Pangolin-Regular.ttf"); }
 
 :root {
   --bg: #f7f6f3;
@@ -791,21 +792,22 @@ tr.xp-row:hover { background: transparent !important; }
 .k01 { background: rgba(17, 17, 17, 0.72); padding: 3px 8px; border-radius: 9px; }
 .k02 { -webkit-text-stroke: 3px #111; paint-order: stroke fill; font-size: 14px; }
 .k03 b { font-size: 16px; }
-.k04 { font-weight: 600; font-size: 11px; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }
+.k04 { font-weight: 600; font-size: 11px; -webkit-text-stroke: 1px rgba(17, 17, 17, 0.8); paint-order: stroke fill; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55); }
 .k05 { font-size: 20px; letter-spacing: -0.02em; -webkit-text-stroke: 3px #111; paint-order: stroke fill; }
 .k06 span { display: inline-block; -webkit-text-stroke: 3px #111; paint-order: stroke fill; }
 .k06 span:nth-child(2) { transform: scale(1.18) translateY(-1px); color: var(--kara); }
-.k07 { font-family: var(--mono); font-weight: 500; font-size: 11px; background: rgba(17, 17, 17, 0.7); padding: 3px 7px; border-radius: 5px; }
+.k07 { font-weight: 500; font-size: 11px; background: rgba(17, 17, 17, 0.7); padding: 3px 7px; border-radius: 5px; }
 .k07 i { display: inline-block; width: 2px; height: 11px; background: var(--kara); vertical-align: -1px; margin-left: 1px; }
-.k08 span { background: #fff; color: #111; padding: 1px 5px; border-radius: 3px; line-height: 1.6; }
-.k09 { background: linear-gradient(90deg, #fff 58%, rgba(255, 255, 255, 0.18) 58%); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 14px; }
-.k10 { font-weight: 400; }
+.k08 span { background: #fff; color: #111; padding: 1px 5px; border-radius: 4px; line-height: 1.6; }
+.k09 { font-weight: 600; font-size: 13px; -webkit-text-stroke: 1px rgba(17, 17, 17, 0.8); paint-order: stroke fill; clip-path: inset(-30% 30% -30% -10%); }
+.k10 { font-weight: 400; color: rgba(255, 255, 255, 0.78); -webkit-text-stroke: 1px rgba(17, 17, 17, 0.8); paint-order: stroke fill; }
 .k10 b { color: #fff; font-weight: 700; }
-.k11 { background: #fff; color: #111; padding: 3px 8px; border-radius: 6px; transform: rotate(-4deg); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); font-size: 12px; }
-.k12 small { display: block; font-size: 9px; font-weight: 500; opacity: 0.75; margin-top: 2px; }
-.k13 { font-family: "Segoe Print", "Comic Sans MS", cursive; font-weight: 400; font-style: italic; font-size: 14px; }
-.k14 span { background: linear-gradient(90deg, #e5262a 0 100%) no-repeat 0 60% / 100% 70%; padding: 0 4px; }
-.k15 { font-size: 15px; background: linear-gradient(90deg, #111 0 50%, #fff 50%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.k11 { background: #fff8e7; color: #111; font-weight: 800; padding: 3px 8px; border-radius: 4px; transform: rotate(-3deg); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); font-size: 12px; }
+.k12 { font-weight: 600; -webkit-text-stroke: 1px rgba(17, 17, 17, 0.8); paint-order: stroke fill; }
+.k12 small { display: block; font-size: 9px; font-weight: 600; opacity: 0.85; margin-top: 2px; }
+.k13 { font-family: "Pangolin", cursive; font-weight: 400; font-size: 15px; -webkit-text-stroke: 1px #1a1a1a; paint-order: stroke fill; text-decoration: underline wavy var(--kara) 1.5px; text-underline-offset: 3px; }
+.k14 span { background: #ff2d55; padding: 0 4px; border-radius: 3px; }
+.k15 { font-weight: 800; font-size: 15px; background: linear-gradient(90deg, #111 0 50%, #fff 50%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .quick { display: flex; gap: 5px; flex-wrap: wrap; }
 .quick .chip { cursor: pointer; }
 .quick .chip:hover { background: var(--surface-3); }
