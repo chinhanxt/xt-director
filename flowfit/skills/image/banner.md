@@ -1,7 +1,7 @@
 ---
 id: banner
-name: Banner khuyến mãi
-group: quang-cao
+name: Banner
+group: video-qc
 aspect: 16:9
 needs: prod:2
 optional: bg:1

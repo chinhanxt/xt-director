@@ -137,6 +137,14 @@ function parseMultipart(buffer, boundary) {
   return { fields, files };
 }
 
+// Header gửi sang FlowFit (#158): FlowFit chỉ nhận thao tác tài khoản / đăng bài cùng origin với nó (local_actions).
+// Request từ chính Studio (Origin = host của Studio) được đổi Origin sang FlowFit; origin lạ giữ nguyên để FlowFit chặn.
+function flowfitHeaders(headers, port) {
+  const out = { ...headers, host: `127.0.0.1:${port}` };
+  if (headers.origin && headers.host && headers.origin === `http://${headers.host}`) out.origin = `http://127.0.0.1:${port}`;
+  return out;
+}
+
 class MuseServer {
   constructor(options = {}) {
     this.rootDir = options.rootDir || path.resolve(__dirname, "..");
@@ -160,6 +168,7 @@ class MuseServer {
           flowfitDir: (ff && ff.flowfitDir) || path.join(this.rootDir, "flowfit"),
           dataDir: path.join(this.dataDir, "flowfit"),
           log: (msg, level) => this.engine.log && this.engine.log(msg, level),
+          museUrl: () => this.baseUrl, // #156: tạo ảnh bằng Muse gọi ngược /v1/images/edits của server này
         })
       : null;
     this.flowfitReady = Promise.resolve(false);
@@ -448,7 +457,7 @@ class MuseServer {
         port: ff.port,
         method: req.method,
         path: "/" + req.url.slice("/flowfit".length).replace(/^\//, ""),
-        headers: { ...req.headers, host: `127.0.0.1:${ff.port}` },
+        headers: flowfitHeaders(req.headers, ff.port),
       },
       (up) => {
         res.writeHead(up.statusCode, up.rawHeaders);
@@ -1591,6 +1600,7 @@ Yêu cầu bắt buộc:
       let prompt = "";
       let model = "muse-image";
       let responseFormat = "url";
+      let aspectRatio = ""; // #156: tab Tạo ảnh gửi tỉ lệ; không gửi thì engine giữ mặc định
       const referenceImages = [];
 
       if (ct.includes("multipart/form-data")) {
@@ -1601,6 +1611,7 @@ Yêu cầu bắt buộc:
         prompt = fields.prompt || "";
         model = fields.model || "muse-image";
         responseFormat = fields.response_format || "url";
+        aspectRatio = fields.aspect_ratio || "";
         for (const f of files) {
           referenceImages.push({ b64: f.b64, mime: f.mime, name: f.filename });
         }
@@ -1609,6 +1620,7 @@ Yêu cầu bắt buộc:
         prompt = body.prompt || "";
         model = body.model || "muse-image";
         responseFormat = body.response_format || "url";
+        aspectRatio = body.aspect_ratio || "";
         if (Array.isArray(body.images)) {
           for (const item of body.images) {
             if (typeof item === "string") {
@@ -1626,6 +1638,7 @@ Yêu cầu bắt buộc:
           prompt,
           model,
           referenceImages,
+          ...(aspectRatio ? { aspectRatio } : {}),
         });
         return this._sendJson(res, 200, {
           created: Math.floor(Date.now() / 1000),
@@ -1833,4 +1846,5 @@ Yêu cầu bắt buộc:
 module.exports = {
   MuseServer,
   buildZipBuffer,
+  flowfitHeaders,
 };

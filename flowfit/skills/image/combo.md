@@ -1,7 +1,7 @@
 ---
 id: combo
-name: Kết hợp nhiều ảnh
-group: video
+name: Ghép ảnh
+group: video-qc
 aspect: 9:16
 needs: char:1
 optional: outfit:3, prod:2, acc:4, bg:2

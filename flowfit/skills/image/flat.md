@@ -1,6 +1,6 @@
 ---
 id: flat
-name: Flat lay
+name: Trải phẳng
 group: san-pham
 aspect: 4:5
 needs: outfit:3, acc:4

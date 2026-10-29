@@ -1,7 +1,7 @@
 ---
 id: look
-name: Người mẫu mặc sản phẩm
-group: video
+name: Mặc thử
+group: nguoi-mau
 aspect: 4:5
 needs: char:1, outfit:3
 optional: acc:4, bg:1

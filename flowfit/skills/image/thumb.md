@@ -1,7 +1,7 @@
 ---
 id: thumb
-name: Ảnh bìa video
-group: video
+name: Ảnh bìa
+group: video-qc
 aspect: 9:16
 needs: char:1, prod:2
 optional: bg:1

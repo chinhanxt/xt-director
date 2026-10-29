@@ -19,8 +19,8 @@ async function run(input, { emit, iterator, sha256 }) {
       const deadline = Date.now() + 300000;
       while (Date.now() < deadline) {
         try {
-          await adapter.verify(page, input.username);
-          receipt = {status:'ready',username:input.username}; break;
+          const account = await adapter.verify(page, input.username);
+          receipt = {status:'ready',username:account.username}; break;
         } catch { await page.waitForTimeout(2000); }
       }
       receipt ||= {status:'failed',pre_submit:true,code:'login'};
