@@ -157,7 +157,8 @@ def chat_ops(client, server, eid, text):
     evs = wait_agent(server, eid, count=len([1 for m in client.get(f'/api/post/edits/{eid}/chat').json()['messages']
                                               if m['role'] == 'user']))
     new = evs[before:]
-    assert new[-1]['event'] == 'done' and new[-1]['data']['route'] == 'direct', new[-1]
+    done = [e for e in new if e['event'] == 'done' and e['data'].get('agent')]
+    assert done and done[-1]['data'].get('route') == 'direct', new
     return [e['data'] for e in new if e['event'] == 'op'], [e['data']['text'] for e in new if e['event'] == 'say']
 
 

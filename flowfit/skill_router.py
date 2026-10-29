@@ -263,8 +263,8 @@ def library_pick(text: str, edit, analysis: dict | None = None) -> dict | None:
                 fresh = [c for c in cands if not _used(c, edit)] or cands
                 got = _uses(fresh[0], edit, edges, fresh[1] if len(fresh) > 1 else None)
                 use += got
-                kinds = list(dict.fromkeys(by_id[u['item']]['name'].lower() for u in got))
-                names_.append('chuyển cảnh ' + ' / '.join(kinds))
+                kinds = list(dict.fromkeys(by_id[u['item']]['name'].lower() for u in got if u['item'] != 'noi-cut'))
+                names_.append('chuyển cảnh ' + ' / '.join(kinds) if kinds else 'giữ cắt thẳng ở chỗ nối')
                 continue
             ok = [c for c in cands if not _used(c, edit) and not (c['id'] == 'am-whoosh' and len(edit.clips) < 2)]
             if ok:
@@ -273,7 +273,7 @@ def library_pick(text: str, edit, analysis: dict | None = None) -> dict | None:
         if not use:
             return None
         why = '' if mood == 'default' else f' hợp kiểu {MOOD_NAME.get(mood, mood)}'
-        cut = ' Chỗ nối có lời sát mép giữ cắt thẳng để hai giọng không đè nhau.' if edges and any(
+        cut = ' Chỗ nối có lời sát mép nên cắt thẳng, tiếng tự hoà 0,2 s, hai giọng không đè nhau.' if edges and any(
             u['item'] == 'noi-cut' for u in use) else ''
         return {'use': use, 'say': f'Đã chọn {", ".join(names_)}{why}.{cut}', 'rule': rule['id']}
     return None
