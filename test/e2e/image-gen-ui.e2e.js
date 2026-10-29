@@ -382,6 +382,30 @@ async function main() {
       await shot("134-tao-anh-buoc-1-chon-mau.png");
     });
 
+    await check("#136 cửa sổ 1440×900: thẻ mẫu nhỏ 72–84 px, cả nhóm Cho video (6 thẻ) một hàng, tên một dòng; chọn mẫu xong thấy Ảnh đầu vào không cần cuộn", async () => {
+      await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      try {
+        await sleep(200);
+        const g = await ev(`return [...document.querySelectorAll('#igTpl .tcard')].map(c=>{const r=c.getBoundingClientRect(), n=c.querySelector('.nm'); return {w:r.width, t:Math.round(r.top), b:r.bottom, nmH:n.getBoundingClientRect().height, over:getComputedStyle(n).textOverflow, sub:getComputedStyle(c.querySelector('.sub')).display}})`);
+        assert.strictEqual(g.length, 6);
+        for (const c of g) {
+          assert.ok(c.w >= 72 && c.w <= 84, `thẻ rộng ${c.w}`);
+          assert.ok(c.nmH < 18, `tên cao ${c.nmH}`);
+          assert.strictEqual(c.over, "ellipsis");
+          assert.strictEqual(c.sub, "none");
+        }
+        assert.strictEqual(new Set(g.map((c) => c.t)).size, 1, "6 thẻ phải cùng một hàng");
+        await shot("136-tao-anh-1440-chon-mau.png");
+        await pickTpl("sheet");
+        const z = await rect("#igZones");
+        const hd = await ev(`const h=[...document.querySelectorAll('#igBody .sec-hd')].find(x=>x.textContent.includes('Ảnh đầu vào')).getBoundingClientRect(); return {t:h.top}`);
+        assert.ok(hd.t < 900 && z.t < 900, `Ảnh đầu vào ở ${hd.t}, ô ảnh ở ${z.t}`);
+        await shot("136-tao-anh-1440-da-chon-mau.png");
+      } finally {
+        await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+      }
+    });
+
     await check("chọn Bảng nhân vật nhiều góc: chỉ có ô Nhân vật (bắt buộc, cần 1 ảnh); nút Tạo ảnh mờ tới khi có ảnh", async () => {
       await pickTpl("sheet");
       assert.deepStrictEqual(await zonesNow(), ["char:0/1:bắt buộc"]);

@@ -168,6 +168,24 @@ def test_library_tiles_have_real_small_thumbnails():
             assert 'thumb' not in it, it['id']
 
 
+def test_library_thumbs_come_only_from_self_made_neutral_sources():
+    """#136: thumb Hậu kỳ dựng trên ảnh nền tự tạo (flowfit/tools/thumb-src/), không lấy clip / ảnh trong data/."""
+    srcs = json.loads((THUMBS / 'sources.json').read_text())
+    pool = ROOT / 'tools' / 'thumb-src'
+    made = sorted(pool.glob('*.jpg'))
+    assert 6 <= len(made) <= 10
+    for it in LIB['items']:
+        for name in filter(None, (it.get('thumb'), it.get('anim'))):
+            assert srcs.get(name), name
+    for name, used in srcs.items():
+        assert (THUMBS / name).is_file(), name
+        for u in used:
+            assert 'data/' not in u and u.startswith('flowfit/tools/thumb-src/'), (name, u)
+            assert (ROOT.parent / u).is_file(), (name, u)
+    for f in made:
+        assert f.stat().st_size <= 160_000, f.name
+
+
 def test_image_templates_have_real_small_thumbnails():
     import image_gen
     for t in image_gen.load_templates():
