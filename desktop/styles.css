@@ -868,6 +868,17 @@ tr.xp-row:hover { background: transparent !important; }
 #paLive { z-index: 1; opacity: 1; transition: opacity 180ms ease-out; }
 #paLiveNext { z-index: 0; opacity: 0; pointer-events: none; transition: opacity 0s linear 180ms; }
 .pa-player-empty { z-index: 2; }
+/* #153: chọn video chưa chép lời: loading "Đang chép lời…" che khung xem trước, player chưa có src tới khi chép xong */
+.pa-asr { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 20px; text-align: center; color: rgba(255, 255, 255, 0.85); font-size: 12.5px; background: #161615; }
+.pa-asr b { font-size: 14px; font-weight: 600; color: #fff; }
+.pa-asr .nm { max-width: 90%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255, 255, 255, 0.6); }
+.pa-asr .btn { margin-top: 6px; }
+.asr-bar { width: 60%; max-width: 200px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
+.asr-bar i { display: block; height: 100%; width: 0; background: #fff; transition: width 250ms linear; }
+.asr-spin { width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid rgba(255, 255, 255, 0.18); border-top-color: #fff; animation: spin 0.9s linear infinite; }
+.tc.v.asr { opacity: 0.55; }
+.tc.v.asr .asr-spin { width: 14px; height: 14px; border-width: 2px; margin-left: 6px; flex-shrink: 0; }
+@media (prefers-reduced-motion: reduce) { .asr-spin { animation-duration: 2.4s; } }
 /* đang nạp bản mới: một vệt sáng mảnh chạy quanh mép khung, không che hình, không chặn chuột */
 @property --pv-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 .pa-player .vframe::after {
@@ -917,6 +928,11 @@ tr.xp-row:hover { background: transparent !important; }
 .tc.v.v1 { background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.18) 0 1px, transparent 1px 34px), linear-gradient(160deg, #d8dde0, #9fa8ad); }
 .tc.v.v2 { background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.18) 0 1px, transparent 1px 34px), linear-gradient(160deg, #e6d6d3, #b3928c); }
 .tc.v video { height: 100%; aspect-ratio: 9 / 16; object-fit: cover; flex-shrink: 0; pointer-events: none; }
+/* #153: dải khung hình thật của clip (một jpg cho cả file), nhãn + sóng âm nằm trên */
+.tc.v .strip { position: absolute; inset: 0; display: flex; overflow: hidden; pointer-events: none; opacity: 0.85; }
+.tc.v .strip i { flex: 0 0 16px; height: 100%; background-image: var(--strip); background-size: calc(var(--sn) * 100%) 100%; background-repeat: no-repeat; }
+.tc.v .strip ~ span { position: relative; z-index: 1; }
+.tc.v .strip ~ svg { z-index: 1; }
 .tc.v > span { margin-left: 4px; padding: 1px 6px; border-radius: 4px; background: rgba(17, 17, 17, 0.45); }
 .tc.cap { background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--outline); }
 .tc.txt { background: var(--ink); color: var(--on-primary); }
@@ -1082,6 +1098,8 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 .clip-name { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: var(--r-md); font-size: 13px; color: var(--muted); white-space: nowrap; min-width: 0; }
 .clip-name b { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
 .clip-name .ph { width: 18px; height: 26px; border-radius: 4px; background: linear-gradient(160deg, #e6d6d3, #b3928c); flex-shrink: 0; }
+/* #153: avatar = poster clip đầu của bản dựng */
+.clip-name img.ph { display: block; object-fit: cover; background: var(--surface-3); }
 .exp-wrap { position: relative; }
 .btn-primary.is-exporting { position: relative; overflow: hidden; min-width: 150px; }
 .btn-primary.is-exporting svg.lucide { animation: spin 1.4s linear infinite; }
@@ -1205,6 +1223,15 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 .ctile { position: relative; display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); cursor: grab; touch-action: none; user-select: none; min-width: 0; }
 .ctile .ph { position: relative; aspect-ratio: 9 / 14; border-radius: 8px; border: 1px solid var(--outline); overflow: hidden; background: #1b1b1a; }
 .ctile .ph video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+/* #153: ảnh poster jpg; khung xám chạy (skeleton) tới khi ảnh nạp xong; lỗi ảnh thì hiện biểu tượng phim */
+.ctile .ph::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.08) 50%, transparent 70%) #232321; background-size: 250% 100%; animation: sk-run 1.2s linear infinite; }
+.ctile .ph:has(img.pst.on)::before, .ctile .ph.bad::before { animation: none; background: #1b1b1a; }
+.ctile .ph img.pst { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; opacity: 0; transition: opacity 140ms ease-out; }
+.ctile .ph img.pst.on { opacity: 1; }
+.ctile .ph > svg.lucide, .ctile .ph > i[data-lucide] { display: none; }
+.ctile .ph.bad > svg.lucide { display: block; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; color: rgba(255, 255, 255, 0.45); }
+@keyframes sk-run { from { background-position: 125% 0; } to { background-position: -125% 0; } }
+@media (prefers-reduced-motion: reduce) { .ctile .ph::before { animation: none; } }
 .ctile .ph .d { position: absolute; right: 4px; bottom: 4px; z-index: 1; font-size: 10px; font-weight: 600; color: #fff; background: rgba(17, 17, 17, 0.55); padding: 1px 5px; border-radius: 4px; }
 .ctile .ph .d:empty { display: none; }
 .ctile .add { left: 4px; bottom: 22px; }

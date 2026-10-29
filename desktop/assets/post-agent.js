@@ -247,6 +247,8 @@
     if (st.ctrl) st.ctrl.abort();
     st.ctrl = null;
     st.job = null;
+    asrSeq++;
+    window.PostTimeline?.setGate(null);
     st.previewUrl = "";
     window.PostTimeline?.load(null, { url: "" });
     setMode("hien");
@@ -280,12 +282,57 @@
     return st.waitAnalysis.promise;
   }
 
+  // ---------- #153: chọn video thì làm sẵn việc nặng trước, xong mới hiện video (kiểu CapCut) ----------
+  // Hỏi server bản dựng đã chép đủ chưa: đủ (có cache) → hiện ngay; đang chép → loading ở khung xem trước, bước 1/2
+  // "Đang chép lời…", bước 2/2 "Đang dựng xem trước…" (bản trộn tiếng, để bấm phát là chạy ngay), tới sự kiện done / audio.
+  // Không có job phân tích (POST_AUTO_ANALYZE=0) → hiện video như cũ. Trong lúc hỏi (vài chục ms) video chưa nạp nhưng
+  // chưa che; loading chỉ hiện khi còn việc sau ASR_GRACE ms. Cùng lúc: mở sẵn phiên agent (GET /chat → warm).
+  const ASR_GRACE = 250;
+  let asrSeq = 0;
+  async function asrGate(job, opened = Date.now()) {
+    const tl = window.PostTimeline;
+    if (!tl || st.job !== job) return;
+    if (job.asrSkip) return tl.setGate(null);
+    const seq = ++asrSeq;
+    let s = null;
+    try {
+      s = await api(editUrl(job.id, "/analysis/state"));
+    } catch {
+      s = null;
+    }
+    if (seq !== asrSeq || st.job !== job) return;
+    const step = !s ? "" : s.running && !s.done ? "asr" : s.done && s.preview === false && job.asrWait ? "mix" : "";
+    if (!step || job.asrSkip) {
+      job.asrWait = false;
+      return tl.setGate(null);
+    }
+    if (!job.asrWait) api(editUrl(job.id, "/chat")).catch(() => {}); // mở sẵn phiên agent trong lúc chờ
+    job.asrWait = true;
+    const clips = tl.state.edit?.clips || [];
+    const secs = clips.reduce((a, c) => a + (Number(c.dur || c.out) || 0), 0) || 10;
+    const show = () => seq === asrSeq && st.job === job && job.asrWait && !job.asrSkip &&
+      tl.setGate({ name: job.title || "", clips: clips.length || job.clips || 1, step, eta: step === "asr" ? 4 + secs * 0.35 : 1 + secs * 0.1 });
+    const wait = ASR_GRACE - (Date.now() - opened);
+    wait > 0 ? setTimeout(show, wait) : show();
+  }
+
+  function skipAsr() {
+    const job = st.job;
+    if (!job) return;
+    job.asrSkip = true;
+    job.asrWait = false;
+    asrSeq++;
+    window.PostTimeline?.setGate(null);
+  }
+
   // ---------- stream sống ở mức app ----------
   function openJob(job, edit) {
     if (st.ctrl) st.ctrl.abort();
     st.job = job;
     st.previewUrl = "";
     const tl = window.PostTimeline;
+    tl?.setGate({ pending: true }); // chưa biết đã chép chưa: không nạp video trước rồi mới loading
+    asrGate(job);
     if (tl) {
       tl.load(edit && edit.clips ? edit : null, { url: editUrl(job.id), mediaDir: st.mediaDir });
       if (!edit || !edit.clips) api(editUrl(job.id)).then((e) => st.job === job && !tl.hasEdit() && tl.load(e)).catch(() => {});
@@ -331,6 +378,16 @@
     if ((ev.event === "say" || ev.event === "step") && d.plan) window.PostTimeline?.setPlan(d.plan);
     if (ev.event === "say") reveal();
     if (ev.event === "render" || ev.event === "done") loadJobs();
+    if (ev.event === "op" && d.op?.op === "clip.add" && st.job === job) (job.asrSkip = false), asrGate(job); // clip mới: chép trước
+    if (d.analysis && st.job === job && (job.asrWait || window.PostTimeline?.state.gate)) {
+      if (ev.event === "error") {
+        job.asrWait = false;
+        asrSeq++;
+        window.PostTimeline?.setGate(null);
+        ui()?.showToast(`Chép lời lỗi: ${d.error || "không rõ"}. Vẫn xem được video.`, true);
+      } else asrGate(job, 0);
+    }
+    if (ev.event === "audio" && st.job === job && job.asrWait) asrGate(job, 0); // bản trộn xem trước xong: hết bước 2/2
     if (d.analysis && st.waitAnalysis && st.job === job) {
       ev.event === "done" ? st.waitAnalysis.resolve() : st.waitAnalysis.reject(new Error(d.error || "chép lời lỗi"));
     }
@@ -543,9 +600,14 @@
     }
     const clips = (window.PostTimeline?.state.edit?.clips || []).length || job?.clips || 0;
     const from = job ? sourceLabel(job) : "";
-    $("#paClipName").innerHTML = job
-      ? `<span class="ph"></span><b>${esc(job.title || "Bản dựng")}</b><span class="sub">${esc([from, clips ? `${clips} clip` : ""].filter(Boolean).join(" · "))}</span>`
+    // #153: avatar = poster clip đầu của bản dựng (cùng cache ảnh với ô Nguồn), đổi theo clip đầu
+    const first = window.PostTimeline?.state.edit?.clips?.[0]?.src || job?.thumb || "";
+    const pst = first ? pv()?.posterUrl?.(first, st.mediaDir) || "" : "";
+    const name = job
+      ? `${pst ? `<img class="ph" src="${esc(pst)}" alt="" />` : `<span class="ph"></span>`}<b>${esc(job.title || "Bản dựng")}</b><span class="sub">${esc([from, clips ? `${clips} clip` : ""].filter(Boolean).join(" · "))}</span>`
       : `<span class="sub">Video mới · kéo clip từ Nguồn</span>`;
+    const box = $("#paClipName");
+    if (box.dataset.html !== name) (box.dataset.html = name), (box.innerHTML = name);
     $("#btnPaCancel").classList.toggle("hidden", !job || job.status !== "running");
     $("#btnPaCancel").disabled = !job || job.status !== "running";
     paintExport();
@@ -715,6 +777,7 @@
       setMode("hien");
       show();
     });
+    $("#btnPaAsrSkip")?.addEventListener("click", skipAsr);
     $("#btnPaNew").addEventListener("click", () => {
       blank();
       show();
@@ -781,7 +844,7 @@
     });
   }
 
-  window.PostAgent = { show, state: st, setMode, manual: () => setMode("manual"), openClips, ensureAnalysis, blank, sendChat };
+  window.PostAgent = { show, state: st, setMode, manual: () => setMode("manual"), openClips, ensureAnalysis, blank, sendChat, skipAsr };
   document.addEventListener("DOMContentLoaded", () => {
     if (!$("#postAgent")) return;
     bind();
