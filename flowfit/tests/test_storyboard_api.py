@@ -131,17 +131,113 @@ def test_validate_storyboard_rejects_long_dialogue_missing_fields_and_digits():
     assert any("cảnh 2" in e and "chữ số" in e for e in errs)
 
 
-def test_validate_storyboard_rejects_words_that_make_muse_refuse():
+def _sb(group=None):
+    sb = json.loads(storyboard([clip(1), clip(2)]).strip("`json\n"))
+    if group:
+        sb["sensitive_group"] = group
+    return sb
+
+
+def test_refusal_words_are_not_checked_when_sensitive_is_off():
+    """#122: tắt Chế độ nhạy cảm thì không kiểm từ cấm, như trước #111 (hết chặn nhầm "nude lipstick")."""
     sys.path.insert(0, str(ROOT))
     import director
-    sb = json.loads(storyboard([clip(1), clip(2)]).strip("`json\n"))
+    sb = _sb()
+    sb["product_bible"] = "nude lipstick in a see-through glass bottle"
+    sb["scenes"][1]["video_prompt"] += " She poses seductively, sexy look."
+    assert director.validate_storyboard(sb, 2, 8, True) == []
+    rp = {"redo": "video", "video_prompt": "x" * 60 + " sexy see-through", "diagnosis": "d", "dialogue": ""}
+    assert director.validate_replan(rp, "continue", 8) == []
+
+
+def test_sensitive_swimwear_group_rejects_common_and_group_words():
+    sys.path.insert(0, str(ROOT))
+    import director
+    sb = _sb("swimwear")
     sb["product_bible"] = "black two-piece swimsuit, sexy cut"
-    sb["scenes"][1]["video_prompt"] += " She poses seductively, showing cleavage."
-    errs = director.validate_storyboard(sb, 2, 8, True)
+    sb["scenes"][1]["video_prompt"] += " A see-through cover-up, showing cleavage."
+    errs = director.validate_storyboard(sb, 2, 8, True, sensitive=True)
     assert any(e.startswith("kol_bible/product_bible") and "sexy" in e for e in errs)
-    assert any(e.startswith("cảnh 2:") and "cleavage" in e and "seductive" in e and "9b" in e for e in errs)
+    assert any(e.startswith("cảnh 2:") and "cleavage" in e and "see-through" in e and "swimwear" in e for e in errs)
     assert not any(e.startswith("cảnh 1:") for e in errs)
-    assert director.refusal_words("swimwear catalog shoot, two-piece swimsuit, Sussex beach") == []
+    assert director.refusal_words("swimwear catalog shoot, two-piece swimsuit, golden hour beach", group="swimwear") == []
+
+
+def test_sensitive_cosmetics_group_allows_nude_lipstick_but_not_before_after():
+    sys.path.insert(0, str(ROOT))
+    import director
+    sb = _sb("cosmetics")
+    sb["product_bible"] = "nude lipstick, matte finish, see-through glass bottle"
+    assert director.validate_storyboard(sb, 2, 8, True, sensitive=True) == []
+    sb["scenes"][0]["video_prompt"] += " Show before and after skin on her cheek."
+    errs = director.validate_storyboard(sb, 2, 8, True, sensitive=True)
+    assert any(e.startswith("cảnh 1:") and "before and after" in e for e in errs)
+
+
+def test_sensitive_group_none_only_checks_common_words():
+    sys.path.insert(0, str(ROOT))
+    import director
+    sb = _sb("none")
+    sb["product_bible"] = "air fryer with curves and a see-through window"
+    assert director.validate_storyboard(sb, 2, 8, True, sensitive=True) == []
+    sb["scenes"][0]["video_prompt"] += " erotic mood"
+    assert any("erotic" in e for e in director.validate_storyboard(sb, 2, 8, True, sensitive=True))
+
+
+def test_sensitive_requires_a_known_group():
+    sys.path.insert(0, str(ROOT))
+    import director
+    errs = director.validate_storyboard(_sb(), 2, 8, True, sensitive=True)
+    assert any("sensitive_group" in e for e in errs)
+    errs = director.validate_storyboard(_sb("weird"), 2, 8, True, sensitive=True)
+    assert any("sensitive_group" in e for e in errs)
+
+
+def test_sensitive_replan_uses_group_rules():
+    sys.path.insert(0, str(ROOT))
+    import director
+    rp = {"redo": "video", "video_prompt": "x" * 60 + " nude lipstick swatch", "diagnosis": "d", "dialogue": ""}
+    assert director.validate_replan(rp, "continue", 8, sensitive=True, group="cosmetics") == []
+    errs = director.validate_replan(rp, "continue", 8, sensitive=True, group="swimwear")
+    assert any("nude" in e for e in errs)
+
+
+def test_director_prompt_loads_sensitive_handbook_only_when_on():
+    sys.path.insert(0, str(ROOT))
+    import director
+    skill = director.get_skill("kol")
+    off = director.build_director_prompt(skill, "bikini", [("a.jpg", "sản phẩm")], 2, 8, "9:16", "")
+    on = director.build_director_prompt(skill, "bikini", [("a.jpg", "sản phẩm")], 2, 8, "9:16", "", sensitive=True)
+    sensitive_md = (ROOT / "skills" / "_sensitive.md").read_text()
+    assert sensitive_md.strip()[:80] not in off and "sensitive_group" not in off
+    assert sensitive_md.strip()[:80] in on and '"sensitive_group"' in on
+    assert "9b" not in (ROOT / "skills" / "_base.md").read_text()
+    sb = {"kol_bible": "k", "product_bible": "p", "setting": "s", "continuity": {}, "sensitive_group": "swimwear"}
+    scenes = [{"transition": "start", "purpose": "p", "video_prompt": "v", "end_state": "e"}]
+    rp_off = director.build_replan_prompt(skill, sb, scenes, 0, "", [], "auto", 8)
+    rp_on = director.build_replan_prompt(skill, sb, scenes, 0, "", [], "auto", 8, sensitive=True)
+    assert sensitive_md.strip()[:80] not in rp_off
+    assert sensitive_md.strip()[:80] in rp_on and "swimwear" in rp_on
+
+
+SWIM = ("```json\n" + json.dumps({
+    "kol_bible": "adult woman in her mid-twenties", "product_bible": "black metallic two-piece swimsuit, tie straps",
+    "product_name_vi": "bikini", "setting": "beach", "title": "Bikini", "caption": "Bikini #bien",
+    "sensitive_group": "swimwear", "scenes": [clip(1), clip(2)]}, ensure_ascii=False) + "\n```")
+
+
+@pytest.mark.asyncio
+async def test_storyboard_api_passes_sensitive_flag(api):
+    module, client, respond, calls = api
+    respond(SWIM)
+    async with client:
+        off = await client.post("/api/storyboard", json=BODY)
+        on = await client.post("/api/storyboard", json={**BODY, "sensitive": True})
+    assert off.status_code == on.status_code == 200, on.text
+    first, second = calls()
+    assert "sensitive_group" not in first["prompt"]
+    assert '"sensitive_group"' in second["prompt"]
+    assert on.json()["sensitive_group"] == "swimwear"
 
 
 @pytest.mark.asyncio
