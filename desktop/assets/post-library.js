@@ -212,7 +212,7 @@
         .map(
           (it) =>
             `<div class="tpl-row" data-item="${esc(it.id)}" title="${esc(it.name)} · ${esc(it.preview)} · kéo vào timeline hoặc bấm Áp mẫu">` +
-            `<span class="ph">${it.thumb ? `<img src="${THUMBS}${esc(it.thumb)}" alt="" loading="lazy" draggable="false" />` : ""}<button class="btn" data-run="${esc(it.id)}" title="Áp lên timeline">${tab === "kieu" ? "Áp kiểu" : "Áp mẫu"}</button></span>` +
+            `<span class="ph">${it.thumb || it.poster ? `<img src="${it.poster ? `/flowfit${esc(it.poster)}` : THUMBS + esc(it.thumb)}" alt="" loading="lazy" draggable="false" />` : ""}<button class="btn" data-run="${esc(it.id)}" title="Áp lên timeline">${tab === "kieu" ? "Áp kiểu" : "Áp mẫu"}</button></span>` +
             `<div class="nm"><b>${esc(it.name)}</b><span>${esc(it.sub)}</span></div></div>`
         )
         .join("")}</div>`;
@@ -318,7 +318,7 @@
     try {
       if (it.needs === "analysis") await pa().ensureAnalysis();
       const joins = Math.max(0, (edit()?.clips || []).length - 1);
-      const ops = resolve(it, { t0: Math.round(t0 * FPS) / FPS, end: total, join, joins, style, caption_style: edit()?.caption_style || {} });
+      const ops = it.style_ref ? await styleOps(it) : resolve(it, { t0: Math.round(t0 * FPS) / FPS, end: total, join, joins, style, caption_style: edit()?.caption_style || {} });
       if (!tl().submitOps(ops)) toast("Agent đang thao tác, bấm Bỏ qua rồi thêm lại", true);
       return true;
     } catch (err) {
@@ -327,6 +327,18 @@
     } finally {
       busy.delete(it.id);
     }
+  }
+
+  // #159 phong cách học từ Video mẫu: server tính nhịp cắt theo độ dài clip thật + mục thư viện của skill
+  async function styleOps(it) {
+    const E = edit();
+    const r = await fetch(`/flowfit/api/references/styles/${encodeURIComponent(it.id)}/plan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clips: (E.clips || []).map((c) => [c.in ?? 0, c.out]), caption_style: E.caption_style || {} }),
+    });
+    if (!r.ok) throw new Error(`không lấy được công thức (HTTP ${r.status})`);
+    return (await r.json()).ops;
   }
 
   async function addClip(url, name, at, row = "") {

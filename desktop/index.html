@@ -6,6 +6,7 @@
     <title>Muse Studio</title>
     <link rel="icon" href="/assets/icon.png" />
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/assets/ref-view.css" />
   </head>
   <body>
     <div class="app-shell">
@@ -1121,9 +1122,20 @@
           <header class="topbar">
             <div class="topbar-left">
               <h1 class="view-title">Video mẫu</h1>
+              <div class="stat-inline"><span title="Video mẫu đã học thành phong cách"><i data-lucide="palette"></i>Đã học <strong id="rfStDone">0</strong></span></div>
+            </div>
+            <div class="topbar-actions rf-add">
+              <input type="url" id="rfUrl" class="rf-url" placeholder="Dán link video công khai (TikTok, YouTube, Facebook…)" />
+              <button class="btn" id="rfAddUrl" title="Tải video từ link rồi học"><i data-lucide="link"></i><span>Học từ link</span></button>
+              <button class="btn btn-primary" id="rfAddFile" title="Chọn video trên máy (tối đa 180 giây)"><i data-lucide="upload"></i><span>Tải video lên</span></button>
+              <input type="file" id="rfFile" accept="video/*" hidden />
             </div>
           </header>
-          <div class="view-later"><div class="empty"><i data-lucide="hourglass"></i><strong>Đang làm</strong></div></div>
+          <div class="rf" id="rfBody">
+            <div class="rf-grid" id="rfGrid"></div>
+            <aside class="rf-detail card hidden" id="rfDetail"></aside>
+          </div>
+          <div class="rf-modal hidden" id="rfModal"></div>
         </section>
 
         <!-- VIEW: ĐĂNG BÀI -->
@@ -1344,5 +1356,6 @@
     <script src="/assets/clips.js"></script>
     <script src="/assets/script-ai.js"></script>
     <script src="/assets/image-gen.js"></script>
+    <script src="/assets/ref-view.js"></script>
   </body>
 </html>

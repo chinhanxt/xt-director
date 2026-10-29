@@ -37,7 +37,7 @@ def clip(tmp_path):
 def service(tmp_path, monkeypatch):
     instance = refs.VideoReferences(tmp_path / 'data')
 
-    async def analyze(job, folder, evidence):
+    async def analyze(job, folder, evidence, measure=None):
         first = evidence['frames'][0]
         return {'style': {k: 'Có bằng chứng từ frame' for k in ['hook', 'pacing', 'camera', 'type', 'sound']},
                 'observations': [{'time': first['time'], 'frame': first['file'], 'finding': 'Frame mở đầu'}],
@@ -348,7 +348,7 @@ def test_recovery_cleans_only_owned_reference_files(service, tmp_path):
     (service.root / ('b' * 12)).symlink_to(outside, target_is_directory=True)
     restarted = refs.VideoReferences(service.root.parent)
     assert restarted.jobs['c' * 12]['status'] == 'failed'
-    assert not (own / 'source.mp4').exists()
+    assert not (own / 'source.mp4').exists()  # chưa đọc được video (probed) thì không giữ
     assert 'b' * 12 not in restarted.jobs
     assert (outside / 'private.txt').read_text() == 'preserve'
     with pytest.raises(ValueError, match='symlink'):
@@ -366,6 +366,8 @@ def talking(tmp_path):
 
 
 REAL_LOCAL_ASR = refs.VideoReferences.local_asr
+SKILL = {'name': 'Nhanh gọn', 'description': 'Cắt nhanh', 'hook': 'Chữ to', 'middle': 'Cắt đều', 'cta': 'Theo dõi',
+         'pick_joins': ['noi-whip'], 'pick_hook': 'chu-hook-dap', 'pick_music': 'nhac-funky-house'}
 
 
 @pytest.fixture(autouse=True)
@@ -395,6 +397,8 @@ def fake_agy(monkeypatch, calls, heard=None, fail_watch=False):
                   'unknowns': []}
         if heard is not None and video.exists():
             result['transcript'] = heard
+        if (workspace / 'measure.json').exists():
+            result['skill'] = SKILL
         write_json(workspace / 'analysis-result.json', result)
         return ''
     monkeypatch.setattr(refs.AI, 'run_agy', run_agy)
@@ -439,15 +443,24 @@ async def test_native_captions_win_over_heard_speech(tmp_path, talking, monkeypa
 
 
 @pytest.mark.asyncio
-async def test_failed_video_watch_falls_back_to_frames(tmp_path, talking, monkeypatch):
+async def test_failed_video_watch_fails_job_and_retry_reuses_source(tmp_path, talking, monkeypatch):
+    # #159: AI xem video lỗi → failed (không lùi về chỉ nhìn ảnh rồi báo xong); Thử lại dùng lại source.mp4
     calls = []
     fake_agy(monkeypatch, calls, fail_watch=True)
     service = refs.VideoReferences(tmp_path / 'data')
     job = await ready(service, talking)
+    assert job['status'] == 'failed' and job['analysis'] is None
+    assert len(calls) == 1 and 'video.mp4' in calls[0]['files']
+    folder = service.root / job['id']
+    assert (folder / 'source.mp4').is_file() and (folder / 'poster.jpg').is_file()
+    calls.clear()
+    fake_agy(monkeypatch, calls)
+    async with client(service) as browser:
+        assert (await browser.post(f'/api/references/{job["id"]}/retry')).status_code == 200
+        await service.tasks[job['id']]
     assert job['status'] == 'done', job['error']
-    assert len(calls) == 2 and 'video.mp4' not in calls[1]['files']
-    assert job['analysis']['transcript']['source'] == 'unavailable'
-    assert any('Không xem được video' in u for u in job['analysis']['unknowns'])
+    assert job['attempts'] == 2 and len(calls) == 1
+    assert calls[0]['prompt'] and 'timeline.png' in calls[0]['files'] and 'measure.json' in calls[0]['files']
 
 
 def test_reference_analysis_imports_without_post_tools():
@@ -473,7 +486,8 @@ async def test_watched_clip_starts_at_selected_second_not_video_start(tmp_path, 
         first = read_json(workspace / 'evidence.json')['frames'][0]
         write_json(workspace / 'analysis-result.json', {
             'style': {k: 'x' for k in ['hook', 'pacing', 'camera', 'type', 'sound']},
-            'observations': [{'time': first['time'], 'frame': first['file'], 'finding': 'x'}], 'unknowns': []})
+            'observations': [{'time': first['time'], 'frame': first['file'], 'finding': 'x'}], 'unknowns': [],
+            'skill': SKILL})
         return ''
     monkeypatch.setattr(refs.AI, 'run_agy', run_agy)
     service = refs.VideoReferences(tmp_path / 'data')
@@ -484,7 +498,7 @@ async def test_watched_clip_starts_at_selected_second_not_video_start(tmp_path, 
 
 
 @pytest.mark.asyncio
-async def test_invalid_watch_output_falls_back_to_frames(tmp_path, talking, monkeypatch):
+async def test_invalid_watch_output_fails_job(tmp_path, talking, monkeypatch):
     calls = []
     async def run_agy(prompt, files, model, *, workspace, **_kwargs):
         calls.append((workspace / 'video.mp4').exists())
@@ -498,9 +512,9 @@ async def test_invalid_watch_output_falls_back_to_frames(tmp_path, talking, monk
     monkeypatch.setattr(refs.AI, 'run_agy', run_agy)
     service = refs.VideoReferences(tmp_path / 'data')
     job = await ready(service, talking)
-    assert job['status'] == 'done', job['error']
-    assert calls == [True, False]
-    assert any('Không xem được video' in u for u in job['analysis']['unknowns'])
+    assert job['status'] == 'failed'
+    assert calls == [True]
+    assert job['analysis'] is None
 
 
 @pytest.mark.asyncio

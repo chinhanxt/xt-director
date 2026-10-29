@@ -33,8 +33,8 @@ test("mỗi mục sidebar có đúng một view-panel tương ứng", () => {
   }
 });
 
-test("3 view chưa làm có tiêu đề và dòng Đang làm; Hậu kỳ đã có màn thật", () => {
-  const titles = { kol: "KOL", ref: "Video mẫu", publish: "Đăng bài" };
+test("view chưa làm có tiêu đề và dòng Đang làm; Hậu kỳ, Video mẫu đã có màn thật", () => {
+  const titles = { kol: "KOL", publish: "Đăng bài" };
   for (const [v, title] of Object.entries(titles)) {
     const start = html.indexOf(`id="view-${v}"`);
     const section = html.slice(start, html.indexOf("</section>", start));
@@ -45,6 +45,10 @@ test("3 view chưa làm có tiêu đề và dòng Đang làm; Hậu kỳ đã c�
   const post = html.slice(start, html.indexOf("</section>", start));
   assert.match(post, /<h1 class="view-title">Hậu kỳ<\/h1>/);
   assert.doesNotMatch(post, /Đang làm/);
+  const r0 = html.indexOf('id="view-ref"');
+  const ref = html.slice(r0, html.indexOf("</section>", r0));
+  assert.match(ref, /<h1 class="view-title">Video mẫu<\/h1>/);
+  assert.doesNotMatch(ref, /Đang làm/);
 });
 
 test("dòng AI agy ẩn mặc định", () => {
