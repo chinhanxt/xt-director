@@ -20,7 +20,7 @@ cost: vừa
 
 ## Các bước
 ```json
-{"op": "fx.add", "t0": <T_chu_khoa - 0.15>, "t1": <T_chu_khoa - 0.15 + 1.2>, "block": "custom:broll", "params": {"src": "<src_clip_chi_tiet>", "in": <t_src>, "out": <t_src + 1.2>, "audio": false}}
+{"op": "broll.add", "t0": <T_chu_khoa - 0.15>, "t1": <T_chu_khoa - 0.15 + 1.2>, "src": "<src_clip_chi_tiet>", "in": <t_src>}
 ```
 - Hình B-roll phủ toàn khung lên track chính; tiếng vẫn là lời của clip chính (đây là L-cut kiểu chèn).
 - Bắt đầu ngay trước chữ khoá 0,1–0,2 s để hình đến cùng lúc tai nghe.

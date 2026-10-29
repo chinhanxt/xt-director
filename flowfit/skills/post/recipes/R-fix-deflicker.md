@@ -19,7 +19,7 @@ cost: vừa
 ## Các bước
 1. Đo: ffmpeg `signalstats` theo khung (YAVG); nháy = YAVG dao động > 2% giữa khung liền kề, lặp lại nhiều lần.
 ```json
-{"op": "fx.add", "t0": <T_dau_clip_i>, "t1": <T_cuoi_clip_i>, "block": "custom:deflicker", "params": {"clip": <i>, "size": 5, "mode": "am"}}
+{"op": "clip.deflicker", "index": <i>, "size": 5, "mode": "am"}
 ```
 - Renderer xử lý trước khi dựng: ffmpeg `deflicker=size=5:mode=am` trên đúng clip đó, lưu bản đã khử vào thư mục bản dựng (không ghi đè file gốc).
 
@@ -28,7 +28,7 @@ cost: vừa
 - Chỉ áp cho clip có nháy, không áp toàn video.
 
 ## HyperFrames
-Không có khối. Tự dựng ở bước tiền xử lý ffmpeg (`deflicker`). Schema → `custom:deflicker`.
+Không có khối. Tự dựng ở bước tiền xử lý ffmpeg (`deflicker`). Thao tác `clip.deflicker` (#92); `"on": false` để bỏ.
 
 ## Kiểm tra sau khi làm
 - Đo lại YAVG: dao động khung liền kề < 1%.

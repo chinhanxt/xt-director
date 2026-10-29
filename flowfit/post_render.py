@@ -337,7 +337,7 @@ class Part:
 
 def has_overlay(edit: post_edit.Edit) -> bool:
     """Cần HyperFrames: có phụ đề / chữ / hiệu ứng, hoặc kiểu nối chỉ HyperFrames vẽ được (#120)."""
-    return bool(edit.captions or edit.texts or edit.fx or post_hf_overlays(edit)) or \
+    return bool(edit.captions or edit.texts or edit.fx or edit.broll or post_hf_overlays(edit)) or \
         any(j.type in post_edit.HF_JOINS for j in edit.joins)
 
 
@@ -393,8 +393,10 @@ def cached_spans(paths: list[Path]) -> list[dict]:
 
 def preview_audio(edit: post_edit.Edit, sources: list[Path], dst: Path, probe: Callable) -> dict:
     """Tiếng xem trước (#118): đúng base_track của bản xuất, chỉ phần tiếng, ghi dst (.m4a). Trả job (audio, notes)."""
+    import clip_fx
     work = dst.parent / f'.{dst.stem}-work'
     job = {'notes': [], 'audio': None}
+    edit, sources = clip_fx.prepare(edit, sources, dst.parent.parent / 'fx', probe)  # #92: tiếng đoạn chậm / dừng hình
     try:
         out = base_track(job, edit_request(edit, sources), sources, work, None, probe, cached_spans,
                          overlay=has_overlay(edit), audio_only=True)
@@ -405,7 +407,7 @@ def preview_audio(edit: post_edit.Edit, sources: list[Path], dst: Path, probe: C
 
 
 def render_hf(job: dict, edit: post_edit.Edit, req: RenderIn, sources: list[Path], folder: Path, assemble: Callable,
-              probe: Callable, rel: Callable, spans_fn: Callable = whisper_spans) -> Path:
+              probe: Callable, rel: Callable, spans_fn: Callable = whisper_spans, broll: list[Path] | None = None) -> Path:
     """Bản dựng có phụ đề / chữ / hiệu ứng (#80): ffmpeg dựng lớp nền + trộn âm, HyperFrames vẽ lớp trên, ffmpeg ghép
     tiếng lại. job['draft'] = bản nháp 540×960, ngược lại 1080×1920. Ghi tiến độ, cảnh báo (notes) và khung xem trước."""
     import post_hf
@@ -424,7 +426,7 @@ def render_hf(job: dict, edit: post_edit.Edit, req: RenderIn, sources: list[Path
         base = base_track(job, req, sources, base_dir, assemble, probe, spans_fn, overlay=True)
         step('Dựng composition HyperFrames', 0.32)
         post_hf.build(edit, base, probe(base), project, scale=post_hf.DRAFT_SCALE if draft else 1.0, warn=warn,
-                      clips=sources)
+                      clips=sources, broll=broll)
         report = post_hf.lint(project)
         if not report.get('ok'):
             raise RuntimeError('composition lỗi: ' + '; '.join(f.get('message', '') for f in report.get('findings', [])
@@ -475,9 +477,14 @@ def create_router(data: Path, assemble: Callable, probe: Callable, rel: Callable
                 job.update(status='failed', error=str(exc)[-400:], updated=time.time())
 
     def render_edit(job: dict, edit: post_edit.Edit, sources: list[Path], folder: Path) -> Path:
+        import clip_fx
+        if any(clip_fx.active(c) for c in edit.clips):  # #92: clip có hiệu ứng → file phái sinh, như xem trước
+            job.update(stage='Dựng hiệu ứng clip', progress=0.01, updated=time.time())
+            edit, sources = clip_fx.prepare(edit, sources, folder.parent / 'fx', probe)
         req = edit_request(edit, sources)
         if has_overlay(edit):
-            return render_hf(job, edit, req, sources, folder, assemble, probe, rel)
+            return render_hf(job, edit, req, sources, folder, assemble, probe, rel,
+                             broll=[source(b.src) for b in edit.broll])
         return render(job, req, sources, folder, assemble, probe)
 
     post_edit.register(router, data, lock, source, probe, rel, render_edit,

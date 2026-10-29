@@ -19,7 +19,7 @@ cost: vừa
 ## Các bước
 1. `media-treatment --analyze` clip tối và clip bên cạnh; lấy chênh độ sáng trung bình.
 ```json
-{"op": "fx.add", "t0": <T_dau_clip_i>, "t1": <T_cuoi_clip_i>, "block": "custom:grade", "params": {"clip": <i>, "grading": {"intensity": 0.7, "adjust": {"exposure": <0.04..0.14>, "shadows": <0.06..0.18>, "highlights": -0.08, "blacks": 0.0}}}}
+{"op": "clip.grade", "index": <i>, "exposure": <0.04..0.14>, "contrast": <-0.04..0>}
 ```
 - Nâng `shadows` trước, `exposure` sau; giữ `highlights` âm để vùng sáng không cháy.
 
@@ -28,7 +28,7 @@ cost: vừa
 - Mục tiêu: da/sản phẩm ở vùng trung (40–60% waveform), gần độ sáng clip bên cạnh.
 
 ## HyperFrames
-Grading lõi (`adjust.exposure`, `adjust.shadows`). Schema → `custom:grade`.
+Bản dựng dùng `clip.grade` (#92): `exposure` (stop) nâng sáng cả clip; chưa có trường shadows riêng, giữ `exposure` vừa đủ để vùng sáng không cháy.
 
 ## Kiểm tra sau khi làm
 - Đặt khung clip đã sửa cạnh khung clip bên cạnh: độ sáng gần nhau.

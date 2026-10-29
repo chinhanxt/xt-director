@@ -17,6 +17,16 @@
   const frac = (x) => x - Math.floor(x);
   const rnd = (seed) => frac(Math.sin(seed * 12.9898 + 78.233) * 43758.5453);
 
+  // Độ dài clip trên timeline như clip_fx.span (#92): đoạn chậm dài ra 1/rate, dừng hình thêm dur giây.
+  function clipSpan(c, cin) {
+    let d = c.out - cin;
+    const s = c.speed;
+    if (s) d += Math.max(0, Math.min(c.out, s.t1) - Math.max(cin, s.t0)) * (1 / s.rate - 1);
+    const f = c.freeze;
+    if (f && cin <= f.t && f.t < c.out) d += f.dur;
+    return d;
+  }
+
   // Mốc bắt đầu từng clip trên video ghép, như post_edit.starts / post_render.timeline.
   function layout(edit) {
     const list = (edit && edit.clips) || [];
@@ -26,7 +36,7 @@
     let end = 0;
     list.forEach((c, i) => {
       const cin = c.in || 0;
-      let d = c.out - cin;
+      let d = clipSpan(c, cin);
       const t0 = i === 0 ? 0 : end - overlap(raw[i]);
       if (i > 0 && joins[i] === "lien") d -= 1 / FPS;
       clips.push({ i, t0, t1: t0 + d, src: c.src, in: cin, out: c.out, dur: c.dur || c.out, join: joins[i] });
@@ -42,7 +52,9 @@
   function rowsOf(edit) {
     const tracks = edit && edit.tracks && edit.tracks.length ? edit.tracks : DEFAULT_TRACKS;
     const of = (kind) => tracks.filter((t) => t.kind === kind).map((t) => ({ k: KIND_ROW[kind], tid: t.id, name: t.name || t.id, t }));
-    return [...of("text"), { k: "cap", name: "Phụ đề" }, ...of("overlay"), ...of("video"), { k: "fx", name: "Hiệu ứng" }, ...of("audio")];
+    const ov = of("overlay");
+    if (!ov.length && edit && (edit.broll || []).length) ov.push({ k: "ov", name: "B-roll" }); // #92 B-roll phủ khung, chưa có track video chồng
+    return [...of("text"), { k: "cap", name: "Phụ đề" }, ...ov, ...of("video"), { k: "fx", name: "Hiệu ứng" }, ...of("audio")];
   }
 
   // Khối tiếng trên timeline: {i, tid, t0, t1, in, len, loop}. Nhạc lặp kéo tới hết video; whoosh bám chỗ nối (anchor
@@ -232,6 +244,7 @@
       return { op, edit: E };
     }
     if (ch.track === "au") return manualSound(E, ch, T);
+    if (ch.track === "br") return (E.broll || []).splice(i, 1), { op: { op: "broll.remove", index: i }, edit: E }; // #92: chỉ xoá
     // video
     const clips = E.clips || [];
     const joins = E.joins || (E.joins = []);
@@ -479,6 +492,11 @@
         const thumb = url ? `<video src="${escHtml(url)}#t=${c.in.toFixed(2)}" muted preload="metadata"></video>` : "";
         rows[firstOf("vid")] += block("vid", c.i, x(c.t0), x(c.t1 - c.t0), `v v${c.i % 3}`, `${thumb}<span>Clip ${c.i + 1}</span>${wave(c.src, x(c.t1 - c.t0))}`, `Clip ${c.i + 1} · ${c.src.split("/").pop()} · ${fmt(c.in)}–${fmt(c.out)}`);
         if (c.i > 0) rows[firstOf("vid")] += `<span class="joint-mk" data-k="join" data-i="${c.i - 1}" style="left:${x(c.t0).toFixed(1)}px" title="${JOIN_NAME[c.join] || c.join}">${ic(JOIN_ICON[c.join] || "link")}</span>`;
+      });
+      (E.broll || []).forEach((b, i) => { // #92: B-roll phủ toàn khung, hiện trên track video chồng đầu tiên
+        const url = clipUrl(b.src);
+        const face = url ? `<video src="${escHtml(url)}#t=${(b.in || 0).toFixed(2)}" muted preload="metadata"></video>` : "";
+        rows[firstOf("ov")] += block("br", i, x(b.t0), x(b.t1 - b.t0), "ovl br", `${face}<span>B-roll · ${escHtml(String(b.src).split("/").pop())}</span>`, `B-roll phủ khung · ${fmt(b.t0)}–${fmt(b.t1)}`);
       });
       soundBlocks(E).forEach((b) => {
         const snd = E.sounds[b.i];
@@ -1019,7 +1037,7 @@
     layout(E).clips.forEach((c) => out.push(c.t0, c.t1));
     return out;
   }
-  const KEY = { cap: "captions", txt: "texts", fx: "fx", ov: "overlays", au: "sounds" };
+  const KEY = { cap: "captions", txt: "texts", fx: "fx", ov: "overlays", au: "sounds", br: "broll" };
   function snapT(t, k, i) {
     if (!st.magnet) return frame(t);
     const near = edges({ key: KEY[k], i }).find((e) => Math.abs(x(e) - x(t)) <= 6);
@@ -1047,7 +1065,7 @@
     target.classList.add("sel");
     $("#btnTlDel").disabled = false;
     paintProps();
-    if (frozen) return;
+    if (frozen || k === "br") return; // B-roll (#92): chọn để xoá, không kéo
     const onMove = (ev) => {
       const dx = ev.clientX - x0;
       const to = k === "au" || k === "txt" || k === "ov" ? rowAt(ev.clientX, ev.clientY, row.dataset.track) : null; // kéo sang track khác cùng loại

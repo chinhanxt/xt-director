@@ -18,10 +18,14 @@ cost: nhẹ
 
 ## Các bước
 ```json
-{"op": "fx.add", "t0": <T_dau_clip_i>, "t1": <T_cuoi_clip_i>, "block": "custom:reframe", "params": {"scale": <1.06..1.15>, "cx": <tam_lech_ra_xa_vat_la>, "cy": <...>}}
+{"op": "clip.reframe", "index": <i>, "scale": <1.06..1.15>, "x": <tâm lệch ra xa vật lạ, 0..1>, "y": <0..1>}
+```
+- Vật lạ sát một mép (logo góc, viền chữ): cắt đúng mép đó thay vì phóng cả khung:
+```json
+{"op": "clip.crop", "index": <i>, "right": <0.04..0.12>, "top": <0..0.1>}
 ```
 - Áp cho **cả clip** (từ khung đầu), không bật giữa chừng → không có nhịp phóng.
-- Dịch tâm (`cx`, `cy`) về phía ngược vật lạ để đẩy nó ra ngoài khung với cỡ nhỏ nhất.
+- Dịch tâm (`x`, `y`) về phía ngược vật lạ để đẩy nó ra ngoài khung với cỡ nhỏ nhất.
 
 ## Số liệu
 - Cỡ nhỏ nhất đủ che; tối đa 1,15. Cần hơn → không dùng recipe này.

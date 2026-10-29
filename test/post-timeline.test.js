@@ -271,3 +271,9 @@ test("peakBars: sóng âm thật theo đoạn in–out (lặp thì quấn vòng)
   assert.deepStrictEqual(bars, [0.5, 1]);
   assert.deepStrictEqual(T.peakBars(p, { in: 3, len: 2, loop: true }, 6), [0.25, 0]);
 });
+
+test("#92 B-roll hiện trên hàng video chồng (chưa có track thì hàng B-roll), xoá → broll.remove", () => {
+  const E = { ...edit(), broll: [{ t0: 1, t1: 2, src: "/m/b.mp4", in: 0 }] };
+  assert.deepStrictEqual(T.rowsOf(E).map((r) => r.name), ["Chữ", "Phụ đề", "B-roll", "Video", "Hiệu ứng", "Âm thanh"]);
+  assert.deepStrictEqual(T.manual(E, { track: "br", index: 0, remove: true }).op, { op: "broll.remove", index: 0 });
+});

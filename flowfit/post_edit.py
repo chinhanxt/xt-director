@@ -58,11 +58,64 @@ class Model(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
+class Reframe(Model):  # #92: đổi cỡ khung tĩnh (không chạy hiệu ứng); x, y = tâm khung mới, tỉ lệ 0–1 của khung gốc
+    scale: float = Field(1.1, ge=1.0, le=1.15)
+    x: float = Field(0.5, ge=0, le=1)
+    y: float = Field(0.5, ge=0, le=1)
+
+
+class Crop(Model):  # #92: cắt mép (tỉ lệ khung gốc mỗi cạnh) rồi phủ lại đủ khung
+    left: float = Field(0.0, ge=0, le=0.25)
+    right: float = Field(0.0, ge=0, le=0.25)
+    top: float = Field(0.0, ge=0, le=0.25)
+    bottom: float = Field(0.0, ge=0, le=0.25)
+
+
+class Grade(Model):  # #92: chỉnh màu (độ lệch quanh 0); preset cộng trước (clip_fx.PRESETS)
+    exposure: float = Field(0.0, ge=-1, le=1)  # stop: 2^exposure lần độ sáng
+    wb: float = Field(0.0, ge=-1, le=1)  # > 0 ấm hơn, < 0 lạnh hơn
+    tint: float = Field(0.0, ge=-1, le=1)  # > 0 hồng hơn, < 0 lục hơn
+    contrast: float = Field(0.0, ge=-0.5, le=0.5)
+    saturation: float = Field(0.0, ge=-1, le=1)
+    preset: Literal['', 'natural-portrait', 'product-polish'] = ''
+
+
+class Speed(Model):  # #92: một đoạn [t0, t1] (mốc file gốc) chạy chậm rate lần; tiếng tắt hoặc giữ cao độ
+    t0: float = Field(ge=0)
+    t1: float = Field(gt=0)
+    rate: float = Field(ge=0.6, le=1.0)
+    audio: Literal['mute', 'keep'] = 'mute'
+
+
+class Freeze(Model):  # #92: dừng hình tại t (mốc file gốc) dur giây, tiếng im trong lúc dừng
+    t: float = Field(ge=0)
+    dur: float = Field(ge=0.2, le=3.0)
+
+
+class Deflicker(Model):  # #92: ffmpeg deflicker
+    size: int = Field(5, ge=2, le=129)
+    mode: Literal['am', 'gm', 'hm', 'qm', 'cm', 'pm', 'median'] = 'am'
+
+
+CLIP_FX = ('reframe', 'crop', 'grade', 'speed', 'freeze', 'deflicker')  # trường tùy chọn #92, None = không dùng
+
+
 class Clip(Model):
     src: str
     in_: float = Field(0.0, alias='in', ge=0)
     out: float = Field(gt=0)
     dur: float = 0.0  # độ dài file gốc (đo lúc thêm), để kiểm thao tác cắt
+    reframe: Optional[Reframe] = None
+    crop: Optional[Crop] = None
+    grade: Optional[Grade] = None
+    speed: Optional[Speed] = None
+    freeze: Optional[Freeze] = None
+    deflicker: Optional[Deflicker] = None
+
+    @model_serializer(mode='wrap')
+    def _short(self, handler):  # trường #92 chỉ ghi khi dùng: clip cũ vẫn đúng 4 trường như trước
+        out = handler(self)
+        return {k: v for k, v in out.items() if k not in CLIP_FX or v is not None}
 
 
 class Join(Model):
@@ -110,6 +163,14 @@ class Fx(Model):
     t1: float = Field(ge=0)
     block: str = Field(min_length=1)
     params: dict = {}
+
+
+class Broll(Model):  # #92: lớp B-roll phủ toàn khung trên track chính [t0, t1] (timeline), câm, giữ tiếng clip chính
+    t0: float = Field(ge=0)
+    t1: float = Field(ge=0)
+    src: str
+    in_: float = Field(0.0, alias='in', ge=0)  # điểm vào trên file B-roll
+    dur: float = 0.0  # độ dài file B-roll (đo lúc thêm)
 
 
 class Cue(Model):
@@ -207,6 +268,14 @@ class Edit(Model):
     tracks: list[Track] = []  # #143; rỗng = bản dựng cũ, tự chuyển khi mở
     sounds: list[Sound] = []
     overlays: list[Overlay] = []
+    broll: list[Broll] = []  # #92
+
+    @model_serializer(mode='wrap')
+    def _short(self, handler):  # bản dựng không có B-roll giữ nguyên dạng edit.json cũ
+        out = handler(self)
+        if not out.get('broll'):
+            out.pop('broll', None)
+        return out
 
     @model_validator(mode='after')
     def _tracks(self):
@@ -500,10 +569,93 @@ class Undo(Op):
     op: Literal['undo']
 
 
+# --- Thao tác #92: hình / thời gian trên clip, J/L-cut theo clip, B-roll, giá do chinhan nhập ---
+
+class ClipReframe(Op):  # scale 1.0 và tâm giữa = bỏ reframe
+    op: Literal['clip.reframe']
+    index: int
+    scale: float = Field(ge=1.0, le=1.15)
+    x: float = Field(0.5, ge=0, le=1)
+    y: float = Field(0.5, ge=0, le=1)
+
+
+class ClipCrop(Op):  # mọi cạnh 0 = bỏ crop
+    op: Literal['clip.crop']
+    index: int
+    left: float = Field(0.0, ge=0, le=0.25)
+    right: float = Field(0.0, ge=0, le=0.25)
+    top: float = Field(0.0, ge=0, le=0.25)
+    bottom: float = Field(0.0, ge=0, le=0.25)
+
+
+class ClipGrade(Op):  # mọi trường 0 và không preset = bỏ grade
+    op: Literal['clip.grade']
+    index: int
+    exposure: float = Field(0.0, ge=-1, le=1)
+    wb: float = Field(0.0, ge=-1, le=1)
+    tint: float = Field(0.0, ge=-1, le=1)
+    contrast: float = Field(0.0, ge=-0.5, le=0.5)
+    saturation: float = Field(0.0, ge=-1, le=1)
+    preset: Literal['', 'natural-portrait', 'product-polish'] = ''
+
+
+class ClipSpeed(Op):  # rate 1.0 = bỏ đổi tốc độ
+    op: Literal['clip.speed']
+    index: int
+    t0: float = Field(ge=0)
+    t1: float = Field(gt=0)
+    rate: float = Field(ge=0.6, le=1.0)
+    audio: Literal['mute', 'keep'] = 'mute'
+
+
+class ClipFreeze(Op):  # dur 0 = bỏ dừng hình
+    op: Literal['clip.freeze']
+    index: int
+    t: float = Field(0.0, ge=0)
+    dur: float = Field(ge=0, le=3.0)
+
+
+class ClipDeflicker(Op):
+    op: Literal['clip.deflicker']
+    index: int
+    on: bool = True
+    size: int = Field(5, ge=2, le=129)
+    mode: Literal['am', 'gm', 'hm', 'qm', 'cm', 'pm', 'median'] = 'am'
+
+
+class ClipAudioOffset(Op):  # J/L-cut theo clip: ghi vào joins (audio_lead / audio_lag, #120)
+    op: Literal['clip.audio_offset']
+    index: int
+    lead: Optional[float] = Field(None, ge=0, le=1.5)  # J-cut: tiếng clip index vào trước hình (chỗ nối index−1)
+    lag: Optional[float] = Field(None, ge=0, le=1.5)  # L-cut: tiếng clip index kéo sang clip index+1 (chỗ nối index)
+
+
+class BrollAdd(Op):
+    op: Literal['broll.add']
+    t0: float = Field(ge=0)
+    t1: float = Field(ge=0)
+    src: str
+    in_: float = Field(0.0, alias='in', ge=0)
+    dur: float = 0.0  # server tự điền khi nhận thao tác
+
+
+class BrollRemove(Op):
+    op: Literal['broll.remove']
+    index: int
+
+
+class MetaPrice(Op):  # giá nguyên văn chinhan đưa; thẻ giá (text.add block custom:price-card) chỉ nhận đúng giá này
+    op: Literal['meta.price']
+    price: str = ''
+    price_old: str = ''  # giá gốc (giá gạch), chỉ khi chinhan đưa cả hai số
+
+
 AnyOp = Annotated[Union[ClipAdd, ClipTrim, ClipMove, ClipSplit, ClipRemove, JoinSet, CaptionSet, CaptionStyle,
                         TextAdd, TextUpdate, TextRemove, FxAdd, FxUpdate, FxRemove, AudioSet, SfxAdd, SfxRemove,
                         CaptionFromWords, ClipCutRanges, TrackAdd, TrackRemove, TrackSet, AudioAdd, AudioUpdate,
-                        AudioRemove, OverlayAdd, OverlayUpdate, OverlayRemove, Undo],
+                        AudioRemove, OverlayAdd, OverlayUpdate, OverlayRemove, Undo, ClipReframe, ClipCrop,
+                        ClipGrade, ClipSpeed, ClipFreeze, ClipDeflicker, ClipAudioOffset, BrollAdd, BrollRemove,
+                        MetaPrice],
                   Field(discriminator='op')]
 OP = TypeAdapter(AnyOp)
 
@@ -557,8 +709,9 @@ def pick(items: list, index: int, what: str):
 def starts(edit: Edit) -> list[float]:
     """Thời điểm mỗi clip bắt đầu trên video ghép."""
     from post_render import timeline
+    import clip_fx
     joins = ['cut'] + [JOIN_TO_RENDER[j.type] for j in edit.joins]
-    return timeline([c.out - c.in_ for c in edit.clips], joins, [0.0] + [overlap(j) for j in edit.joins])
+    return timeline([clip_fx.span(c) for c in edit.clips], joins, [0.0] + [overlap(j) for j in edit.joins])
 
 
 def smooth_join(joins: list[Join], at: int) -> Join:
@@ -585,6 +738,7 @@ def join_rule_error(joins: list[Join], at: int) -> str:
 
 def words_on_timeline(edit: Edit, analysis: dict) -> list[Word]:
     """Chữ Whisper (mốc trên file gốc) của các đoạn in–out đang dùng, đổi sang mốc trên timeline."""
+    import clip_fx
     by_src = {c['src']: c for c in analysis.get('clips', [])}
     out = []
     for c, start in zip(edit.clips, starts(edit)):
@@ -593,7 +747,9 @@ def words_on_timeline(edit: Edit, analysis: dict) -> list[Word]:
         for w in by_src[c.src]['words']:
             if c.in_ <= (w['t0'] + w['t1']) / 2 <= c.out:
                 t0, t1 = max(w['t0'], c.in_), min(w['t1'], c.out)
-                out.append(Word(w=w['w'], t0=round(start + t0 - c.in_, 3), t1=round(start + t1 - c.in_, 3)))
+                base = clip_fx.tmap(c, c.in_)  # #92: đoạn chậm / dừng hình dời mốc chữ phía sau
+                out.append(Word(w=w['w'], t0=round(start + clip_fx.tmap(c, t0) - base, 3),
+                                t1=round(start + clip_fx.tmap(c, t1) - base, 3)))
     return out
 
 
@@ -623,6 +779,7 @@ def speech_guard(op: 'ClipTrim', clip: 'Clip', words_by_src: dict[str, list[dict
 
 def cut_ranges(e: Edit, op: ClipCutRanges):
     """Bỏ các khoảng của clip index: tách thành các đoạn còn lại (nối cut), dời phụ đề/chữ/hiệu ứng phía sau."""
+    import clip_fx
     c = pick(e.clips, op.index, 'clip.cut_ranges')
     start = starts(e)[op.index]
     keep, at = [], c.in_
@@ -642,7 +799,8 @@ def cut_ranges(e: Edit, op: ClipCutRanges):
     gone, at = [], c.in_  # khoảng bị bỏ thật (gồm mẩu còn lại quá ngắn), trên timeline
     for a, b in keep + [(c.out, c.out)]:
         if a > at:
-            gone.append((start + at - c.in_, start + a - c.in_))
+            m = lambda x: start + clip_fx.tmap(c, x) - clip_fx.tmap(c, c.in_)  # noqa: E731  (#92: đoạn chậm / dừng hình)
+            gone.append((m(at), m(a)))
         at = b
     e.clips[op.index:op.index + 1] = [c.model_copy(update={'in_': a, 'out': b}) for a, b in keep]
     e.joins[op.index:op.index] = [Join(type='cut') for _ in keep[1:]]
@@ -665,6 +823,7 @@ def cut_ranges(e: Edit, op: ClipCutRanges):
     e.sounds = [x if x.anchor else x.model_copy(update={'t0': shift(x.t0)}) for x in e.sounds]  # #143
     e.overlays = [x for x in (o.model_copy(update={'t0': shift(o.t0), 't1': shift(o.t1)}) for o in e.overlays)
                   if x.t1 > x.t0]
+    e.broll = [x for x in (b.model_copy(update={'t0': shift(b.t0), 't1': shift(b.t1)}) for b in e.broll) if x.t1 > x.t0]
 
 
 VIDEO_EXT = ('.mp4', '.mov', '.m4v', '.webm', '.mkv')
@@ -791,12 +950,16 @@ def apply(edit: Edit, op: Op) -> Edit:
         check_span(op.t0, op.t1, 'text.add')
         tr = track_of(e, op.track, 'text', 'text.add').id
         e.texts.append(Text(**op.model_dump(exclude={'op', 'track'}), track=tr))
+        if is_price(e.texts[-1]):
+            check_price(e, e.texts[-1], 'text.add')
     elif isinstance(op, TextUpdate):
         t = pick(e.texts, op.index, 'text.update')
         if op.track is not None:
             track_of(e, op.track, 'text', 'text.update')
         e.texts[op.index] = t.model_copy(update=op.model_dump(exclude={'op', 'index'}, exclude_none=True))
         check_span(e.texts[op.index].t0, e.texts[op.index].t1, 'text.update')
+        if is_price(e.texts[op.index]):
+            check_price(e, e.texts[op.index], 'text.update')
     elif isinstance(op, TextRemove):
         pick(e.texts, op.index, 'text.remove')
         e.texts.pop(op.index)
@@ -886,8 +1049,91 @@ def apply(edit: Edit, op: Op) -> Edit:
         e.captions = [Caption(**cap) for cap in post_analyze.captions([w.model_dump() for w in op.words], style)]
     elif isinstance(op, ClipCutRanges):
         cut_ranges(e, op)
+    else:
+        apply_fx(e, op)
     settle(e)
     return e
+
+
+def is_price(t) -> bool:
+    """Thẻ giá agent đặt (recipe R-text-price-card, #92). Nhãn giá kéo từ thư viện (role price, #141) không bị ràng buộc."""
+    return t.style.get('block') in ('custom:price-card', 'price-card')
+
+
+def check_price(e: Edit, t, what: str):
+    """Thẻ giá chỉ dùng đúng giá chinhan đã nhập (meta.price), chép nguyên văn; giá gạch chỉ từ meta.price_old."""
+    price = str(e.meta.get('price') or '').strip()
+    if not price:
+        raise OpError(f'{what}: chưa có giá do chinhan nhập (meta.price), không làm thẻ giá')
+    if t.text.strip() != price:
+        raise OpError(f'{what}: thẻ giá phải đúng nguyên văn giá chinhan nhập "{price}"')
+    old = str(e.meta.get('price_old') or '').strip()
+    if str(t.style.get('old') or '').strip() not in ('', old):
+        raise OpError(f'{what}: giá gạch chỉ dùng giá gốc chinhan nhập (meta.price_old)')
+    t.style = {**t.style, 'role': 'price', 'old': old} if old else {**t.style, 'role': 'price'}
+
+
+def apply_fx(e: Edit, op: Op):
+    """Thao tác #92 (hình / thời gian trên clip, J/L-cut theo clip, B-roll, giá) lên bản sao e."""
+    if isinstance(op, ClipReframe):
+        c = pick(e.clips, op.index, 'clip.reframe')
+        same = op.scale == 1.0 and op.x == 0.5 and op.y == 0.5
+        c.reframe = None if same else Reframe(scale=op.scale, x=op.x, y=op.y)
+    elif isinstance(op, ClipCrop):
+        c = pick(e.clips, op.index, 'clip.crop')
+        k = Crop(**op.model_dump(exclude={'op', 'index'}))
+        if k.left + k.right > 0.4 or k.top + k.bottom > 0.4:
+            raise OpError('clip.crop: cắt mép tổng hai cạnh đối nhau tối đa 0.4')
+        c.crop = k if any((k.left, k.right, k.top, k.bottom)) else None
+    elif isinstance(op, ClipGrade):
+        c = pick(e.clips, op.index, 'clip.grade')
+        g = Grade(**op.model_dump(exclude={'op', 'index'}))
+        c.grade = g if g.preset or any((g.exposure, g.wb, g.tint, g.contrast, g.saturation)) else None
+    elif isinstance(op, ClipSpeed):
+        c = pick(e.clips, op.index, 'clip.speed')
+        if op.rate == 1.0:
+            c.speed = None
+        else:
+            check_span(op.t0, op.t1, 'clip.speed')
+            if op.t1 - op.t0 < 0.2 or op.t1 > c.dur + 1e-3:
+                raise OpError(f'clip.speed: đoạn [{op.t0}, {op.t1}] phải dài ít nhất 0.2s và nằm trong clip '
+                              f'dài {c.dur:.2f}s (mốc file gốc)')
+            c.speed = Speed(**op.model_dump(exclude={'op', 'index'}))
+    elif isinstance(op, ClipFreeze):
+        c = pick(e.clips, op.index, 'clip.freeze')
+        if op.dur == 0:
+            c.freeze = None
+        elif op.dur < 0.2:
+            raise OpError('clip.freeze: dừng hình ít nhất 0.2s (dur 0 = bỏ)')
+        elif not c.in_ <= op.t < c.out:
+            raise OpError(f'clip.freeze: t={op.t} phải nằm trong đoạn đang dùng [{c.in_}, {c.out}) (mốc file gốc)')
+        else:
+            c.freeze = Freeze(t=op.t, dur=op.dur)
+    elif isinstance(op, ClipDeflicker):
+        c = pick(e.clips, op.index, 'clip.deflicker')
+        c.deflicker = Deflicker(size=op.size, mode=op.mode) if op.on else None
+    elif isinstance(op, ClipAudioOffset):
+        pick(e.clips, op.index, 'clip.audio_offset')
+        if op.lead is None and op.lag is None:
+            raise OpError('clip.audio_offset: cần lead hoặc lag')
+        if op.lead is not None:
+            if op.index == 0:
+                raise OpError('clip.audio_offset: clip đầu không có clip trước để tiếng vào sớm (lead)')
+            e.joins[op.index - 1].audio_lead = op.lead
+        if op.lag is not None:
+            if op.index >= len(e.clips) - 1:
+                raise OpError('clip.audio_offset: clip cuối không có clip sau để tiếng kéo sang (lag)')
+            e.joins[op.index].audio_lag = op.lag
+    elif isinstance(op, BrollAdd):
+        check_span(op.t0, op.t1, 'broll.add')
+        if op.in_ + (op.t1 - op.t0) > op.dur + 1e-3:
+            raise OpError(f'broll.add: đoạn từ in={op.in_} dài {op.t1 - op.t0:.2f}s vượt file B-roll dài {op.dur:.2f}s')
+        e.broll.append(Broll(**op.model_dump(exclude={'op'})))
+    elif isinstance(op, BrollRemove):
+        pick(e.broll, op.index, 'broll.remove')
+        e.broll.pop(op.index)
+    elif isinstance(op, MetaPrice):
+        e.meta = {**e.meta, 'price': op.price.strip(), 'price_old': op.price_old.strip()}
 
 
 def dump(edit: Edit) -> dict:
@@ -906,7 +1152,7 @@ def audio_key(edit: Edit, sources: list[Path]) -> str:
             'joins': [j.model_dump() for j in edit.joins[:max(n - 1, 0)]], 'audio': edit.audio.model_dump(),
             'sounds': [s.model_dump(by_alias=True, exclude={'name'}) for s in edit.sounds],  # #143
             'tracks': [t.model_dump(exclude={'name', 'locked'}) for t in edit.tracks if t.kind == 'audio'],
-            'overlay': bool(edit.captions or edit.texts or edit.fx or edit.overlays),
+            'overlay': bool(edit.captions or edit.texts or edit.fx or edit.overlays or edit.broll),
             'files': [[str(p), p.stat().st_size, p.stat().st_mtime_ns] for p in sources]}
     return hashlib.sha1(json.dumps(part, sort_keys=True).encode()).hexdigest()[:12]
 
@@ -1008,6 +1254,12 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                 path = source(op.src)
             except HTTPException as exc:
                 raise OpError(f'clip.add: {exc.detail}')
+            op = op.model_copy(update={'dur': round(probe(path), 3)})
+        elif isinstance(op, BrollAdd):
+            try:
+                path = source(op.src)
+            except HTTPException as exc:
+                raise OpError(f'broll.add: {exc.detail}')
             op = op.model_copy(update={'dur': round(probe(path), 3)})
         elif isinstance(op, AudioSet) and op.music:
             import audio_bed
@@ -1310,16 +1562,26 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         old = sorted(dst.parent.glob('*.m4a'), key=lambda p: p.stat().st_mtime, reverse=True)
         return f'audio/{old[0].name}' if old else ''
 
+    def fx_view(edit_id: str, edit: Edit) -> tuple[Edit, list]:
+        """#92: bản dựng như bản xuất thấy (clip có hiệu ứng → file phái sinh, chưa dựng) + việc cần dựng."""
+        import clip_fx
+        if not any(clip_fx.active(c) for c in edit.clips):
+            return edit, []
+        shown, _, todo = clip_fx.plan(edit, [source(c.src) for c in edit.clips], folder(edit_id) / 'fx')
+        return shown, todo
+
     @router.get('/edits/{edit_id}/preview/{name:path}')
     async def preview(edit_id: str, name: str):
         """Bản xem trước (#107): cùng composition với bản xuất, dựng lại mỗi lần gọi nên luôn theo rev hiện tại."""
         import audio_bed
+        import clip_fx
         import post_hf
         edit = load(edit_id)
         if name in ('', 'index.html'):
             if not edit.clips:
                 raise HTTPException(404, 'Bản dựng chưa có clip')
-            return HTMLResponse(post_hf.preview_html(edit, preview_mix(edit_id)), headers={'Cache-Control': 'no-store'})
+            shown = fx_view(edit_id, edit)[0]
+            return HTMLResponse(post_hf.preview_html(shown, preview_mix(edit_id)), headers={'Cache-Control': 'no-store'})
         if name == 'audio.m4a':  # #118: chờ trộn xong rồi trả bản trộn của bản dựng hiện tại
             task = kick_mix(edit_id)
             if task is not None:
@@ -1334,12 +1596,19 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
             if not path.is_file():
                 raise HTTPException(404, 'Bản trộn này đã bị dọn')
             return FileResponse(path, media_type='audio/mp4')
-        for i, c in enumerate(edit.clips):
+        shown, todo = fx_view(edit_id, edit) if name.startswith('clips/') else (edit, [])
+        for i, c in enumerate(shown.clips):
             if name == post_hf.clip_name(i, c.src):
+                job = next((t for t in todo if str(t[2]) == c.src), None)
+                if job is not None:  # #92: clip có hiệu ứng, dựng file phái sinh lần đầu (ffmpeg, vài giây)
+                    return FileResponse(await asyncio.to_thread(clip_fx.ensure, *job), media_type='video/mp4')
                 return FileResponse(source(c.src), media_type='video/mp4')
         for i, o in enumerate(edit.overlays):  # #143: ảnh / video chồng
             if name == post_hf.overlay_name(i, o.src):
                 return FileResponse(source(o.src))
+        for i, b in enumerate(edit.broll):
+            if name == post_hf.broll_name(i, b.src):
+                return FileResponse(source(b.src), media_type='video/mp4')
         song = audio_bed.catalog().get(name.removeprefix('music/')) if name.startswith('music/') else None
         if song:
             return FileResponse(audio_bed.LIBRARY / song['file'])
