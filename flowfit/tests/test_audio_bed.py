@@ -39,7 +39,7 @@ def test_library_ships_inside_flowfit(audio_bed):
 def test_plan_picks_music_whoosh_before_cut_and_cta_after_last_line(audio_bed):
     decision = audio_bed.plan(8.0, cuts=[4.0], spans=[(0.5, 3.5), (4.5, 7.0)], sounds=audio_bed.catalog())
     assert decision['music'] == 'music-funky-house'
-    assert decision['music_under_voice_db'] == 18.0
+    assert decision['music_under_voice_db'] == 12.0  # #143: mức mới theo phản hồi chinhan 29/10
     whoosh, cta = decision['sfx']
     assert whoosh['role'] == 'transition' and whoosh['at'] < 4.0
     assert cta['role'] == 'cta' and cta['at'] == 7.1

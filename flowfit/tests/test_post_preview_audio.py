@@ -106,7 +106,7 @@ def test_duck_lowers_music_under_speech_and_matches_export(api, tmp_path, monkey
     flat = pcm(mix(client, eid).content, tmp_path / 'flat.m4a', MUSIC_ONLY)
     inside = db(ducked, 1.0, 1.8) - db(flat, 1.0, 1.8)  # nhạc trong khoảng thoại (đã trừ khác biệt master)
     outside = db(ducked, 3.0, 4.2) - db(flat, 3.0, 4.2)
-    assert outside - inside >= 6, (inside, outside)
+    assert outside - inside >= 4.5, (inside, outside)  # #143: hạ 6 dB khi có thoại (mức cũ 9 dB)
 
     ops(client, eid, {'op': 'audio.set', 'duck': True})
     again = mix(client, eid)

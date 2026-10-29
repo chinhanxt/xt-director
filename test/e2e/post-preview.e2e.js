@@ -95,6 +95,39 @@ async function cdpConnect(port) {
   throw new Error("không nối được Chrome CDP");
 }
 
+// Gắn trước mọi script của trang / iframe (#143): analyser trên mọi node nối ra AudioDestination. __tapLevel() = mức RMS
+// (dBFS) và mức dải 1–5 kHz (dB) ở loa; nhạc có phổ rộng, "giọng" sine 220 / 330 Hz của clip test thì không.
+const TAP = `(() => {
+  if (!window.AudioContext || window.__tap) return;
+  window.__tap = [];
+  const connect = AudioNode.prototype.connect;
+  AudioNode.prototype.connect = function (dst, ...rest) {
+    if (dst instanceof AudioDestinationNode) {
+      const an = dst.context.createAnalyser();
+      an.fftSize = 4096;
+      connect.call(this, an);
+      window.__tap.push(an);
+    }
+    return connect.call(this, dst, ...rest);
+  };
+  window.__tapLevel = () => {
+    let rms = -120, band = -200;
+    for (const an of window.__tap) {
+      const t = new Float32Array(an.fftSize), f = new Float32Array(an.frequencyBinCount);
+      an.getFloatTimeDomainData(t);
+      an.getFloatFrequencyData(f);
+      let s = 0;
+      for (const v of t) s += v * v;
+      rms = Math.max(rms, 10 * Math.log10(s / t.length + 1e-12));
+      const hz = an.context.sampleRate / an.fftSize;
+      let e = 0, n = 0;
+      for (let i = Math.round(1000 / hz); i < Math.round(5000 / hz); i++) (e += Math.pow(10, f[i] / 10)), n++;
+      band = Math.max(band, 10 * Math.log10(e / n + 1e-20));
+    }
+    return { rms: +rms.toFixed(1), band: +band.toFixed(1), ctx: window.__tap.map((a) => a.context.state) };
+  };
+})();`;
+
 const words = (text, t0, step) => text.split(/\s+/).map((w, i) => ({ w, t0: +(t0 + i * step).toFixed(3), t1: +(t0 + (i + 1) * step).toFixed(3) }));
 
 async function main() {
@@ -188,6 +221,8 @@ async function main() {
     await send("Fetch.enable", { patterns: [{ urlPattern: "*/chat" }, { urlPattern: "*/render" }] });
     await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
     await send("Page.enable");
+    // #143: gắn analyser vào mọi node nối ra loa (cả trong iframe của player) để đo tiếng phát ra thật
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: TAP });
     await send("Page.navigate", { url: `${base}/` });
     const ev = async (expr) => {
       const r = await send("Runtime.evaluate", { expression: `(async()=>{${expr}})()`, awaitPromise: true, returnByValue: true });
@@ -228,7 +263,7 @@ async function main() {
     await ev(`document.querySelector('[data-speed="skip"]').click()`);
 
     await check(`spike: tài nguyên qua route HTTP (runtime, font Be Vietnam Pro, clip) — không tải CDN`, async () => {
-      await waitFor(`${TL}.rev===2 && ${P}.ready && ${P}.getAttribute('src').endsWith('rev=2')`, 20000);
+      await waitFor(`${TL}.rev===2 && ${P}.ready && /[?&]rev=2(&|$)/.test(${P}.getAttribute('src'))`, 20000); // bản trộn tiếng xong có thể thêm &a=<băm> sau rev
       await waitFor(`${inner("#txt-0-in")} && ${P}.iframeElement.contentDocument.fonts.status==='loaded'`);
       const s = await ev(`const d=${P}.iframeElement.contentDocument, w=${P}.iframeElement.contentWindow;
         return {runtime:Boolean(w.__player || w.__hf), fonts:[...d.fonts].filter(f=>f.status==='loaded').map(f=>f.family+' '+f.weight),
@@ -355,6 +390,32 @@ async function main() {
       notes.push(`lệch <audio> bản trộn so với player sau khi tua: ${JSON.stringify(drift)} s · bản trộn giữ lại ${files.length}`);
       assert.ok(drift.every((x) => x <= 0.15), `lệch ${JSON.stringify(drift)}`);
       assert.ok(files.length <= 2, `giữ ${files.length} bản trộn`);
+    });
+
+    await check("#143 xem trước phát ra tiếng thật ở loa (WebAudio analyser): có nhạc thì dải 1–5 kHz to hơn hẳn khi bỏ nhạc", async () => {
+      const listen = async () => {
+        await ev(`window.PostTimeline.seek(0.4); document.querySelector('#paLive').iframeElement.contentWindow.__tap.length || 0`);
+        await ev(`document.querySelector('#btnLivePlay').click()`);
+        await sleep(700);
+        const got = [];
+        for (let i = 0; i < 8; i++) {
+          got.push(await ev(`const w=document.querySelector('#paLive').iframeElement.contentWindow; return w.__tapLevel ? w.__tapLevel() : null`));
+          await sleep(120);
+        }
+        await ev(`document.querySelector('#btnLivePlay').click()`);
+        const ok = got.filter(Boolean);
+        return { rms: Math.max(...ok.map((g) => g.rms)), band: Math.max(...ok.map((g) => g.band)), ctx: ok[0] && ok[0].ctx };
+      };
+      const music = await listen();
+      const edit = await api("POST", `/flowfit/api/post/edits/${id}/ops`, { ops: [{ op: "audio.set", music: "" }], by: "agent" });
+      const key = (await fetch(`${base}/flowfit/api/post/edits/${id}/preview/audio.m4a`)).headers.get("x-mix-key");
+      await waitFor(`${TL}.rev===${edit.rev} && ${TL}.mix===${JSON.stringify(key)} && ${P}.ready && ${inner(`audio#mix[src="audio/${key}.m4a"]`)}`, 20000);
+      await sleep(300);
+      const dry = await listen();
+      notes.push(`#143 loa: có nhạc ${JSON.stringify(music)} · bỏ nhạc ${JSON.stringify(dry)}`);
+      assert.ok(music.ctx && music.ctx.every((c) => c === "running"), `AudioContext của player: ${JSON.stringify(music)}`);
+      assert.ok(music.rms > -45, `xem trước câm ở loa: ${music.rms} dBFS`);
+      assert.ok(music.band - dry.band >= 10, `nhạc không nghe thấy ở loa: dải 1–5 kHz ${music.band} vs ${dry.band} dB`);
     });
 
     await check("Xuất MP4 như cũ: POST /render bản cuối (không body), toast Đang xuất MP4…", async () => {

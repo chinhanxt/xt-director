@@ -76,3 +76,14 @@ test("#141: menu Gợi ý — mục hiện khi đóng là 2–3 mục có thật
   assert.deepStrictEqual(top.map((c) => c.label), LIB.suggest.top);
   for (const g of LIB.suggest.groups) for (const c of g.items) assert.ok(Boolean(c.chat) !== Boolean(c.item && item(c.item)), c.label);
 });
+
+test("#143: thả mục Âm thanh vào track → audio.add đúng track + mốc; nhạc là mục music; whoosh / chime giữ ops cũ", () => {
+
+  const sfx = { id: "sfx-pop", tab: "am-thanh", preview: "pop-1", ops: [{ op: "sfx.add", id: "pop-1", at: "$t0" }] };
+  assert.deepStrictEqual(L.dropOps(sfx, { t0: 2.5, tid: "audio-2" }), [{ op: "audio.add", track: "audio-2", src: "pop-1", t0: 2.5, kind: "sfx" }]);
+  const music = { id: "nhac-x", tab: "am-thanh", preview: "music-calm-loop", ops: [{ op: "audio.set", music: "music-calm-loop", duck: true }] };
+  assert.deepStrictEqual(L.dropOps(music, { t0: 0, tid: "audio-1" }), [{ op: "audio.add", track: "audio-1", src: "music-calm-loop", t0: 0, kind: "music" }]);
+  const whoosh = { id: "am-whoosh", tab: "am-thanh", preview: "whoosh-reverse-1s", ops: [{ op: "audio.set", whoosh: true }] };
+  assert.strictEqual(L.dropOps(whoosh, { t0: 1, tid: "audio-1" }), null);
+  assert.ok(L.accepts("nguon", "ov") && !L.accepts("chu", "ov"));
+});

@@ -144,7 +144,7 @@ def test_export_is_stereo_minus_14_lufs_and_reports(ab, tmp_path):
     assert abs(measured['lufs'] - (-14.0)) <= 1.0 and measured['true_peak'] <= -1.0
     assert set(report) >= {'lufs', 'true_peak', 'lra', 'music_vs_voice_db'}
     assert report['lufs'] == measured['lufs'] and report['lra'] is not None
-    assert -36 < report["music_vs_voice_db"] < -24
+    assert -22 < report["music_vs_voice_db"] < -14  # #143: nhạc 12 dB + hạ 6 dB dưới giọng lúc nói (mức cũ 18 + 12)
 
 
 def test_voice_chain_cuts_rumble_below_80hz(ab, tmp_path):
