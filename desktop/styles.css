@@ -943,7 +943,7 @@ tr.xp-row:hover { background: transparent !important; }
 .tl-tracks .track.locked { background: repeating-linear-gradient(135deg, transparent 0 8px, var(--surface-2) 8px 9px); }
 .tl-labels > div .nm { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
 .tl-labels > div.off .nm { color: var(--faint); }
-.tk-btns { display: inline-flex; gap: 1px; margin-left: auto; }
+.tk-btns { display: inline-flex; gap: 1px; margin-left: auto; flex-shrink: 0; }
 .tk-btn { width: 20px; height: 20px; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--faint); cursor: pointer; }
 .tk-btn:hover { background: var(--surface-2); color: var(--ink); }
 .tk-btn.on { color: var(--ink); }
@@ -1272,7 +1272,7 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 .tl-zi { display: inline-flex; color: var(--muted); }
 .tl-zi svg, svg.tl-zi { width: 15px; height: 15px; }
 .hk-ed .tl-zoom { width: 110px; margin: 0 4px; }
-.hk-ed .tl-grid { grid-template-columns: 132px minmax(0, 1fr); }
+.hk-ed .tl-grid { grid-template-columns: 158px minmax(0, 1fr); }
 .hk-ed .tl-labels > div { height: 40px; }
 .hk-ed .tl-labels > .rh { height: 26px; }
 .hk-ed .tl-tracks .track { height: 40px; }

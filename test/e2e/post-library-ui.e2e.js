@@ -53,7 +53,18 @@ function fakeFlowfit(mediaDir, finalFile) {
     { t0: 6.1, t1: 7.4, text: "bấm giỏ hàng", words: [] },
     { t0: 7.5, t1: 8.8, text: "chọn size nha", words: [] },
   ];
+  // #143: thao tác track / mục tiếng / lớp chồng áp bằng post_edit.apply thật (Python của FlowFit, không đo file)
+  const REAL = /^(track\.|audio\.(add|update|remove)|overlay\.|sfx\.)/;
+  function applyReal(e, o) {
+    const code = "import sys, json, post_edit as P; d=json.load(sys.stdin); e=P.apply(P.Edit.model_validate(d['e']), P.OP.validate_python(d['o'])); print(json.dumps(P.dump(e), ensure_ascii=False))";
+    try {
+      return JSON.parse(execFileSync(PY, ["-c", code], { cwd: FLOWFIT, input: JSON.stringify({ e, o }), encoding: "utf8" }));
+    } catch (err) {
+      throw new Error(String(err.stderr || err.message).trim().split("\n").pop());
+    }
+  }
   function apply(e, o) {
+    if (REAL.test(o.op || "")) return applyReal(e, o);
     if (o.op === "text.add") e.texts.push({ t0: o.t0, t1: o.t1, text: o.text, style: o.style || {}, pos: o.pos || "" });
     else if (o.op === "caption.from_words") {
       if (!state.analyzed) throw new Error("caption.from_words: chưa phân tích bản dựng, gọi POST /analyze trước");
@@ -81,6 +92,7 @@ function fakeFlowfit(mediaDir, finalFile) {
       const body = raw ? JSON.parse(raw) : null;
       if (url === "/api/post/library") return send(200, LIBRARY);
       if (url === "/api/post/jobs") return send(200, { jobs: [] });
+      if (url === "/api/post/peaks") return send(200, { dur: 1, peaks: Array.from({ length: 200 }, (_, i) => Math.abs(Math.sin(i / 7)) * (1 - i / 220)) });
       if (url.startsWith("/api/post/music/")) {
         res.writeHead(200, { "Content-Type": "audio/wav" });
         return fs.createReadStream(path.join(mediaDir, "..", "nghe-thu.wav")).pipe(res);
@@ -331,7 +343,7 @@ async function main() {
       const s = await ev(`return {hints:[...document.querySelectorAll('#paTlTracks .track')].map(t=>t.querySelector('.tr-empty')?.textContent.trim()||''),
         name:document.querySelector('#paClipName').textContent.trim(), stop:document.querySelector('#btnPaCancel').offsetParent!==null,
         used:document.querySelectorAll('#paLibBody .ctile.used').length}`);
-      assert.deepStrictEqual(s.hints, ["Kéo chữ từ thư viện vào đây", "Kéo kiểu phụ đề vào đây, hoặc bấm Tạo phụ đề tự động", "", "Kéo hiệu ứng vào đây", ""]);
+      assert.deepStrictEqual(s.hints, ["Kéo chữ từ thư viện vào đây", "Kéo kiểu phụ đề vào đây, hoặc bấm Tạo phụ đề tự động", "", "Kéo hiệu ứng vào đây", "Kéo nhạc hoặc hiệu ứng âm thanh vào đây"]); // #143: thoại gốc vẽ trong khối video, track Âm thanh trống có gợi ý
       assert.match(s.name, /Váy lụa xanh.*Luồng 1 · 3 clip/);
       assert.strictEqual(s.stop, false, "Dừng agent chỉ hiện khi agent chạy");
       await waitFor(`document.querySelectorAll('#paLibBody .ctile.used').length===3`);
@@ -697,6 +709,61 @@ async function main() {
       assert.strictEqual(sent.length, 1);
       assert.strictEqual(sent[0].body.text, "Dựng chuyên nghiệp video này");
       assert.strictEqual(opsCalls().length, n);
+    });
+
+    await check("#143 timeline nhiều track: + Thêm track Âm thanh, kéo SFX từ tab Âm thanh vào đúng track + mốc, chọn khối, thanh trượt âm lượng, kéo mép cắt, tắt tiếng track", async () => {
+      const n = opsCalls().length;
+      await ev(`document.querySelector('#btnTlAddTrack').click()`);
+      await waitFor(`!document.querySelector('#paTrackPop').classList.contains('hidden')`);
+      await shot("143-them-track.png");
+      await ev(`document.querySelector('#paTrackPop [data-add-track="audio"]').click()`);
+      await waitFor(`document.querySelector('#paTlTracks .track[data-tid="audio-2"]') && document.querySelector('#paTlLabels [data-tid="audio-2"] .tk-btn')`);
+      assert.deepStrictEqual(opsCalls().slice(n)[0].ops, [{ op: "track.add", kind: "audio" }]);
+      await tab("am-thanh");
+      await waitFor(`document.querySelector('#paLibBody [data-item="sfx-pop"]')`);
+      await ev(`document.querySelector('#paLibBody [data-item="sfx-pop"]').scrollIntoView({block:'center'})`);
+      const from = await rect('#paLibBody [data-item="sfx-pop"]');
+      await ev(`document.querySelector('#paTlTracks .track[data-tid="audio-2"]').scrollIntoView({block:'nearest'})`);
+      const row = await rect('#paTlTracks .track[data-tid="audio-2"]');
+      const at = 2.0;
+      const x2 = await ev(`return document.querySelector('#paTlTracks').getBoundingClientRect().left + window.PostTimeline.x(${at})`);
+      const m = opsCalls().length;
+      await dragTo({ x: from.x, y: from.y }, { x: x2, y: row.y }, async () => {
+        const hot = await ev(`return document.querySelector('#paTlTracks .track[data-tid="audio-2"]').classList.contains('hot')`);
+        assert.ok(hot, "hàng audio-2 sáng lên khi rê SFX tới");
+      });
+      await waitFor(`${TL}.edit.sounds && ${TL}.edit.sounds.some(s=>s.track==='audio-2')`);
+      const add = opsCalls().slice(m)[0].ops[0];
+      assert.deepStrictEqual({ ...add, t0: undefined }, { op: "audio.add", track: "audio-2", src: "pop-1", t0: undefined, kind: "sfx" });
+      assert.ok(Math.abs(add.t0 - at) <= 0.1, `t0 ${add.t0}`);
+      const i = await ev(`return ${TL}.edit.sounds.findIndex(s=>s.track==='audio-2')`);
+      const blk = `#paTlTracks .track[data-tid="audio-2"] .tc.snd[data-i="${i}"]`;
+      await waitFor(`document.querySelector('${blk} svg.wave.real')`);
+      const b = await rect(blk);
+      await mouse("mouseMoved", b.x, b.y);
+      await mouse("mousePressed", b.x, b.y);
+      await mouse("mouseReleased", b.x, b.y);
+      await waitFor(`!document.querySelector('#paTlProps').classList.contains('hidden') && document.querySelector('#paTlProps [data-prop="volume_db"]')`);
+      await shot("143-chon-khoi-tieng.png");
+      const k = opsCalls().length;
+      await ev(`const r=document.querySelector('#paTlProps [data-prop="volume_db"]'); r.value='-6'; r.dispatchEvent(new Event('input',{bubbles:true})); r.dispatchEvent(new Event('change',{bubbles:true}))`);
+      await waitFor(`${TL}.edit.sounds[${i}].volume_db===-6`);
+      assert.deepStrictEqual(opsCalls().slice(k)[0].ops, [{ op: "audio.update", index: i, volume_db: -6 }]);
+      assert.match(await ev(`return document.querySelector('${blk} .lb').textContent`), /−6 dB/);
+      const e2 = await rect(blk);
+      const j = opsCalls().length;
+      await dragTo({ x: e2.r - 2, y: e2.y }, { x: e2.r - 2 - (e2.w * 0.5), y: e2.y });
+      await waitFor(`${TL}.edit.sounds[${i}].out != null`);
+      const cut = opsCalls().slice(j)[0].ops[0];
+      assert.strictEqual(cut.op, "audio.update");
+      assert.ok(cut.out > 0.3 && cut.out < 0.7, `cắt mép phải: ${JSON.stringify(cut)}`);
+      const h = opsCalls().length;
+      await ev(`document.querySelector('#paTlLabels [data-tid="audio-2"] [data-act="mute"]').click()`);
+      await waitFor(`${TL}.edit.tracks.find(t=>t.id==='audio-2').muted===true && document.querySelector('#paTlTracks .track[data-tid="audio-2"]').classList.contains('off')`);
+      assert.deepStrictEqual(opsCalls().slice(h)[0].ops, [{ op: "track.set", id: "audio-2", muted: true }]);
+      await ev(`document.querySelector('#paTlLabels [data-tid="audio-2"] [data-act="lock"]').click()`);
+      await waitFor(`document.querySelector('#paTlTracks .track[data-tid="audio-2"]').classList.contains('locked')`);
+      await shot("143-nhieu-track.png");
     });
 
     await check("#109: không lỗi JS", async () => assert.deepStrictEqual(errors, []));
