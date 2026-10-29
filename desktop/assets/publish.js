@@ -89,7 +89,7 @@
   async function load() {
     try {
       const [acc, ex, jobs] = await Promise.all([api(`${API}/accounts`), api(`${API}/exports`), api(`${API}/jobs`)]);
-      Object.assign(st, { enabled: acc.enabled, accounts: acc.accounts || [], exports: ex.exports || [], jobs, loaded: true });
+      Object.assign(st, { enabled: acc.enabled, accounts: acc.accounts || [], exports: ex.exports || [], jobs, loaded: true, note: "" });
       if (st.source && !st.exports.some((e) => e.source === st.source)) st.source = "";
       if (!st.account && st.accounts.length) st.account = (st.accounts.find((a) => a.status === "ready") || st.accounts[0]).id;
     } catch (err) {
