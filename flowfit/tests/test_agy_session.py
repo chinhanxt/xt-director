@@ -129,3 +129,10 @@ def test_disabled_or_with_files_uses_one_shot(fake, monkeypatch, tmp_path):
     monkeypatch.setenv('FLOWFIT_AGY_SESSION', '0')
     assert run(post_agent.run_light('tat', 'm')) == 'cu: tat'
     assert not any(x.startswith('session') for x in fake())
+
+
+def test_model_id_strips_display_name_from_new_agy_models_output():
+    import director
+    assert director.model_id('gemini-3.8-flash-medium\tGemini 3.8 Flash (Medium)') == 'gemini-3.8-flash-medium'
+    assert director.model_id('gemini-3.8-flash-low') == 'gemini-3.8-flash-low'
+    assert director.model_id('') == ''

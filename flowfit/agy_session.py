@@ -56,7 +56,7 @@ class Session:
         self.proc = await asyncio.create_subprocess_exec(
             AI.AGY_BIN, '--gemini_dir', str(gemini), '--app_data_dir', 'antigravity-cli', '--print=',
             '--agent', 'router', '--input-format', 'stream-json', '--output-format', 'stream-json',
-            '--model', self.model, '--dangerously-skip-permissions', '--disable-slash-commands',
+            '--model', AI.model_id(self.model), '--dangerously-skip-permissions', '--disable-slash-commands',
             cwd=work, env=AI.agy_env(), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL, start_new_session=True, limit=16 * 1024 * 1024)
         self.turns = 0

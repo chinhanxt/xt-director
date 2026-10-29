@@ -593,7 +593,7 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
     async def chat(edit_id: str, req: ChatIn):
         h.folder(edit_id)
         add_chat(edit_id, 'user', req.text)
-        task = asyncio.create_task(job(edit_id, req.model or POST_MODEL))
+        task = asyncio.create_task(job(edit_id, AI.model_id(req.model or '') or POST_MODEL))
         tasks = running.setdefault(edit_id, [])
         tasks.append(task)
         task.add_done_callback(tasks.remove)
