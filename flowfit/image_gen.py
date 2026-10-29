@@ -4,6 +4,9 @@
 - Dòng `Reference image N = …` do code viết từ khối `roles` của `_base.md`; AI chỉ viết phần cảnh + tóm tắt.
 - Mỗi ảnh một lệnh agy trong workspace tạm có `ref-1.jpg`…; tối đa PARALLEL lệnh cùng lúc (không giữ `director._lock`).
 - Sau mỗi ảnh, model xem ảnh kết quả + ảnh đầu vào, trả `checks`; trượt thì tạo lại đúng 1 lần với ghi chú sửa.
+- #142: viết prompt + tự kiểm qua phiên agy giữ sẵn (`agy_session.ask_files`, mở sẵn khi mở tab, POST /warm);
+  viết prompt quá WRITER_DEADLINE giây thì dùng prompt dựng sẵn từ mẫu + vai trò. Không có ảnh: phân loại từ chối /
+  lỗi công cụ / quá giờ, kèm trích câu agy trả. Bị từ chối (18+: cả khi không trả file) thì lùi thang FALLBACK_STEPS.
 - Kho: `<data>/images/<id>.png` + `index.json`.
 """
 import asyncio
@@ -24,6 +27,7 @@ from fastapi import APIRouter, File, Header, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+import agy_session as S
 import director as AI
 from post_edit import Events
 
@@ -36,7 +40,9 @@ DEFAULT_ITEM = {'char': 'as shown', 'outfit': 'garment', 'prod': 'product', 'acc
 ASPECTS = ('16:9', '9:16', '1:1', '4:5', '3:4', '2:3', '3:2')
 IMAGE_EXT = ('.png', '.jpg', '.jpeg', '.webp')
 PARALLEL = int(os.environ.get('FLOWFIT_IMAGE_PARALLEL', '3'))
-WRITER_MODEL = os.environ.get('FLOWFIT_IMAGE_WRITER_MODEL', AI.AGY_MODELS[-1])  # model nhẹ
+# model nhẹ nhất: đo thật 29/10 (#142) qua phiên giữ sẵn ~9 s/lượt; flash-medium 13–16 s; lệnh agy lạnh ~42 s
+WRITER_MODEL = os.environ.get('FLOWFIT_IMAGE_WRITER_MODEL', 'gemini-3.8-flash-low')
+WRITER_DEADLINE = float(os.environ.get('FLOWFIT_IMAGE_WRITER_DEADLINE', '20'))  # quá thì dùng prompt dựng sẵn
 IMAGE_MODEL = os.environ.get('FLOWFIT_IMAGE_MODEL', AI.AGY_MODELS[0])
 # chạy thật 29/10: flash-medium kiểm 1 ảnh 64 s; flash-high 360–616 s và có lần không trả JSON
 CHECK_MODEL = os.environ.get('FLOWFIT_IMAGE_CHECK_MODEL', AI.AGY_MODELS[-1])
@@ -273,23 +279,61 @@ def validate_writer(d: dict, n: int, sensitive: bool) -> list[str]:
     return problems
 
 
+def template_scene(tpl: dict, note: str) -> str:
+    """Prompt mẫu ```text của mẫu, không AI: `[a / b]` lấy a, `[mô tả …]` thành "as shown in the reference images"."""
+    m = re.search(r'```text\n(.*?)\n```', tpl['body'], re.S)
+    text = m.group(1) if m else ''
+
+    def fill(match: re.Match) -> str:
+        options = [o.strip() for o in match.group(1).split(' / ')]
+        return options[0] if len(options) > 1 else 'as shown in the reference images'
+    scene = re.sub(r'\[([^\]]*)\]', fill, text)
+    return scene + (f'\nExtra request from the user (Vietnamese): {note.strip()}' if note.strip() else '')
+
+
+def template_prompt(tpl: dict, inputs: list[dict], note: str, aspect: str, sensitive: bool, reason: str) -> dict:
+    lines, roles = role_lines(inputs, {})
+    return {'template': tpl['id'], 'roles': roles, 'aspect': aspect, 'fallback': True,
+            'summary_vi': f"Prompt dựng sẵn từ mẫu «{tpl['name']}» + vai trò từng ảnh (không AI)",
+            'notice': f'AI viết prompt {reason}: dùng prompt dựng sẵn từ mẫu + vai trò (không AI).',
+            'prompt': compose(lines, template_scene(tpl, note), aspect, sensitive)}
+
+
+_background: set[asyncio.Task] = set()
+
+
+def prewarm():
+    """Mở sẵn phiên agy xem ảnh cho bước viết prompt (mở tab Tạo ảnh, sau khi viết prompt bị cắt giờ). Chạy nền."""
+    task = asyncio.get_running_loop().create_task(S.warm([WRITER_MODEL], 'viewer'))
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
 async def write_prompt(tpl: dict, inputs: list[dict], note: str, aspect: str, count: int, sensitive: bool) -> dict:
+    """AI viết prompt qua phiên giữ sẵn; quá WRITER_DEADLINE giây thì trả prompt dựng sẵn (`fallback`, `notice`)."""
     refs = ref_files(inputs)
     prompt = writer_prompt(tpl, inputs, list(refs), note, aspect, count, sensitive)
-    async with slots():
-        d = await AI.ask_json(prompt, refs, lambda d: validate_writer(d, len(inputs), sensitive), attempts=2,
-                              models=[WRITER_MODEL], runner=AI.exec_agy)
+    started = time.time()
+    try:
+        d = await asyncio.wait_for(
+            AI.ask_json(prompt, refs, lambda d: validate_writer(d, len(inputs), sensitive), attempts=2,
+                        models=[WRITER_MODEL], runner=S.ask_files), WRITER_DEADLINE)
+    except asyncio.TimeoutError:
+        prewarm()  # lượt bị cắt giờ đã đóng phiên: mở phiên mới cho lần sau
+        out = template_prompt(tpl, inputs, note, aspect, sensitive, f'quá {WRITER_DEADLINE:g} giây')
+        return {**out, 'seconds': round(time.time() - started, 1)}
     items = {x['n']: x for x in d['items']}
     lines, roles = role_lines(inputs, items)
     return {'template': tpl['id'], 'summary_vi': d['summary_vi'].strip(), 'roles': roles,
             'prompt': compose(lines, d['scene'], aspect, sensitive), 'aspect': aspect,
+            'seconds': round(time.time() - started, 1),
             **({'sensitive_group': d['sensitive_group']} if sensitive else {})}
 
 
 # ─── Tạo ảnh + tự kiểm ────────────────────────────────────────────────────────
 
 GEN_PROMPT = """Use the generate_image tool exactly once to create the image described below.
-Give the tool these reference images, in this order: {refs}.
+{refs}
 Save the generated image as `result.png` in the current folder. Do not create or change any other file.
 Reply only with the word done.
 
@@ -324,18 +368,87 @@ def image_size(path: Path) -> list[int]:
         return [0, 0]
 
 
+REFUSAL_TEXT = re.compile(
+    r"\b(can ?not|can't|cannot|unable|not able|won't|refus\w*|declin\w*|safety|polic(y|ies)|guidelines?|"
+    r"inappropriate|not allowed|violat\w*|sorry|blocked|prohibited|sexually|explicit)\b|không thể|từ chối|vi phạm|"
+    r"chính sách|an toàn|nhạy cảm", re.I)
+TIMEOUT_TEXT = re.compile(r'quá thời gian|time ?out|timed out|deadline', re.I)
+# chạy thật 29/10: "Failed to generate image due to quota exhaustion: 429 RESOURCE_EXHAUSTED …" (không phải từ chối)
+QUOTA_TEXT = re.compile(r'RESOURCE_EXHAUSTED|quota|\b429\b|exhausted your capacity', re.I)
+
+
+class ImageError(AI.DirectorError):
+    """Không có ảnh: `kind` = refusal (công cụ từ chối) | quota (hết lượt) | tool (lỗi công cụ) | timeout;
+    `quote` = câu agy trả."""
+
+    def __init__(self, kind: str, message: str, quote: str = ''):
+        super().__init__(message)
+        self.kind = kind
+        self.quote = quote
+
+
+def quote_of(text: str, limit: int = 220) -> str:
+    one = ' '.join((text or '').split())
+    return one if len(one) <= limit else one[:limit - 1] + '…'
+
+
+def no_image_error(answer: str, failed: bool = False) -> ImageError:
+    """Phân loại lần agy không trả file. `failed`: agy báo lỗi (answer = thông báo lỗi), không phải câu trả lời."""
+    quote = quote_of(answer)
+    if failed and TIMEOUT_TEXT.search(answer or ''):
+        return ImageError('timeout', f'Công cụ ảnh quá giờ ({GEN_TIMEOUT} giây) mà chưa có ảnh.', quote)
+    said = f' agy trả: «{quote}»' if quote else ' agy không trả lời gì.'
+    if quote and QUOTA_TEXT.search(answer):
+        return ImageError('quota', f'Công cụ ảnh hết lượt của tài khoản agy, chưa tạo được ảnh.{said}', quote)
+    if quote and REFUSAL_TEXT.search(answer):
+        return ImageError('refusal', f'Công cụ ảnh từ chối tạo ảnh này (bộ lọc nội dung).{said}', quote)
+    return ImageError('tool', f"Công cụ ảnh {'lỗi' if failed else 'chạy xong'} nhưng không trả file ảnh.{said}", quote)
+
+
 async def generate_one(prompt: str, refs: dict[str, Path], dest: Path) -> float:
-    """Một lệnh agy generate_image; ảnh lấy ra khỏi workspace trước khi workspace bị xoá. Trả số giây."""
+    """Một lệnh agy generate_image; ảnh lấy ra khỏi workspace trước khi workspace bị xoá. Trả số giây.
+    Không có ảnh thì báo ImageError đã phân loại (giữ câu trả lời chữ của agy)."""
     started = time.time()
     with tempfile.TemporaryDirectory(prefix='kolimg_') as tmp:
         work = Path(tmp)
-        text = GEN_PROMPT.format(refs=', '.join(refs), prompt=prompt)
-        await AI.exec_agy(text, refs, IMAGE_MODEL, workspace=work, timeout=GEN_TIMEOUT)
+        listing = (f"Give the tool these reference images, in this order: {', '.join(refs)}." if refs
+                   else 'Use no reference images.')
+        text = GEN_PROMPT.format(refs=listing, prompt=prompt)
+        try:
+            answer = await AI.exec_agy(text, refs, IMAGE_MODEL, workspace=work, timeout=GEN_TIMEOUT)
+        except AI.DirectorError as exc:
+            raise no_image_error(str(exc), failed=True) from exc
         out = find_output(work, refs)
         if out is None:
-            raise AI.DirectorError('agy chạy xong nhưng không có ảnh (công cụ generate_image không trả file)')
+            raise no_image_error(answer)
         to_png(out, dest)
     return round(time.time() - started, 1)
+
+
+# ─── Thang lùi khi công cụ ảnh từ chối (#142) ─────────────────────────────────
+
+FALLBACK_STEPS = {1: 'bỏ ảnh nhân vật người thật, dùng người mẫu hư cấu trưởng thành',
+                  2: 'chỉ sản phẩm: ma-nơ-canh vô hình / trải phẳng, không người'}
+ITEM_ROLES = ('outfit', 'prod', 'acc')
+
+
+def ladder_on(exc: ImageError, sensitive: bool) -> bool:
+    """Lùi thang khi công cụ từ chối; ở 18+ cả khi chạy xong mà không trả file (từ chối im lặng). Quá giờ thì không."""
+    return exc.kind == 'refusal' or (sensitive and exc.kind == 'tool')
+
+
+def fallback_plan(step: int, inputs: list[dict], prompt: str, aspect: str, sensitive: bool) -> tuple[list[dict], str] | None:
+    """Ảnh + prompt của bậc `step` (không dùng lại `scene` của AI: nó gọi người ở ảnh nhân vật).
+    Bậc 1 cần có ảnh nhân vật để bỏ; cả hai bậc cần ít nhất một ảnh đồ / sản phẩm / phụ kiện. Không hợp thì None."""
+    if not any(i['role'] in ITEM_ROLES for i in inputs) or (step == 1 and not any(i['role'] == 'char' for i in inputs)):
+        return None
+    keep = [i for i in inputs if i['role'] != 'char' and (step == 1 or i['role'] in ITEM_ROLES)]
+    renum = [{**i, 'n': k} for k, i in enumerate(keep, 1)]
+    lines, _ = role_lines(renum, {})
+    if step == 1:
+        who = block_map('fallback-who')['man' if re.search(r'\b(man|male)\b', prompt, re.I) else 'woman']
+        return renum, compose(lines, block('fallback-model').format(who=who), aspect, sensitive)
+    return renum, compose(lines, block('fallback-mannequin'), aspect, False)
 
 
 CHECK_SPEC = """{
@@ -381,7 +494,7 @@ async def self_check(result: Path, refs: dict[str, Path], tpl: dict, inputs: lis
     try:
         d = await AI.ask_json(check_prompt(tpl, inputs, list(refs), prompt), files,
                               lambda d: validate_check(d, len(inputs)), attempts=2, models=[CHECK_MODEL],
-                              runner=functools.partial(AI.exec_agy, timeout=CHECK_TIMEOUT))
+                              runner=functools.partial(S.ask_files, timeout=CHECK_TIMEOUT))
     except AI.DirectorError as exc:
         return {'checks': [], 'pass': None, 'fix': '', 'error': f'Không tự kiểm được: {exc}'}
     roles = {i['n']: i['role'] for i in inputs}
@@ -443,48 +556,86 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
     jid = job['id']
     try:
         if not job['prompt']:
-            log.emit('step', {'job': jid, 'text': 'AI đang viết prompt theo mẫu và ảnh đầu vào'})
+            log.emit('step', {'job': jid, 'phase': 'write', 'text': 'AI đang viết prompt theo mẫu và ảnh đầu vào'})
             written = await write_prompt(tpl, inputs, body.note, job['aspect'], job['count'], body.sensitive)
             job.update(prompt=written['prompt'], summary_vi=written['summary_vi'], roles=written['roles'])
-            log.emit('step', {'job': jid, 'text': 'Đã viết prompt', 'prompt': job['prompt'],
-                              'summary_vi': job['summary_vi'], 'roles': job['roles']})
+            log.emit('step', {'job': jid, 'phase': 'write', 'prompt': job['prompt'], 'summary_vi': job['summary_vi'],
+                              'roles': job['roles'], 'seconds': written['seconds'],
+                              'text': written.get('notice') or f"Đã viết prompt ({written['seconds']:g} giây)",
+                              **({'fallback': True} if written.get('fallback') else {})})
     except Exception as exc:  # noqa: BLE001 — báo rõ cho UI
         job.update(status='failed', error=f'agy lỗi khi viết prompt: {exc}')
         log.emit('error', {'job': jid, 'error': job['error']})
         return
-    refs = ref_files(inputs)
-    record_inputs = [{k: i[k] for k in ('n', 'role', 'mode') if i[k] is not None} | {'path': i['url']} for i in inputs]
+    async def draw(k: int, out: Path) -> tuple[float, int, str, list[dict]]:
+        """Vẽ ảnh k; bị từ chối thì lùi thang. Trả (giây, bậc đã dùng 0/1/2, prompt, ảnh đầu vào đã dùng)."""
+        started, prompt = time.time(), job['prompt']
+        try:
+            await generate_one(prompt, ref_files(inputs), out)
+            return round(time.time() - started, 1), 0, prompt, inputs
+        except ImageError as exc:
+            if not ladder_on(exc, body.sensitive):
+                raise
+            last, tried = exc, []
+        for step, what in FALLBACK_STEPS.items():
+            plan = fallback_plan(step, inputs, prompt, job['aspect'], body.sensitive)
+            if plan is None:
+                continue
+            used, step_prompt = plan
+            tried.append(step)
+            log.emit('step', {'job': jid, 'i': k, 'phase': 'fallback', 'fallback': step, 'error': str(last),
+                              'quote': last.quote, 'text': f'Lùi bậc {step}: {what}'})
+            try:
+                await generate_one(step_prompt, ref_files(used), out)
+                return round(time.time() - started, 1), step, step_prompt, used
+            except ImageError as exc:
+                last = exc
+                if exc.kind in ('timeout', 'quota'):  # lùi tiếp cũng vô ích
+                    break
+        if not tried:
+            raise last
+        raise ImageError(last.kind, f"{last} Đã lùi {' và '.join(f'bậc {s}' for s in tried)} vẫn không có ảnh.", last.quote)
 
     async def one(k: int):
         async with slots():
-            log.emit('step', {'job': jid, 'i': k, 'text': f"Đang tạo ảnh {k + 1}/{job['count']}"})
+            log.emit('step', {'job': jid, 'i': k, 'phase': 'gen', 'text': f"Đang vẽ ảnh {k + 1}/{job['count']}"})
             with tempfile.TemporaryDirectory(prefix='kolimg_out_') as tmp:
                 out = Path(tmp) / 'result.png'
-                prompt = job['prompt']
-                seconds = await generate_one(prompt, refs, out)
-                log.emit('step', {'job': jid, 'i': k, 'text': f'Tự kiểm ảnh {k + 1}', 'seconds': seconds})
+                seconds, step, prompt, used = await draw(k, out)
+                refs = ref_files(used)
+                log.emit('step', {'job': jid, 'i': k, 'phase': 'check', 'text': f'Tự kiểm ảnh {k + 1}',
+                                  'seconds': seconds, **({'fallback': step} if step else {})})
                 checked = time.time()
-                check = await self_check(out, refs, tpl, inputs, prompt)
+                check = await self_check(out, refs, tpl, used, prompt)
                 attempts = [{'seconds': seconds, 'check_seconds': round(time.time() - checked, 1), 'pass': check['pass'],
                              'checks': check['checks']}]
                 if check['pass'] is False:
-                    log.emit('step', {'job': jid, 'i': k, 'text': f'Ảnh {k + 1} chưa đạt, tạo lại một lần',
+                    log.emit('step', {'job': jid, 'i': k, 'phase': 'gen', 'text': f'Ảnh {k + 1} chưa đạt, vẽ lại một lần',
                                       'checks': check['checks']})
-                    prompt = fix_prompt(prompt, check)
-                    seconds = await generate_one(prompt, refs, out)
-                    checked = time.time()
-                    check = await self_check(out, refs, tpl, inputs, prompt)
-                    attempts.append({'seconds': seconds, 'check_seconds': round(time.time() - checked, 1),
-                                     'pass': check['pass'], 'checks': check['checks']})
+                    fixed = fix_prompt(prompt, check)
+                    try:
+                        seconds = await generate_one(fixed, refs, out)
+                    except ImageError as exc:  # lần vẽ lại hỏng: giữ ảnh lần đầu (out chưa bị ghi đè)
+                        log.emit('step', {'job': jid, 'i': k, 'phase': 'check', 'text': f'Vẽ lại hỏng, giữ ảnh lần đầu: {exc}'})
+                    else:
+                        prompt = fixed
+                        log.emit('step', {'job': jid, 'i': k, 'phase': 'check', 'text': f'Tự kiểm lại ảnh {k + 1}',
+                                          'seconds': seconds})
+                        checked = time.time()
+                        check = await self_check(out, refs, tpl, used, prompt)
+                        attempts.append({'seconds': seconds, 'check_seconds': round(time.time() - checked, 1),
+                                         'pass': check['pass'], 'checks': check['checks']})
+                record = [{x: i[x] for x in ('n', 'role', 'mode') if i[x] is not None} | {'path': i['url']} for i in used]
                 entry = lib.add(out, template=tpl['id'], prompt=prompt, summary_vi=job['summary_vi'],
-                                inputs=record_inputs, checks=check['checks'], **{'pass': check['pass']},
+                                inputs=record, checks=check['checks'], **{'pass': check['pass']},
                                 aspect=job['aspect'], job=jid, model=IMAGE_MODEL,
                                 seconds=round(sum(a['seconds'] for a in attempts), 1), attempts=len(attempts),
                                 check_seconds=round(sum(a['check_seconds'] for a in attempts), 1),
+                                **({'fallback': step} if step else {}),
                                 **({'check_error': check['error']} if check.get('error') else {}))
         job['images'].append(entry['id'])
         log.emit('image', {'job': jid, 'i': k, 'image': entry, 'checks': check['checks'], 'pass': check['pass'],
-                           'retried': len(attempts) > 1})
+                           'retried': len(attempts) > 1, **({'fallback': step} if step else {})})
         return entry
 
     try:
@@ -497,9 +648,10 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
     for k, r in enumerate(results):
         if isinstance(r, BaseException):
             traceback.print_exception(r)
-            log.emit('error', {'job': jid, 'i': k, 'error': f'Ảnh {k + 1}: {r}'})
+            log.emit('error', {'job': jid, 'i': k, 'error': f'Ảnh {k + 1}: {r}',
+                               **({'kind': r.kind, 'quote': r.quote} if isinstance(r, ImageError) else {})})
     if len(errors) == len(results):
-        job.update(status='failed', error=f'agy không tạo được ảnh nào: {errors[0]}')
+        job.update(status='failed', error=f'Không tạo được ảnh nào: {errors[0]}')
         log.emit('error', {'job': jid, 'error': job['error']})
         return
     job.update(status='done', finished=time.time())
@@ -520,6 +672,12 @@ def create_router(data: Path, add_kol: Callable[[Path, str], dict]) -> APIRouter
     @router.get('/templates')
     async def templates():
         return [{k: t.get(k) for k in ('id', 'name', 'group', 'aspect', 'needs', 'optional', 'max', 'desc')} for t in load_templates()]
+
+    @router.post('/warm')
+    async def warm():
+        """Mở tab Tạo ảnh: mở sẵn phiên agy cho bước viết prompt (chạy nền, trả ngay)."""
+        prewarm()
+        return {'ok': True}
 
     @router.post('/prompt')
     async def prompt(body: PromptIn):

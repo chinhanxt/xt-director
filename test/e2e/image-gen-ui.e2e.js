@@ -132,6 +132,10 @@ function fakeFlowfit(dir) {
         return send(200, { image: `/files/uploads/${name}` });
       }
       if (url === "/api/images/templates") return send(200, TPL);
+      if (url === "/api/images/warm" && req.method === "POST") {
+        calls.push({ kind: "warm" }); // #142: mở tab Tạo ảnh thì mở sẵn phiên agy viết prompt
+        return send(200, { ok: true });
+      }
       if (url === "/api/images" && req.method === "GET") return send(200, lib);
       if (url === "/api/images/prompt" && req.method === "POST") {
         calls.push({ kind: "prompt", body });
@@ -358,6 +362,7 @@ async function main() {
 
     await check("sidebar: Tạo ảnh giữa Kịch bản AI và Hậu kỳ; bước 1 Chọn mẫu: 13 mẫu ảnh thật chia 3 nhóm, chưa có ô ảnh, nút Tạo ảnh mờ", async () => {
       await open();
+      assert.ok(calls("warm").length >= 1, "mở tab Tạo ảnh phải gọi /api/images/warm");
       const s = await ev(`return {nav:[...document.querySelectorAll('.side-nav .nav-item')].slice(0,4).map(b=>b.querySelector('.nav-label').textContent),
         steps:[...document.querySelectorAll('#igBody .sec-hd')].slice(0,3).map(h=>h.querySelector('.stepn')?.textContent+' '+h.querySelector('.stepn')?.nextSibling.textContent.trim()),
         zones:document.querySelectorAll('#igZones .zone').length, hidden:document.querySelector('#igZones').classList.contains('hidden'), hint:document.querySelector('#igHint').textContent.trim(),
