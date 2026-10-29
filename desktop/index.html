@@ -309,6 +309,9 @@
                     <button class="slot-btn" id="btnUploadBulkCharacter" type="button" title="Ảnh nhân vật cố định cho mọi luồng">
                       <i data-lucide="user-plus"></i>
                     </button>
+                    <button class="slot-btn" id="btnPickBulkKol" type="button" title="KOL từ thư viện: ảnh nhân vật cố định cho mọi luồng">
+                      <i data-lucide="contact-round"></i>
+                    </button>
                     <div id="bulkCharacterPreviewBox" class="ref-preview" style="display: none">
                       <img id="bulkCharacterThumb" src="" class="ref-thumb" title="Ảnh nhân vật cố định" />
                       <span id="bulkCharacterName" class="ref-name"></span>
@@ -1116,9 +1119,21 @@
           <header class="topbar">
             <div class="topbar-left">
               <h1 class="view-title">KOL</h1>
+              <div class="stat-inline"><span><strong id="kolStatTotal">0</strong> KOL</span></div>
+            </div>
+            <div class="topbar-actions">
+              <button class="icon-btn" id="btnKolRefresh" title="Làm mới"><i data-lucide="refresh-cw"></i></button>
+              <div class="menu-wrap">
+                <button class="btn btn-primary" data-menu-trigger id="btnKolAdd" title="Thêm KOL"><i data-lucide="plus"></i><span>Thêm KOL</span><i data-lucide="chevron-down" class="chev"></i></button>
+                <div class="menu right" role="menu" style="min-width: 190px">
+                  <button class="menu-item" data-kol-add="upload"><i data-lucide="upload"></i><span>Tải ảnh lên</span></button>
+                  <button class="menu-item" data-kol-add="ai"><i data-lucide="sparkles"></i><span>Tạo bằng AI</span></button>
+                </div>
+              </div>
+              <input type="file" id="kolFileInput" accept="image/png,image/jpeg,image/webp" multiple hidden />
             </div>
           </header>
-          <div class="view-later"><div class="empty"><i data-lucide="hourglass"></i><strong>Đang làm</strong></div></div>
+          <div class="media-grid" id="kolGrid"></div>
         </section>
 
         <!-- VIEW: VIDEO MẪU -->
@@ -1404,6 +1419,8 @@
     <script src="/assets/clips.js"></script>
     <script src="/assets/script-ai.js"></script>
     <script src="/assets/image-gen.js"></script>
+    <script src="/assets/kol-picker.js"></script>
+    <script src="/assets/kol.js"></script>
     <script src="/assets/skills.js"></script>
     <script src="/assets/publish.js"></script>
   </body>
