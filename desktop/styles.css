@@ -925,6 +925,49 @@ tr.xp-row:hover { background: transparent !important; }
 .tc.au { background: var(--surface-2); padding: 0; border: 1px solid var(--outline); cursor: default; }
 .tc.au svg.wave { width: 100%; height: 100%; }
 .tc.au svg.wave g { fill: var(--faint); }
+/* #143: khối tiếng (mockup hau-ky-capcut: .tc.mus xanh nhạt, .tc.sfx xám) + sóng âm thật; thoại gốc mờ dưới khối video */
+.tc.snd { cursor: grab; }
+.tc.mus { background: color-mix(in srgb, var(--ok) 14%, var(--surface-2)); color: var(--ok-ink); border: 1px solid color-mix(in srgb, var(--ok) 30%, transparent); padding: 0; }
+.tc.sfx { border: 1px solid var(--outline); background: var(--surface-3); color: var(--ink-2); padding: 0; font-size: 10px; }
+.tc.snd .lb { position: absolute; left: 7px; top: 3px; z-index: 1; font-size: 10.5px; line-height: 13px; display: inline-flex; align-items: center; gap: 4px; max-width: calc(100% - 10px); }
+.tc.snd .lb svg.lucide { width: 11px; height: 11px; flex-shrink: 0; }
+.tc.snd svg.wave { position: absolute; left: 0; right: 0; bottom: 2px; width: 100%; height: 13px; }
+.tc.snd svg.wave g { fill: currentColor; opacity: 0.55; }
+.tc.snd.anchored { border-style: dashed; }
+.tc.v svg.wave { position: absolute; left: 0; right: 0; bottom: 1px; width: 100%; height: 8px; pointer-events: none; }
+.tc.v svg.wave g { fill: #fff; opacity: 0.45; }
+.tc.ovl { background: color-mix(in srgb, var(--agent) 10%, var(--surface-2)); color: var(--ink-2); border: 1px solid var(--outline); padding: 0 7px 0 0; }
+.tc.ovl img, .tc.ovl video { height: 100%; aspect-ratio: 1; object-fit: cover; flex-shrink: 0; pointer-events: none; border-radius: 5px 0 0 5px; }
+.tl-tracks .track.off .tc { opacity: 0.45; }
+.tl-tracks .track.locked .tc { cursor: not-allowed; }
+.tl-tracks .track.locked { background: repeating-linear-gradient(135deg, transparent 0 8px, var(--surface-2) 8px 9px); }
+.tl-labels > div .nm { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.tl-labels > div.off .nm { color: var(--faint); }
+.tk-btns { display: inline-flex; gap: 1px; margin-left: auto; }
+.tk-btn { width: 20px; height: 20px; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--faint); cursor: pointer; }
+.tk-btn:hover { background: var(--surface-2); color: var(--ink); }
+.tk-btn.on { color: var(--ink); }
+.tl-labels > div .tk-btn svg.lucide { width: 12px; height: 12px; color: inherit; }
+.tl-add { height: 26px; padding: 0 9px; font-size: 11.5px; gap: 5px; }
+.tl-add svg { width: 13px; height: 13px; }
+.track-pop { left: 210px; top: 46px; width: 248px; gap: 4px; padding: 10px; }
+.track-pop::before { left: 22px; right: auto; }
+.tp-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; color: var(--ink-2); font: inherit; }
+.tp-item:hover { background: var(--surface-2); }
+.tp-item svg.lucide { width: 16px; height: 16px; color: var(--muted); flex-shrink: 0; }
+.tp-item span { display: flex; flex-direction: column; font-size: 11.5px; color: var(--muted); }
+.tp-item b { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.tl-props { display: flex; align-items: center; gap: 14px; height: 38px; padding: 0 12px; border-bottom: 1px solid var(--outline-2); font-size: 12px; color: var(--muted); white-space: nowrap; overflow-x: auto; }
+.tl-props.hidden { display: none; }
+.tl-props .pp-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ink); max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.tl-props svg.lucide { width: 14px; height: 14px; flex-shrink: 0; }
+.tl-props .pp-vol { display: inline-flex; align-items: center; gap: 6px; }
+.tl-props .pp-vol input { width: 120px; accent-color: var(--ink); }
+.tl-props .pp-vol b { min-width: 52px; font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+.tl-props .pp-num { display: inline-flex; align-items: center; gap: 5px; }
+.tl-props .pp-num input { width: 52px; height: 24px; padding: 0 6px; border: 1px solid var(--outline); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; }
+.tl-props .switch { font-size: 12px; }
+.tl-grid { max-height: 300px; overflow-y: auto; }
 .tc.drop { border: 1.5px dashed var(--agent); background: var(--agent-bg); color: var(--agent-ink); cursor: default; }
 .tc.sel { box-shadow: 0 0 0 2px var(--ink); }
 .tc.dragging { cursor: grabbing; z-index: 4; opacity: 0.9; }
@@ -1229,7 +1272,7 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 .tl-zi { display: inline-flex; color: var(--muted); }
 .tl-zi svg, svg.tl-zi { width: 15px; height: 15px; }
 .hk-ed .tl-zoom { width: 110px; margin: 0 4px; }
-.hk-ed .tl-grid { grid-template-columns: 104px minmax(0, 1fr); }
+.hk-ed .tl-grid { grid-template-columns: 132px minmax(0, 1fr); }
 .hk-ed .tl-labels > div { height: 40px; }
 .hk-ed .tl-labels > .rh { height: 26px; }
 .hk-ed .tl-tracks .track { height: 40px; }
