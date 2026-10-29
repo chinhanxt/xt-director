@@ -194,7 +194,7 @@ test("models: chạy agy models một lần, cache 10 phút", async () => {
     now: () => now,
     runAgy: async () => {
       runs += 1;
-      return "gemini-3.8-flash-high\nclaude-sonnet-4-6\n";
+      return "Fetching available models...\ngemini-3.8-flash-high\tGemini 3.8 Flash (High)\nclaude-sonnet-4-6\n";
     },
   });
   assert.deepStrictEqual(await ai.listModels(), ["gemini-3.8-flash-high", "claude-sonnet-4-6"]);

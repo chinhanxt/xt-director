@@ -345,7 +345,8 @@ class AiAccounts {
   async listModels() {
     if (this.modelsCache && this.now() - this.modelsCache.at < MODELS_TTL_MS) return this.modelsCache.models;
     const out = await this.runAgy();
-    const models = String(out).split("\n").map((l) => l.trim()).filter(Boolean);
+    // agy mới in "id<Tab>tên hiển thị"; bỏ dòng tiêu đề ("Fetching…") và dòng không phải id model.
+    const models = String(out).split("\n").map((l) => l.split("\t")[0].trim()).filter((m) => /^[a-z0-9][\w.-]*$/i.test(m));
     this.modelsCache = { at: this.now(), models };
     return models;
   }

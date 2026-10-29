@@ -193,6 +193,9 @@ class Store {
       geminiApiKey: "",
       geminiModel: "gemini-2.5-flash",
     });
+    if (typeof this.settings.aiModel === "string" && this.settings.aiModel.includes("\t")) {
+      this.saveSettings({}); // sửa aiModel đã lưu dạng "id<Tab>tên" từ agy models bản mới
+    }
     if (this.settings.showChromeWindow === undefined) {
       this.settings.showChromeWindow = true;
     }
@@ -351,6 +354,7 @@ class Store {
 
   saveSettings(partial = {}) {
     this.settings = { ...this.settings, ...partial };
+    if (typeof this.settings.aiModel === "string") this.settings.aiModel = this.settings.aiModel.split("\t")[0].trim(); // agy models mới in "id<Tab>tên"
     this._saveJson(this.settingsFile, this.settings);
     return this.settings;
   }

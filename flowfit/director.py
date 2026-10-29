@@ -112,6 +112,11 @@ def agy_env() -> dict:
     return {**os.environ, "CLOUD_CODE_URL": url}
 
 
+def model_id(model: str) -> str:
+    """Tên model lưu từ `agy models` bản mới có dạng "id<Tab>tên hiển thị": chỉ lấy id."""
+    return (model or '').split('\t')[0].strip()
+
+
 async def run_agy(prompt: str, files: dict[str, Path], model: str, *, workspace: Path | None = None,
                   timeout: int | None = None, mcp_servers: dict | None = None, receipt_path: Path | None = None,
                   on_start=None) -> str:
@@ -136,7 +141,7 @@ async def exec_agy(prompt: str, files: dict[str, Path], model: str, *, workspace
             for name, src in files.items():
                 shutil.copy(src, work / name)
             proc = await asyncio.create_subprocess_exec(
-                AGY_BIN, "--gemini_dir", str(gemini), "--app_data_dir", "antigravity-cli", "-p", prompt, "--model", model, "--dangerously-skip-permissions",
+                AGY_BIN, "--gemini_dir", str(gemini), "--app_data_dir", "antigravity-cli", "-p", prompt, "--model", model_id(model), "--dangerously-skip-permissions",
                 "--output-format", "json", "--print-timeout", f"{limit}s",
                 cwd=work, env=agy_env(),
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True,
