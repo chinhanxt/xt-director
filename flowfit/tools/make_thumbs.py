@@ -88,6 +88,7 @@ AU_SRC = {'Nhạc vui · sale': 'sp-giay', 'Nhạc chill · review': 'nguoi-len'
           'Kho SFX · thành công': 'sp-giay', 'Kho SFX · lỗi': 'sp-ao-moc', 'Kho SFX · gõ phím': 'sp-noi-chien',
           'Kho SFX · va chạm': 'nguoi-blazer', 'Kho SFX · nhạc ngắn': 'nguoi-midi',
           'Kho SFX · giấy, xu, văn phòng': 'nguoi-somi', 'Kho SFX · không khí': 'nguoi-len'}
+FX_CROP = {'fx-progress': 0.0, 'fx-confetti': 0.1}  # khối ở mép trên: ô mẫu cắt từ trên
 AU = (120, 120)  # ô vuông nhỏ cạnh tên nhạc / SFX
 
 # ─── chung ────────────────────────────────────────────────────────────────────
@@ -384,8 +385,9 @@ def render_one(it: dict, kind: str, work: Path) -> tuple[list[str], list[str]]:
             # 9 khung qua khối (đỉnh hiệu ứng ở giữa): ảnh tĩnh = khung giữa, rê chuột = webp động
             times = [0.5 + it['dur'] * k / 8 for k in range(9)]
             pngs, tmp = snapshot(e, times)
-            save_small(pngs[4], OUT / f'{name}.jpg', TILE, crop_top=0.3)
-            save_anim(pngs, OUT / f'{name}.webp', ANIM, 0.3, [90] * 9)
+            top = FX_CROP.get(name, 0.3)
+            save_small(pngs[4], OUT / f'{name}.jpg', TILE, crop_top=top)
+            save_anim(pngs, OUT / f'{name}.webp', ANIM, top, [90] * 9)
             return [FX_SRC], [f'{name}.jpg', f'{name}.webp']
         jt = it['ops'][0]['type']
         sa, sb = (LIEN_A, LIEN_B) if jt == 'lien' else (JOIN_A, JOIN_B)
