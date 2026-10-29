@@ -139,16 +139,75 @@ async def locate(image: Path, thing: str, model: str) -> Optional[dict]:
     return {k: float(data[k]) for k in ('x0', 'y0', 'x1', 'y1')} if data.get('found') else None
 
 
-def frame_at(edit, t: float, source: Callable, dst: Path) -> Path:
-    """#154: khung hình của bản dựng ở mốc timeline t (clip đang hiện, mốc trên file gốc), ghi JPG."""
-    import subprocess
+def source_at(edit, t: float, source: Callable) -> tuple[Path, float]:
+    """(file gốc, mốc trên file gốc) của khung ở mốc timeline t (clip đang hiện)."""
     at = starts(edit)
     i = max([k for k, s in enumerate(at) if s <= t + 1e-3] or [0])
     c = edit.clips[i]
-    local = min(max(c.in_, c.in_ + t - at[i]), max(c.in_, c.out - 0.05))
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{local:.3f}', '-i', str(source(c.src)), '-frames:v', '1',
+    return Path(source(c.src)), min(max(c.in_, c.in_ + t - at[i]), max(c.in_, c.out - 0.05))
+
+
+def frame_at(edit, t: float, source: Callable, dst: Path) -> Path:
+    """#154: khung hình của bản dựng ở mốc timeline t (clip đang hiện, mốc trên file gốc), ghi JPG."""
+    import subprocess
+    src, local = source_at(edit, t, source)
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{local:.3f}', '-i', str(src), '-frames:v', '1',
                     '-q:v', '3', str(dst)], check=True)
     return dst
+
+
+def edit_duration(edit) -> float:
+    import clip_fx
+    return starts(edit)[-1] + clip_fx.span(edit.clips[-1]) if edit.clips else 0.0
+
+
+CELL = (270, 480)  # #168: một ô lưới (9:16); 4 cột → lưới rộng 1080
+GRID_FONT = post_hf.FONTS / 'BeVietnamPro-Bold.ttf'
+
+
+def grid_at(edit, times: list[float], source: Callable, folder: Path) -> Path:
+    """#168: lưới khung hình ở các mốc `times` (ô có nhãn "số ô · mốc giờ"), ghi JPG; cache theo băm clip + mốc."""
+    import hashlib
+    import subprocess
+    from concurrent.futures import ThreadPoolExecutor
+    import numpy as np
+    key = json.dumps([[str(source(c.src)), os.path.getmtime(source(c.src)), c.in_, c.out] for c in edit.clips] + [times])
+    dst = folder / f'placement-grid-{hashlib.sha1(key.encode()).hexdigest()[:12]}.jpg'
+    if dst.is_file():
+        return dst
+    w, h = CELL
+    font = str(GRID_FONT).replace(':', r'\:')
+
+    def cell(k: int):
+        src, local = source_at(edit, times[k], source)
+        label = f'{k + 1} · {placement.vn(times[k])}s'
+        vf = (f'scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,'
+              f"drawtext=fontfile='{font}':text='{label}':x=8:y=8:fontsize=26:fontcolor=white:box=1:boxcolor=black@0.7:"
+              'boxborderw=6')
+        raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{local:.3f}', '-i', str(src), '-frames:v', '1',
+                              '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, check=True).stdout
+        return np.frombuffer(raw, np.uint8).reshape(h, w, 3)
+
+    with ThreadPoolExecutor(4) as pool:
+        cells = list(pool.map(cell, range(len(times))))
+    cols = min(placement.GRID_COLS, len(cells))
+    rows = -(-len(cells) // cols)
+    img = np.zeros((rows * h, cols * w, 3), np.uint8)
+    for k, c in enumerate(cells):
+        img[(k // cols) * h:(k // cols + 1) * h, (k % cols) * w:(k % cols + 1) * w] = c
+    tmp = dst.with_suffix('.tmp.jpg')
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{cols * w}x{rows * h}',
+                    '-i', '-', '-frames:v', '1', '-q:v', '3', str(tmp)], input=img.tobytes(), check=True)
+    tmp.replace(dst)
+    return dst
+
+
+async def locate_grid(image: Path, thing: str, n: int, model: str) -> list[dict]:
+    """#168: 1 lượt model xem lưới khung, trả các ô có vật kèm bbox trong ô."""
+    data = await AI.ask_json(placement.GRID_PROMPT.format(thing=thing, n=n), {'luoi.jpg': image},
+                             placement.valid_grid(n), attempts=2, models=[model],
+                             runner=lambda p, f, m: S.ask_files(p, f, m, PLACE_TIMEOUT))
+    return data['cells']
 
 
 async def run_agent(prompt: str, files: dict[str, Path], model: str) -> str:
@@ -470,7 +529,16 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 raise AI.DirectorError('Không lấy được khung hình (thiếu đường dẫn clip)')
             return await asyncio.to_thread(frame_at, edit, t, h.source, h.folder(edit_id) / 'placement-frame.jpg')
 
-        got = await placement.plan(edit, text, playhead, frame, lambda img, thing: locate(img, thing, model))
+        async def scan(thing):
+            dur = edit_duration(edit)
+            if h.source is None or dur <= 0:
+                return None
+            times = placement.grid_times(dur)
+            log.emit('step', {'text': f'Dò {thing} trên cả video ({len(times)} khung)…'})
+            grid = await asyncio.to_thread(grid_at, edit, times, h.source, h.folder(edit_id))
+            return placement.span(await locate_grid(grid, thing, len(times), model), len(times), dur)
+
+        got = await placement.plan(edit, text, playhead, frame, lambda img, thing: locate(img, thing, model), scan)
         if got is None:
             return False
         ops, say = got

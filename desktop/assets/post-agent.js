@@ -144,8 +144,20 @@
     return { pct: Math.round(p * 100), frames: `${Math.round(p * all)} / ${all}`, left: leftText };
   }
 
+  // Toast hết lượt agent (#168): 1 lần mỗi lượt (khoá theo bản dựng + sự kiện kết thúc, job trùng không báo lại),
+  // không báo khi đang xem chính bản này ở Hậu kỳ (khung chat đã hiện kết quả). Trả {text, error} hoặc null.
+  function turnToast(job, before, ev, watching, seen) {
+    if (before !== "running" || job.status === "running") return null;
+    const key = `${job.id}:${ev.id || job.items.filter((i) => i.kind === "user").length}`;
+    if (seen.has(key)) return null;
+    seen.add(key);
+    if (watching) return null;
+    if (job.status === "done") return { text: `Đã dựng xong ${job.title || "bản dựng"}${job.url ? ", đã lưu vào Thư viện" : ""}`, error: false };
+    return { text: `${job.title || "Bản dựng"}: ${job.error || "agent dừng"}`, error: job.status === "error" };
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { editBody, chatBody, parseSse, newJob, reduce, steps, percent, undoOps, modelLabel, exportNums, glyphs };
+    module.exports = { editBody, chatBody, parseSse, newJob, reduce, steps, percent, undoOps, modelLabel, exportNums, glyphs, turnToast };
     return;
   }
 
@@ -369,6 +381,7 @@
     }
   }
 
+  const toasted = new Set(); // #168: lượt đã báo toast
   function onEvent(job, ev) {
     const before = job.status;
     if (!reduce(job, ev)) return;
@@ -401,9 +414,9 @@
       r.error ? ui()?.showToast(`Xuất MP4 lỗi: ${r.error}`, true) : saveToLibrary(`/flowfit${r.file}`);
     }
     if (before === "running" && job.status !== "running") {
-      const watching = st.mode === "hien" && st.job === job && !document.hidden && $("#paTl")?.offsetParent; // đang xem chính bản này: khung chat đã báo, không che ô nhập
-      if (job.status === "done" && !watching) notify(`Đã dựng xong ${job.title || "bản dựng"}${job.url ? ", đã lưu vào Thư viện" : ""}`, false);
-      else notify(`${job.title || "Bản dựng"}: ${job.error || "agent dừng"}`, job.status === "error");
+      const watching = st.job === job && !document.hidden && Boolean($("#paTl")?.offsetParent); // đang mở chính bản này ở Hậu kỳ: khung chat đã báo, không che ô nhập
+      const t = turnToast(job, before, ev, watching, toasted);
+      if (t) notify(t.text, t.error);
     }
     paint();
   }
