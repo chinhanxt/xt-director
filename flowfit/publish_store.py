@@ -77,6 +77,20 @@ class Store:
             raise Conflict('Tài khoản này đã có') from exc
         return self.account(account_id)
 
+    def set_username(self, account_id, username):
+        try:
+            with self.connect() as db:
+                db.execute('UPDATE accounts SET username=? WHERE id=?', (username, account_id))
+        except sqlite3.IntegrityError as exc:
+            raise Conflict('Tài khoản này đã có') from exc
+
+    def retry(self, job_id, now):
+        """Người dùng bấm Thử lại: bài lỗi / đã hủy về hàng chờ, đăng ngay."""
+        with self.transaction() as db:
+            if db.execute('SELECT 1 FROM claims WHERE job_id=?', (job_id,)).fetchone(): return False
+            return db.execute("UPDATE jobs SET state='scheduled',scheduled=?,attempt=0,error='',token=NULL "
+                              "WHERE id=? AND state IN ('failed','cancelled')", (now, job_id)).rowcount == 1
+
     def account_status(self, account_id, status, error=''):
         with self.connect() as db:
             db.execute('UPDATE accounts SET status=?,error=? WHERE id=?', (status, error, account_id))

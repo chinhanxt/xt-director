@@ -39,6 +39,7 @@ import image_gen
 from image_gen import create_router as image_router
 from post_agent import warm_all as post_agent_warm
 from video_references import VideoReferences
+import export_receipt
 from publishing import Publishing
 from local_actions import local_actions
 from parent_watch import watch_parent
@@ -396,11 +397,6 @@ async def worker():
         await asyncio.sleep(2)
 
 
-def no_approved_source(source):
-    """Chưa có bước Hậu kỳ duyệt bản xuất (giai đoạn sau) → chưa có video nào được đăng."""
-    raise HTTPException(409, "Chưa có bản hậu kỳ đã duyệt để đăng")
-
-
 @asynccontextmanager
 async def lifespan(app):
     await publishing.recover()
@@ -420,7 +416,10 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan)
 app.middleware('http')(local_actions)
 references = VideoReferences(DATA)
-publishing = Publishing(DATA, no_approved_source, enabled=os.environ.get('FLOWFIT_PUBLISH_ENABLED', '0') == '1')
+# #158: "bản đã duyệt" = bản Xuất MP4 của Hậu kỳ (có biên nhận sha256); bật / tắt ở Cài đặt, tắt mặc định
+publishing = Publishing(DATA, lambda source: export_receipt.source(DATA, source),
+                        enabled=os.environ.get('FLOWFIT_PUBLISH_ENABLED', '0') == '1',
+                        exports=lambda: export_receipt.exports(DATA))
 app.include_router(references.router)
 app.include_router(publishing.router)
 app.include_router(script_router(DATA))

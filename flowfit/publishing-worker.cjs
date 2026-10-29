@@ -40,7 +40,8 @@ function candidateFromResponse(url, method, httpStatus, body, input) {
 async function verifyAccount(page, expected) {
   const response = await page.request.get('https://www.tiktok.com/passport/web/account/info/', { timeout: 15000 });
   const identity = accountIdentity(await response.json());
-  if (!identity || identity.username !== expected) throw new Error('account_identity');
+  // expected rỗng = bấm Kết nối chưa có username (#158): nhận tài khoản đang đăng nhập
+  if (!identity || (expected && identity.username !== expected)) throw new Error('account_identity');
   return identity;
 }
 
@@ -75,7 +76,8 @@ async function main() {
   const input = JSON.parse(first.value);
   const identities = { tiktok: /^[a-z0-9._]{2,24}$/, instagram: /^[a-z0-9._]{1,30}$/, youtube: /^UC[A-Za-z0-9_-]{22}$/ };
   if (!['login', 'publish', 'reconcile'].includes(input.action) || !identities[input.platform]
-      || !/^[a-f0-9]{12}$/.test(input.account_id) || !identities[input.platform].test(input.username)) throw new Error('input');
+      || !/^[a-f0-9]{12}$/.test(input.account_id)
+      || !(identities[input.platform].test(input.username) || (input.action === 'login' && input.username === ''))) throw new Error('input');
   if (input.platform !== 'tiktok') {
     try { emit(await require('./publishing-platforms.cjs').run(input, {emit,iterator,sha256})); }
     finally { lines.close(); }
@@ -99,8 +101,8 @@ async function main() {
       const deadline = Date.now() + 300000;
       while (Date.now() < deadline) {
         try {
-          await verifyAccount(page, input.username);
-          receipt = { status: 'ready', username: input.username };
+          const identity = await verifyAccount(page, input.username);
+          receipt = { status: 'ready', username: identity.username };
           break;
         } catch { await page.waitForTimeout(2000); }
       }
@@ -167,4 +169,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(() => { emit({ status: 'failed', pre_submit: true }); process.exitCode = 1; });
-module.exports = { accountIdentity, candidateFromResponse, clickOnce };
+module.exports = { accountIdentity, candidateFromResponse, clickOnce, verifyAccount };

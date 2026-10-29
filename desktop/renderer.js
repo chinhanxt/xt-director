@@ -610,6 +610,7 @@
     }
     if (viewName === "image") window.ImageGen?.show();
     if (viewName === "kol") window.KolView?.show();
+    if (viewName === "publish" || viewName === "api") window.PublishView?.show();
   }
 
   // Dòng "AI agy" ở khối Hệ thống: chỉ hiện khi server có /admin/ai/proxy.
@@ -1839,7 +1840,7 @@ curl ${baseUrlV1}/videos \\
                 <div class="menu-wrap"><button class="icon-btn sm" data-menu-trigger title="Gửi sang Hậu kỳ / Đăng bài">${ic("send")}</button>
                   <div class="menu" role="menu" style="min-width: 170px">
                     <button class="menu-item" data-goto-view="post" ${item.type === "video" ? `data-post-url="${escapeHtml(item.url)}" data-post-name="${escapeHtml(item.name)}"` : ""}>${ic("scissors")}<span>Hậu kỳ</span></button>
-                    <button class="menu-item" data-goto-view="publish">${ic("send")}<span>Đăng bài</span></button>
+                    <button class="menu-item" data-goto-view="publish" ${item.type === "video" ? `data-publish-url="${escapeHtml(item.url)}" data-publish-name="${escapeHtml(item.name)}"` : ""}>${ic("send")}<span>Đăng bài</span></button>
                   </div>
                 </div>
                 <a class="icon-btn sm" href="${escapeHtml(item.url)}" download="${escapeHtml(item.name)}" title="Tải về">${ic("download")}</a>
@@ -3049,6 +3050,7 @@ curl ${baseUrlV1}/videos \\
       if (go) {
         if (go.dataset.postUrl) window.PostView?.open({ media: { url: go.dataset.postUrl, name: go.dataset.postName } });
         switchView(go.dataset.gotoView);
+        if (go.dataset.publishUrl) window.PublishView?.open({ url: go.dataset.publishUrl, name: go.dataset.publishName });
         return;
       }
       const prev = e.target.closest("[data-media-preview]");

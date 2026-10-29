@@ -16,7 +16,7 @@ async function verify(page, expected) {
   const user = identity(await response.json());
   const cookies = await page.context().cookies(URL_HOME);
   const account = cookies.find(cookie => cookie.name === 'ds_user_id')?.value;
-  if (!user || user.username !== expected || account !== user.id) throw new Error('account_identity');
+  if (!user || (expected && user.username !== expected) || account !== user.id) throw new Error('account_identity');
   return user;
 }
 

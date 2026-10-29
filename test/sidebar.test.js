@@ -34,8 +34,8 @@ test("mỗi mục sidebar có đúng một view-panel tương ứng", () => {
   }
 });
 
-test("2 view chưa làm có tiêu đề và dòng Đang làm; Hậu kỳ, KOL đã có màn thật", () => {
-  const titles = { ref: "Video mẫu", publish: "Đăng bài" };
+test("1 view chưa làm có tiêu đề và dòng Đang làm; Hậu kỳ, KOL đã có màn thật", () => {
+  const titles = { ref: "Video mẫu" }; // Đăng bài có màn thật từ #158 (test/publish-ui.test.js), KOL từ #157
   for (const [v, title] of Object.entries(titles)) {
     const start = html.indexOf(`id="view-${v}"`);
     const section = html.slice(start, html.indexOf("</section>", start));
