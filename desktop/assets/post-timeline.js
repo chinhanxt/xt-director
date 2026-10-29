@@ -486,6 +486,34 @@
     return `<svg class="wave real" viewBox="0 0 ${bars.length * 3} 24" preserveAspectRatio="none"><g>${rects}</g></svg>`;
   }
 
+  // Dải khung hình của khối clip (#153): một jpg n khung 54×96 cho cả file (GET /api/post/strip), tạo sẵn lúc chọn video.
+  // Mỗi ô FW px trên khối lấy khung đúng giây của nó. Chưa có / lỗi → <video> một khung như trước.
+  const FW = 16;
+  const strips = new Map(); // src → {url, n} | "loading" | "x"
+  function stripOf(src) {
+    const s = strips.get(src);
+    if (s === undefined && apiBase()) {
+      strips.set(src, "loading");
+      const url = `${apiBase()}/strip?src=${encodeURIComponent(src)}`;
+      const img = new Image();
+      img.onload = () => (strips.set(src, { url, n: Math.max(1, Math.round(img.naturalWidth / 54)) }), paint());
+      img.onerror = () => strips.set(src, "x");
+      img.src = url;
+    }
+    return s && typeof s === "object" ? s : null;
+  }
+  function stripHtml(sp, c, w) {
+    const dur = c.dur || c.out || 1;
+    const k = Math.max(1, Math.ceil(w / FW));
+    let html = "";
+    for (let j = 0; j < k; j++) {
+      const t = c.in + ((j + 0.5) * FW) / st.pps;
+      const i = Math.min(sp.n - 1, Math.max(0, Math.floor((t / dur) * sp.n)));
+      html += `<i style="background-position-x:${sp.n > 1 ? ((i / (sp.n - 1)) * 100).toFixed(2) : 0}%"></i>`;
+    }
+    return `<span class="strip" style="--strip:url(&quot;${escHtml(sp.url)}&quot;);--sn:${sp.n}">${html}</span>`;
+  }
+
   // ---------- vẽ timeline ----------
   function fit() {
     const box = $("#paTlScroll");
@@ -532,8 +560,10 @@
       });
       layout(E).clips.forEach((c) => {
         const url = clipUrl(c.src);
-        const thumb = url ? `<video src="${escHtml(url)}#t=${c.in.toFixed(2)}" muted preload="metadata"></video>` : "";
-        rows[firstOf("vid")] += block("vid", c.i, x(c.t0), x(c.t1 - c.t0), `v v${c.i % 3}`, `${thumb}<span>Clip ${c.i + 1}</span>${wave(c.src, x(c.t1 - c.t0))}`, `Clip ${c.i + 1} · ${c.src.split("/").pop()} · ${fmt(c.in)}–${fmt(c.out)}`);
+        const sp = stripOf(c.src);
+        const thumb = sp ? stripHtml(sp, c, x(c.t1 - c.t0)) : url ? `<video src="${escHtml(url)}#t=${c.in.toFixed(2)}" muted preload="metadata"></video>` : "";
+        const asr = st.gate && !st.gate.pending;
+        rows[firstOf("vid")] += block("vid", c.i, x(c.t0), x(c.t1 - c.t0), `v v${c.i % 3}${asr ? " asr" : ""}`, `${thumb}${asr ? `<span class="asr-spin" title="Đang chép lời"></span>` : ""}<span>Clip ${c.i + 1}</span>${peakWave(c.src, { in: c.in, len: c.out - c.in }, x(c.t1 - c.t0)) || wave(c.src, x(c.t1 - c.t0))}`, `Clip ${c.i + 1} · ${c.src.split("/").pop()} · ${fmt(c.in)}–${fmt(c.out)}`);
         if (c.i > 0) rows[firstOf("vid")] += `<span class="joint-mk" data-k="join" data-i="${c.i - 1}" style="left:${x(c.t0).toFixed(1)}px" title="${JOIN_NAME[c.join] || c.join}">${ic(JOIN_ICON[c.join] || "link")}</span>`;
       });
       (E.broll || []).forEach((b, i) => { // #92: B-roll phủ toàn khung, hiện trên track video chồng đầu tiên
@@ -649,7 +679,8 @@
   let file = ""; // MP4 đã render mở từ hàng chờ: player phát file thay cho composition
   const player = () => $("#paLive");
   const buffer = () => $("#paLiveNext");
-  const previewSrc = () => file || (st.url && st.edit && (st.edit.clips || []).length ? `${st.url}/preview/?rev=${st.rev}${st.mix ? `&a=${st.mix}` : ""}` : "");
+  // #153: st.gate (đặt từ post-agent) = đang chép lời clip vừa chọn → chưa nạp video; {pending} = đang hỏi server, chưa che
+  const previewSrc = () => file || (!st.gate && st.url && st.edit && (st.edit.clips || []).length ? `${st.url}/preview/?rev=${st.rev}${st.mix ? `&a=${st.mix}` : ""}` : "");
   const srcOf = (p) => p.getAttribute("src") || "";
 
   function setSrc(p, src) {
@@ -701,7 +732,9 @@
       loading(false);
       if (src && p.ready && Math.abs(p.currentTime - st.t) > (st.playing ? 0.25 : EPS)) p.seek(st.t);
     }
-    $("#paLiveEmpty").classList.toggle("hidden", Boolean(src));
+    const g = st.gate && !st.gate.pending ? st.gate : null;
+    $("#paLiveEmpty").classList.toggle("hidden", Boolean(src) || Boolean(st.gate));
+    paintAsr();
     p.style.visibility = src ? "" : "hidden"; // player giữ khung cuối sau khi bỏ src: "Video mới" không được hiện clip cũ
     if (!src && !p.paused) p.pause();
   }
@@ -1433,6 +1466,39 @@
     paint();
   }
 
+  // #153: post-agent báo trạng thái chép lời của bản dựng đang mở: null = hiện video, {pending: true} = chưa biết (giữ video,
+  // không che), {name, clips} = loading "Đang chép lời…" ở khung xem trước + khối clip mờ có vòng quay.
+  // Bước + thanh tiến độ ước theo thời gian (Whisper không báo %): eta giây từ lúc vào bước, dừng ở 95 % tới khi xong.
+  let asrTimer = 0;
+  function paintAsr() {
+    const g = st.gate && !st.gate.pending ? st.gate : null;
+    const box = $("#paAsr");
+    if (!box) return;
+    box.classList.toggle("hidden", !g);
+    clearTimeout(asrTimer);
+    if (!g) return;
+    const n = g.step === "mix" ? 2 : 1;
+    $("#paAsrTitle").textContent = g.step === "mix" ? "Đang dựng xem trước…" : "Đang chép lời…";
+    $("#paAsrName").textContent = `${g.name || ""}${g.clips > 1 ? ` · ${g.clips} clip` : ""}`;
+    const spent = (performance.now() - (st.gateAt || performance.now())) / 1000;
+    const eta = Math.max(1, Number(g.eta) || 5);
+    const p = Math.min(0.95, spent / eta);
+    $("#paAsrBar").style.width = `${Math.round(((n - 1 + p) / 2) * 100)}%`;
+    const left = Math.max(1, Math.round(eta - spent));
+    $("#paAsrMeta").textContent = `Bước ${n}/2 · ${spent < eta ? `còn khoảng ${left} giây` : "sắp xong"}`;
+    asrTimer = setTimeout(paintAsr, 250);
+  }
+
+  function setGate(g) {
+    const before = JSON.stringify(st.gate || null);
+    if ((g && g.step) !== (st.gate && st.gate.step)) st.gateAt = performance.now();
+    st.gate = g || null;
+    if (JSON.stringify(st.gate) === before) return;
+    if (!st.gate) st.reloadAt = performance.now();
+    paint();
+    showFrame();
+  }
+
   // MP4 đã render (mở từ hàng chờ Nền) phát trên cùng player; "" = về composition của bản dựng
   function showFile(url) {
     if ((url || "") === file) return;
@@ -1487,7 +1553,7 @@
   }
 
   window.PostTimeline = {
-    load, onOp, onAudio, setPlan, paint: refresh, seek, showFile, x, state: st, hasEdit: () => Boolean(st.edit),
+    load, onOp, onAudio, setPlan, setGate, paint: refresh, seek, showFile, x, state: st, hasEdit: () => Boolean(st.edit),
     select, change: (ch) => submit(ch), locked, removeSel, player, lanes,
     total, layout: () => layout(st.edit), timeAt, trackAt, tidAt, jointNear, hint, submitOps, fmt, snap: (t) => snapT(t, "", -1),
   };

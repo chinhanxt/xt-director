@@ -23,6 +23,7 @@ import itertools
 import json
 import os
 import re
+import shutil
 import time
 import traceback
 import uuid
@@ -1515,6 +1516,14 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
     async def analyze_job(edit_id: str, sources: list[Path], srcs: list[str], log: Events) -> bool:
         import post_analyze
         # chạy lặng (#140): bước "Đang chép lời…" không vào khung chat; lượt chat cần lời thoại tự báo khi phải chờ
+        target = folder(edit_id) / 'analysis.json'
+        try:  # #153: mọi clip đã chép (cache chung theo băm file) → xong ngay, không chờ khoá việc nặng (render / trộn)
+            result = await asyncio.to_thread(post_analyze.reuse, sources, srcs, target)
+        except Exception:  # noqa: BLE001 — cache hỏng: chép lại bên dưới
+            result = None
+        if result is not None:
+            log.emit('done', {'analysis': True, 'clips': len(result['clips']), 'cached': True})
+            return True
         async with lock:  # chung khoá với render: một job nặng một lúc
             try:
                 result = await asyncio.to_thread(post_analyze.analyze_edit, sources, srcs,
@@ -1569,6 +1578,21 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         start_analyze(edit_id)
         return {'status': 'queued', 'clips': len(load(edit_id).clips)}
 
+    @router.get('/edits/{edit_id}/analysis/state')
+    async def analysis_state(edit_id: str):
+        """#153: UI giữ video sau loading "Đang chép lời…" khi running và chưa done; chép xong thì bước "Đang dựng
+        xem trước…" tới khi có bản trộn tiếng (preview) để bấm phát là chạy ngay. Chỉ trộn sau khi chép xong: không giành
+        khoá việc nặng của Whisper."""
+        task = analyzing.get(edit_id)
+        done = analysed(edit_id)
+        preview = True
+        if done and mix_preview is not None:
+            now = mix_now(edit_id)
+            preview = now is None or now[1].is_file() or now[0] in mix_failed
+            if not preview:
+                kick_mix(edit_id)
+        return {'done': done, 'running': bool(task and not task.done()), 'preview': preview}
+
     @router.get('/edits/{edit_id}/analysis')
     async def analysis(edit_id: str):
         path = folder(edit_id) / 'analysis.json'
@@ -1594,6 +1618,11 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                 return
             key, dst, edit, sources = now
             dst.parent.mkdir(exist_ok=True)
+            shared = root / '_mix' / f'{key}.m4a'  # #153: cùng clip + cùng âm thanh ở bản dựng khác: dùng lại, không trộn
+            if shared.is_file():
+                shutil.copyfile(shared, dst)
+                log_of(edit_id).emit('audio', {'key': key, 'rev': edit.rev, 'ms': 0, 'shared': True})
+                continue
             async with lock:  # chung khoá với render: một việc nặng một lúc (Whisper khi hạ nhạc / chime)
                 t0 = time.time()
                 try:
@@ -1605,6 +1634,11 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                     continue
             for old in sorted(dst.parent.glob('*.m4a'), key=lambda p: p.stat().st_mtime, reverse=True)[KEEP_MIXES:]:
                 old.unlink(missing_ok=True)
+            if dst.is_file():
+                shared.parent.mkdir(exist_ok=True)
+                shutil.copyfile(dst, shared)
+                for old in sorted(shared.parent.glob('*.m4a'), key=lambda p: p.stat().st_mtime, reverse=True)[100:]:
+                    old.unlink(missing_ok=True)
             log_of(edit_id).emit('audio', {'key': key, 'rev': edit.rev, 'ms': round((time.time() - t0) * 1000),
                                            'master': (job.get('audio') or {}).get('master'), 'notes': job.get('notes', [])})
 
