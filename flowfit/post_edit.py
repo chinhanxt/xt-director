@@ -1026,9 +1026,12 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                 except HTTPException as exc:
                     raise OpError(f'{what}: {exc.detail}')
                 dur, kind, name = round(probe(path), 3), 'voice', Path(op.src).stem
+                upd_src = str(path)  # /files/... → đường dẫn tuyệt đối cho bộ trộn
             else:
                 raise OpError(f'{what}: không có âm thanh {op.src!r} trong catalog')
             upd = {'dur': dur}
+            if not song:
+                upd['src'] = upd_src
             if isinstance(op, AudioAdd):
                 upd.update(kind=op.kind or kind, name=op.name or name)
             elif op.name is None:

@@ -123,6 +123,43 @@ def test_voice_lock_revoices_trimmed_copies_with_chosen_voice(post, tmp_path, mo
     assert voice == 'Chị gái' and paths[0][0] != src and paths[0][1]
 
 
+def test_hand_placed_sfx_no_auto_whoosh_and_loudness_report_in_job(post, tmp_path):
+    """#90 B1/B13: SFX đặt tay qua audio.items, không whoosh ở chỗ nối, kết quả job có báo cáo loudness."""
+    client, server = post
+    import audio_bed
+    clips = [tmp_path / 'a.mp4', tmp_path / 'b.mp4']
+    clip(clips[0], 2.0, 'red')
+    clip(clips[1], 2.0, 'blue')
+    body = {'clips': [{'path': str(clips[0])}, {'path': str(clips[1])}],
+            'audio': {'items': [{'src': 'pop-1', 't0': 1.0, 'kind': 'sfx', 'volume_db': 6}], 'voice_chain': True}}
+    job = wait(client, client.post('/api/post/render', json=body).json()['id'])
+    assert job['status'] == 'done', job
+    out = server.absf(job['file'])
+    assert job['audio']['sfx'] == [] and job['audio']['music'] is None
+    rep = job['audio']['loudness']
+    assert set(rep) >= {'lufs', 'true_peak', 'lra', 'music_vs_voice_db'}
+    assert abs(rep['lufs'] + 14) <= 1.0 and rep['true_peak'] <= -1.0
+    lr = audio_bed.read(out, 2)
+    assert lr.shape[1] == 2
+
+
+def test_level_voices_brings_clips_to_same_loudness(post, tmp_path):
+    """#90 B10: clip nhỏ hơn 12 dB được cân về cùng độ to với clip kia."""
+    client, server = post
+    import audio_bed
+    loud, quiet = tmp_path / 'a.mp4', tmp_path / 'b.mp4'
+    clip(loud, 2.0, 'red')
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=180x320:r=24:d=2', '-f', 'lavfi',
+                    '-i', 'sine=frequency=220:sample_rate=48000:duration=2', '-af', 'volume=-24dB', '-c:a', 'aac',
+                    '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(quiet)], check=True)
+    body = {'clips': [{'path': str(loud)}, {'path': str(quiet)}], 'audio': {'level_voices': True}}
+    job = wait(client, client.post('/api/post/render', json=body).json()['id'])
+    assert job['status'] == 'done', job
+    x = audio_bed.read(server.absf(job['file']))
+    a, b = audio_bed.db(x[int(0.3 * 48000):int(1.7 * 48000)]), audio_bed.db(x[int(2.3 * 48000):int(3.7 * 48000)])
+    assert abs(a - b) <= 1.0, (a, b)
+
+
 def test_bad_requests_are_refused(post, tmp_path):
     client, _ = post
     src = tmp_path / 'a.mp4'
