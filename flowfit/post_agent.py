@@ -119,6 +119,15 @@ class ChatIn(BaseModel):
     at: Optional[float] = Field(None, ge=0)  # #154: mốc đầu phát lúc gửi tin (agent đặt vị trí ở khung đang xem)
 
 
+def wants_placement(text: str) -> bool:
+    """#154: bộ chọn skill chung (#161) xếp skill placement đứng đầu cho câu này."""
+    try:
+        picks = SS.select(text, 'hau-ky')['picks']
+    except Exception:  # noqa: BLE001 — bộ chọn hỏng: không chặn lượt chat, chỉ không nạp thêm skill
+        return False
+    return bool(picks) and picks[0]['id'] == 'placement'
+
+
 PLACE_TIMEOUT = 120  # một lượt model xem ảnh tìm bbox vật
 
 
@@ -667,8 +676,8 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 ctx, sel['ids'] = plan_context(folder, meta, sel['ids'], text)
             else:
                 ctx = context(folder, meta)
-            if placement.moves(text) or placement.object_ask(text):  # #154: câu nói vị trí mà luật không tự làm được
-                ctx += '\n\n## Đặt vị trí (placement.md)\n' + (SKILLS / 'placement.md').read_text()
+            if wants_placement(text):  # #154: câu nói vị trí mà luật không tự làm được → nạp skill placement
+                ctx += '\n\n## Đặt vị trí (placement.md)\n' + SS.front((SKILLS / 'placement.md').read_text())[1]
             if OVERLAY_ASK.search(text.lower()):
                 ctx += '\n\n' + media_block(library)
             answer = await run_agent(build_prompt(read_chat(edit_id), feedback, round_, ctx), {}, model)

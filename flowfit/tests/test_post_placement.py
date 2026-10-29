@@ -268,3 +268,13 @@ def test_only_clear_placement_sentences_skip_the_model():
     for no in ('nhạc nhỏ lại', 'to hơn', 'thêm chữ rồi dời lên trên', 'dời chữ lên trên và thêm nhạc', 'phụ đề to hơn'):
         assert not placement.only_placement(no), no
     assert placement.object_ask('khoanh vào túi rồi thêm nhạc') is None
+
+
+def test_skill_select_picks_placement_and_agent_loads_it():
+    """#161 bộ chọn chung: câu khoanh / chỉ / dời chọn skill placement (đứng đầu), agent nạp placement.md."""
+    import post_agent
+    import skill_select
+    for q in ('khoanh tròn sản phẩm', 'mũi tên chỉ vào cái túi', 'dời chữ lên trên'):
+        assert skill_select.select(q, 'hau-ky')['picks'][0]['key'] == 'post/placement', q
+        assert post_agent.wants_placement(q)
+    assert not post_agent.wants_placement('thêm nhạc vui')

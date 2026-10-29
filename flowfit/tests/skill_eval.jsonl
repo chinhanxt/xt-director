@@ -99,3 +99,7 @@
 {"text": "ảnh nhân vật xoay đủ góc giữ mặt", "area": "tao-anh", "expect": ["image/sheet"]}
 {"text": "doi mau ao thanh do", "area": "tao-anh", "expect": ["image/edit"]}
 {"text": "banner ngang cho shop", "area": "tao-anh", "expect": ["image/banner"]}
+{"text": "khoanh tròn vào sản phẩm", "area": "hau-ky", "expect": ["post/placement"]}
+{"text": "mũi tên chỉ vào cái túi", "area": "hau-ky", "expect": ["post/placement"]}
+{"text": "dời chữ lên góc trên phải", "area": "hau-ky", "expect": ["post/placement"]}
+{"text": "vong khoanh to hon chut", "area": "hau-ky", "expect": ["post/placement"]}
