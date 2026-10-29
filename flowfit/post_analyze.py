@@ -57,6 +57,8 @@ def spans(path: Path, edit: str, timeout: float = 600) -> list[tuple[float, floa
         r = subprocess.run([sys.executable, '-m', 'auto_editor', str(path), '--edit', edit, '--export', 'v1',
                             '-tb', '100', '-m', '0s', '-o', str(out), '--no-open', '--progress', 'none'],
                            capture_output=True, text=True, timeout=timeout)
+        if r.returncode and 'Timeline is empty' in (r.stderr or r.stdout):
+            return []  # #153: cả clip bị coi là 'không có' (vd video ảnh tĩnh): không đề xuất cắt, không làm hỏng chép lời
         if r.returncode or not out.is_file():
             lines = (r.stderr or r.stdout).strip().splitlines() or ['không rõ lỗi']
             raise RuntimeError(f'auto-editor lỗi ({path.name}): {lines[-1][-300:]}')
@@ -128,18 +130,26 @@ def analyze(paths: list[Path], say: Callable[[str], None] = lambda text: None) -
     return out
 
 
-def analyze_edit(sources: list[Path], srcs: list[str], target: Path, say: Callable[[str], None] = lambda t: None) -> dict:
-    """Phân tích mọi clip của bản dựng, dùng lại kết quả cũ của file chưa đổi; ghi target (analysis.json)."""
+def cache_of(target: Path) -> Path:
+    """#153: lời đã chép dùng chung mọi bản dựng (data/post/_asr/<băm file>.json): chọn lại video đã chép thì hiện ngay."""
+    return target.parent.parent / '_asr'
+
+
+def _known(hashes: list[str], target: Path) -> dict:
     old = json.loads(target.read_text()) if target.is_file() else {'clips': []}
     known = {c['hash']: c for c in old['clips']}
-    hashes = [file_hash(p) for p in sources]
-    todo = list(dict.fromkeys(h for h in hashes if h not in known))
-    if todo:
-        paths = [sources[hashes.index(h)] for h in todo]
-        for h, found in zip(todo, analyze(paths, say)):
-            known[h] = found
-    else:
-        say('Các clip chưa đổi, dùng lại kết quả phân tích cũ.')
+    cache = cache_of(target)
+    for h in hashes:
+        f = cache / f'{h}.json'
+        if h not in known and f.is_file():
+            try:
+                known[h] = json.loads(f.read_text())
+            except (OSError, ValueError):
+                pass
+    return known
+
+
+def _write(srcs: list[str], hashes: list[str], known: dict, target: Path) -> dict:
     result = {'clips': [{'index': i, 'src': src, 'hash': h, 'words': known[h]['words'],
                          'segments': known[h]['segments'], 'cuts': known[h]['cuts']}
                         for i, (src, h) in enumerate(zip(srcs, hashes))]}
@@ -147,6 +157,33 @@ def analyze_edit(sources: list[Path], srcs: list[str], target: Path, say: Callab
     tmp.write_text(json.dumps(result, ensure_ascii=False, indent=1))
     tmp.replace(target)
     return result
+
+
+def reuse(sources: list[Path], srcs: list[str], target: Path) -> dict | None:
+    """Mọi clip đã chép (analysis.json cũ hoặc cache chung): ghi target, trả kết quả; còn clip mới thì None (không chạy
+    Whisper — gọi được ngoài khoá việc nặng)."""
+    hashes = [file_hash(p) for p in sources]
+    known = _known(hashes, target)
+    return _write(srcs, hashes, known, target) if all(h in known for h in hashes) else None
+
+
+def analyze_edit(sources: list[Path], srcs: list[str], target: Path, say: Callable[[str], None] = lambda t: None) -> dict:
+    """Phân tích mọi clip của bản dựng, dùng lại kết quả cũ của file chưa đổi (cả của bản dựng khác); ghi target."""
+    hashes = [file_hash(p) for p in sources]
+    known = _known(hashes, target)
+    todo = list(dict.fromkeys(h for h in hashes if h not in known))
+    if todo:
+        paths = [sources[hashes.index(h)] for h in todo]
+        cache = cache_of(target)
+        cache.mkdir(parents=True, exist_ok=True)
+        for h, found in zip(todo, analyze(paths, say)):
+            known[h] = found
+            tmp = cache / f'{h}.json.tmp'
+            tmp.write_text(json.dumps(found, ensure_ascii=False))
+            tmp.replace(cache / f'{h}.json')
+    else:
+        say('Các clip chưa đổi, dùng lại kết quả phân tích cũ.')
+    return _write(srcs, hashes, known, target)
 
 
 # --- Nhóm chữ phụ đề ---

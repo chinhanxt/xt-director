@@ -19,6 +19,17 @@
     return `${String(mediaDir).replace(/\/$/, "")}/${name}`;
   }
 
+  // #153: ảnh jpg cache (FlowFit /api/post/poster) cho ô Nguồn, avatar bản dựng; nhận URL /v1/media, /flowfit/files hoặc
+  // src của bản dựng (đường dẫn tuyệt đối, /files/…). "" khi không đổi được ra file trên máy.
+  function posterUrl(url, mediaDir) {
+    const u = String(url || "").split("?")[0];
+    let src = "";
+    if (u.startsWith("/v1/media/")) src = mediaDir ? sourcePath(u, mediaDir) : "";
+    else if (u.startsWith("/flowfit/files/")) src = sourcePath(u, mediaDir);
+    else if (u.startsWith("/") && !u.startsWith("//")) src = u;
+    return src ? `/flowfit/api/post/poster?src=${encodeURIComponent(src)}` : "";
+  }
+
   function payload(clips, audio, mediaDir) {
     return {
       clips: clips.map((c, i) => ({
@@ -51,7 +62,7 @@
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { payload, totalSeconds, clock, sourcePath };
+    module.exports = { payload, totalSeconds, clock, sourcePath, posterUrl };
     return;
   }
 
@@ -524,7 +535,7 @@
   }
 
   // post-agent.js (màn agent dựng) dùng chung cách lấy nguồn: luồng, clip của luồng, nhập file.
-  window.PostView = { show, open, state: st, sourcePath, rowsWithClips, rowClips, rowLabel, upload };
+  window.PostView = { show, open, state: st, sourcePath, posterUrl, rowsWithClips, rowClips, rowLabel, upload };
   document.addEventListener("DOMContentLoaded", () => {
     if (!$("#view-post") || !$("#postClipRows")) return;
     bind();

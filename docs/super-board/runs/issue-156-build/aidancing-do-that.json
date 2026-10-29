@@ -1,0 +1,66 @@
+{
+ "results": {
+  "EDIT_IMAGE": {
+   "ok": true,
+   "seconds": 50.5,
+   "job": "dc4718bfc051474baa26046ae082bb2a",
+   "url": "https://image.aidancing.net/files/6387233"
+  },
+  "OUTFIT_SWAP": {
+   "ok": true,
+   "seconds": 49.0,
+   "job": "015ead0b0a6949aa9bda36ff3af3bd3e",
+   "url": "https://image.aidancing.net/files/6387318"
+  }
+ },
+ "http": [
+  {
+   "req": "POST https://image.aidancing.net/jobs",
+   "cookie": ""
+  },
+  {
+   "res": "200 https://image.aidancing.net/jobs",
+   "set-cookie": [
+    "AIF_UID=<ẩn>; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax"
+   ],
+   "ct": "application/json"
+  },
+  {
+   "req": "GET https://image.aidancing.net/jobs?type=EDIT_IMAGE",
+   "cookie": "AIF_UID=<ẩn>"
+  },
+  {
+   "res": "200 https://image.aidancing.net/jobs?type=EDIT_IMAGE",
+   "set-cookie": [],
+   "ct": "application/json"
+  },
+  {
+   "req": "GET https://image.aidancing.net/files/6387233",
+   "cookie": "AIF_UID=<ẩn>"
+  },
+  {
+   "res": "200 https://image.aidancing.net/files/6387233",
+   "set-cookie": [],
+   "ct": "image/png"
+  },
+  {
+   "req": "GET https://image.aidancing.net/jobs?type=OUTFIT_SWAP",
+   "cookie": "AIF_UID=<ẩn>"
+  },
+  {
+   "res": "200 https://image.aidancing.net/jobs?type=OUTFIT_SWAP",
+   "set-cookie": [],
+   "ct": "application/json"
+  },
+  {
+   "req": "GET https://image.aidancing.net/files/6387318",
+   "cookie": "AIF_UID=<ẩn>"
+  },
+  {
+   "res": "200 https://image.aidancing.net/files/6387318",
+   "set-cookie": [],
+   "ct": "image/png"
+  }
+ ],
+ "ghi_chu": "Không đăng nhập: lượt POST /jobs đầu tiên web tự đặt cookie khách AIF_UID (ẩn danh, 1 năm); GET /jobs?type=… lọc theo cookie đó nên một client giữ cookie cho cả lượt. Ảnh ra PNG 528×960 (vào 536×960), không thấy watermark."
+}

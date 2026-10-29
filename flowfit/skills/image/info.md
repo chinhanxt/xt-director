@@ -1,7 +1,7 @@
 ---
 id: info
-name: Infographic tính năng
-group: quang-cao
+name: Thông tin SP
+group: video-qc
 aspect: 1:1
 needs: prod:1
 optional:

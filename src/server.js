@@ -168,6 +168,7 @@ class MuseServer {
           flowfitDir: (ff && ff.flowfitDir) || path.join(this.rootDir, "flowfit"),
           dataDir: path.join(this.dataDir, "flowfit"),
           log: (msg, level) => this.engine.log && this.engine.log(msg, level),
+          museUrl: () => this.baseUrl, // #156: tạo ảnh bằng Muse gọi ngược /v1/images/edits của server này
         })
       : null;
     this.flowfitReady = Promise.resolve(false);
@@ -1599,6 +1600,7 @@ Yêu cầu bắt buộc:
       let prompt = "";
       let model = "muse-image";
       let responseFormat = "url";
+      let aspectRatio = ""; // #156: tab Tạo ảnh gửi tỉ lệ; không gửi thì engine giữ mặc định
       const referenceImages = [];
 
       if (ct.includes("multipart/form-data")) {
@@ -1609,6 +1611,7 @@ Yêu cầu bắt buộc:
         prompt = fields.prompt || "";
         model = fields.model || "muse-image";
         responseFormat = fields.response_format || "url";
+        aspectRatio = fields.aspect_ratio || "";
         for (const f of files) {
           referenceImages.push({ b64: f.b64, mime: f.mime, name: f.filename });
         }
@@ -1617,6 +1620,7 @@ Yêu cầu bắt buộc:
         prompt = body.prompt || "";
         model = body.model || "muse-image";
         responseFormat = body.response_format || "url";
+        aspectRatio = body.aspect_ratio || "";
         if (Array.isArray(body.images)) {
           for (const item of body.images) {
             if (typeof item === "string") {
@@ -1634,6 +1638,7 @@ Yêu cầu bắt buộc:
           prompt,
           model,
           referenceImages,
+          ...(aspectRatio ? { aspectRatio } : {}),
         });
         return this._sendJson(res, 200, {
           created: Math.floor(Date.now() / 1000),

@@ -1,7 +1,7 @@
 ---
 id: frame
-name: Khung đầu cho clip
-group: video
+name: Khung đầu
+group: video-qc
 aspect: 9:16
 needs: char:1
 optional: outfit:3, prod:2, bg:1
