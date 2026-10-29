@@ -1,6 +1,12 @@
 ---
-name: placement
-summary: Đặt vị trí / cỡ / độ xoay cho hiệu ứng, chữ, lớp chồng bằng `box`; khoanh / chỉ vật theo bbox từ model xem ảnh.
+id: placement
+name: Đặt vị trí, cỡ, xoay trên khung
+area: hau-ky
+description: Đặt vị trí / cỡ / độ xoay của hiệu ứng, chữ, lớp chồng bằng box trong vùng an toàn 9:16; khoanh hoặc chỉ mũi tên vào vật theo bbox model xem ảnh. Dùng khi người dùng nói dời, to nhỏ, góc, khoanh vào, chỉ vào một vật.
+triggers: dời chữ, góc trên phải, góc dưới trái, to hơn, nhỏ lại, khoanh vào, khoanh tròn, mũi tên chỉ vào, làm nổi, đặt vị trí, move text, circle the product
+inputs: edit.json (fx, texts, overlays), mốc đầu phát, khung hình ở mốc đó khi cần tìm vật
+outputs: fx.add / fx.update / text.update / overlay.update có box {x, y, w, h, rot}
+examples: dời chữ lên trên | khoanh tròn vào sản phẩm | mũi tên chỉ vào cái túi | tem sang góc trên phải | vong khoanh to hon chut
 ---
 # ĐẶT VỊ TRÍ TRÊN KHUNG 9:16 (#154)
 
