@@ -272,7 +272,7 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
         edit, items, ms = h.load(edit_id), SR.recipes(), {}
         analysis = json.loads((h.folder(edit_id) / 'analysis.json').read_text())
         t = time.perf_counter()
-        forced = SR.hard_rules(analysis, edit.meta, edit.caption_style)
+        forced = SR.hard_rules(analysis, edit.meta, edit.caption_style, clips=len(edit.clips))
         ms['rules'], t = round((time.perf_counter() - t) * 1000, 1), time.perf_counter()
         near, skipped = [], False
         try:

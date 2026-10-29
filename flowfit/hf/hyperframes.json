@@ -19,6 +19,21 @@
       "name": "organic-light-leak-overlay",
       "type": "hyperframes:block",
       "target": "compositions/organic-light-leak-overlay.html"
+    },
+    {
+      "name": "fade-through",
+      "type": "hyperframes:component",
+      "target": "compositions/components/fade-through.html"
+    },
+    {
+      "name": "whip-pan-cut",
+      "type": "hyperframes:component",
+      "target": "compositions/components/whip-pan-cut.html"
+    },
+    {
+      "name": "iris-reveal",
+      "type": "hyperframes:component",
+      "target": "compositions/components/iris-reveal.html"
     }
   ]
 }

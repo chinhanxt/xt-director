@@ -95,7 +95,8 @@ Bộ này đi cùng bộ skill Đạo diễn (`flowfit/skills/`): clip đã đư
 | Mẫu study, ghi chú giấy | Giấy xé / nét vẽ phủ | `torn-paper-rip`, `hw-scribble-transition`, `paper-collage-reveal` |
 | Sale năng lượng cao | Glitch / tách màu ngắn, tối đa 1 lần | `chromatic-aberration-wipe`, `glitch` |
 
-- Tối đa 2 chuyển cảnh shader (khối `glitch`, `light-leak`, `cross-warp-morph`, `whip-pan`, `cinematic-zoom`…) mỗi video: render chậm trên Linux không GPU, và nhìn rẻ khi lạm dụng. Tối đa 3–4 kiểu nối khác nhau trong một video; ít nhất một nửa số chỗ nối là cắt thẳng hoặc nối liền.
+- Kiểu nối thật của bản dựng (#120, `recipes/R-trans-chon-kieu.md`): `join.set type` = `cut`, `lien`, `fade`, `blur`, `fade-through`, `flash`, `light-leak`, `whip`, `iris`, `zoom`, kèm `dur`, `audio_lead`, `audio_lag`. Không chỉ định = `fade` 0,3 s; mọi chỗ nối có crossfade tiếng 0,2 s. Không quá 2 lần liền cùng một kiểu, `zoom` tối đa 1 lần mỗi video (server trả 422).
+- Tối đa 3–4 kiểu nối khác nhau trong một video; kiểu có hiệu ứng (`flash`, `light-leak`, `whip`, `iris`, `zoom`) tối đa 2–3 lần mỗi video, nhìn rẻ khi lạm dụng.
 - Không hoà (crossfade) giữa hai clip `continue` — sẽ thấy người "ma" chồng lên nhau. Không `flash-through-white` làm mặc định.
 
 ## 8. Âm thanh (theo `audio_bed.py`)

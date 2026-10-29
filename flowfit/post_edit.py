@@ -16,6 +16,7 @@ Render: bản dựng có phụ đề / chữ / hiệu ứng đi qua HyperFrames 
   cho bản nháp 540×960. Sự kiện render có progress, stage và frame (khung vừa render, /files/...).
 """
 import asyncio
+import itertools
 import json
 import re
 import time
@@ -26,10 +27,20 @@ from typing import Annotated, Any, Callable, Literal, Optional, Union
 
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_serializer
 
 MIN_KEEP = 0.2  # giống post_render: clip sau khi cắt còn ít nhất chừng này giây
-JOIN_TO_RENDER = {'cut': 'cut', 'fade': 'fade', 'lien': 'trim'}  # tên trong edit.json → tên của render()
+# Kiểu nối (#120). cut / lien: không chồng hình. Các kiểu còn lại chồng hai clip `dur` giây (mặc định ở JOIN_DUR);
+# fade vẽ được bằng ffmpeg, kiểu khác vẽ ở HyperFrames trên lớp clip (post_hf.clip_layer), xem trước y như bản xuất.
+JoinType = Literal['cut', 'fade', 'lien', 'blur', 'fade-through', 'flash', 'light-leak', 'whip', 'iris', 'zoom']
+JOIN_DUR = {'fade': 0.25, 'blur': 0.35, 'fade-through': 0.5, 'flash': 0.4, 'light-leak': 0.6, 'whip': 0.3, 'iris': 0.5,
+            'zoom': 0.5}  # fade không ghi dur = 0,25 s như bản dựng cũ
+HF_JOINS = frozenset(JOIN_DUR) - {'fade'}  # kiểu nối cần lớp clip HyperFrames
+SMOOTH = 'fade'  # kiểu nối mặc định khi không ai chỉ định (chinhan 29/10: không cắt cứng)
+SMOOTH_DUR = 0.3
+SMOOTH_ALT = 'blur'  # thay khi mặc định sẽ lặp quá 2 lần liền (rồi tới fade-through)
+AUDIO_XFADE = 0.2  # crossfade tiếng ở mọi chỗ nối (giây)
+JOIN_TO_RENDER = {'cut': 'cut', 'fade': 'fade', 'lien': 'trim', **{t: 'fade' for t in HF_JOINS}}  # edit.json → render()
 ID = re.compile(r'^[0-9a-f]{10}$')
 
 
@@ -47,7 +58,20 @@ class Clip(Model):
 
 
 class Join(Model):
-    type: Literal['cut', 'fade', 'lien'] = 'cut'
+    type: JoinType = 'cut'
+    dur: Optional[float] = Field(None, ge=0.2, le=0.8)  # chồng hình (giây); None = JOIN_DUR của kiểu
+    audio_lead: float = Field(0.0, ge=0, le=1.5)  # J-cut: tiếng clip sau vào trước hình chừng này giây
+    audio_lag: float = Field(0.0, ge=0, le=1.5)  # L-cut: tiếng clip trước kéo dài sang clip sau
+
+    @model_serializer(mode='wrap')
+    def _short(self, handler):  # chỉ ghi trường khác mặc định: bản dựng cũ vẫn là {"type": "cut"}
+        out = handler(self)
+        return {k: v for k, v in out.items() if k == 'type' or v not in (None, 0, 0.0)}
+
+
+def overlap(j: Join) -> float:
+    """Thời gian hai clip chồng hình ở chỗ nối j (0 với cut / lien)."""
+    return 0.0 if j.type in ('cut', 'lien') else float(j.dur if j.dur is not None else JOIN_DUR[j.type])
 
 
 class Word(Model):
@@ -144,7 +168,10 @@ class ClipRemove(Op):
 class JoinSet(Op):
     op: Literal['join.set']
     index: int
-    type: Literal['cut', 'fade', 'lien']
+    type: JoinType
+    dur: Optional[float] = Field(None, ge=0.2, le=0.8)
+    audio_lead: float = Field(0.0, ge=0, le=1.5)
+    audio_lag: float = Field(0.0, ge=0, le=1.5)
 
 
 class CaptionSet(Op):
@@ -287,7 +314,29 @@ def starts(edit: Edit) -> list[float]:
     """Thời điểm mỗi clip bắt đầu trên video ghép."""
     from post_render import timeline
     joins = ['cut'] + [JOIN_TO_RENDER[j.type] for j in edit.joins]
-    return timeline([c.out - c.in_ for c in edit.clips], joins)
+    return timeline([c.out - c.in_ for c in edit.clips], joins, [0.0] + [overlap(j) for j in edit.joins])
+
+
+def smooth_join(joins: list[Join], at: int) -> Join:
+    """Kiểu nối mặc định cho chỗ nối mới ở vị trí at: mờ chéo 0,3 s; đổi sang mờ nhoè nếu sẽ lặp quá 2 lần liền."""
+    def run(t: str) -> int:
+        same = lambda j: j.type == t  # noqa: E731
+        return len(list(itertools.takewhile(same, reversed(joins[:at])))) + len(list(itertools.takewhile(same, joins[at:])))
+    t = next(t for t in (SMOOTH, SMOOTH_ALT, 'fade-through') if run(t) < 2)
+    return Join(type=t, dur=SMOOTH_DUR if t == SMOOTH else None)
+
+
+def join_rule_error(joins: list[Join], at: int) -> str:
+    """Luật chọn kiểu nối (R-trans-chon-kieu) cho chỗ nối at: một kiểu chuyển cảnh không quá 2 lần liền, zoom tối đa
+    1 lần mỗi video (chinhan ghét zoom ra vào lặp). cut / lien không tính. Trả câu lỗi hoặc ''."""
+    types = [j.type for j in joins]
+    t = types[at]
+    if t == 'zoom' and types.count('zoom') > 1:
+        return 'zoom tối đa 1 lần mỗi video, chọn kiểu khác (fade, blur, light-leak…)'
+    for i in range(max(at - 2, 0), min(at, len(types) - 3) + 1):
+        if t not in ('cut', 'lien') and types[i] == types[i + 1] == types[i + 2] == t:
+            return f'kiểu {t} lặp quá 2 lần liền (chỗ nối {i}–{i + 2}), đổi một chỗ sang kiểu khác'
+    return ''
 
 
 def words_on_timeline(edit: Edit, analysis: dict) -> list[Word]:
@@ -381,7 +430,8 @@ def apply(edit: Edit, op: Op) -> Edit:
         if not 0 <= at <= len(e.clips):
             raise OpError(f'clip.add: không có vị trí {at}')
         if e.clips:
-            e.joins.insert(min(at, len(e.joins)), Join())
+            pos = min(at, len(e.joins))
+            e.joins.insert(pos, smooth_join(e.joins, pos))
         e.clips.insert(at, c)
     elif isinstance(op, ClipTrim):
         c = pick(e.clips, op.index, 'clip.trim')
@@ -407,7 +457,10 @@ def apply(edit: Edit, op: Op) -> Edit:
         if e.joins:
             e.joins.pop(max(op.index - 1, 0))
     elif isinstance(op, JoinSet):
-        pick(e.joins, op.index, 'join.set').type = op.type
+        pick(e.joins, op.index, 'join.set')
+        e.joins[op.index] = Join(**op.model_dump(exclude={'op', 'index'}))
+        if err := join_rule_error(e.joins, op.index):
+            raise OpError(f'join.set: {err}')
     elif isinstance(op, CaptionSet):
         for cap in op.captions:
             check_span(cap.t0, cap.t1, 'caption.set')
@@ -598,6 +651,9 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                 op = measured(op, edit)
                 if isinstance(op, ClipTrim):
                     speech_guard(op, pick(edit.clips, op.index, 'clip.trim'), words_of(edit_id))
+                elif isinstance(op, ClipAdd) and (op.in_ or op.out is not None):  # #120: mép nối không giữa chữ
+                    speech_guard(ClipTrim(op='clip.trim', index=0, in_=op.in_ or None, out=op.out),
+                                 Clip(src=op.src, in_=op.in_, out=op.out or op.dur, dur=op.dur), words_of(edit_id))
                 edit = apply(edit, op)
                 effective.append(op)
             edit.rev += 1

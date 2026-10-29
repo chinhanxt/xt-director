@@ -20,10 +20,9 @@ cost: vừa
 
 ## Các bước
 ```json
-{"op": "join.set", "index": <i>, "type": "cut"}
-{"op": "fx.add", "t0": <T_noi>, "t1": <T_noi + 0.25>, "block": "custom:split-audio", "params": {"join": <i>, "lead": -0.25}}
+{"op": "join.set", "index": <i>, "type": "cut", "audio_lag": 0.25}
 ```
-- `lead` < 0: tiếng clip i kéo dài thêm `|lead|` giây sau khi hình đã sang clip i+1 (cần còn ≥ `|lead|` giây sau `out` của clip i trong file gốc).
+- `audio_lag` (0–1,5 s): tiếng clip i kéo dài thêm chừng đó giây sau khi hình đã sang clip i+1 (#120; cần còn phần dư sau `out` của clip i trong file gốc, tối đa 1,2 s — thiếu thì bản xuất tự thu lại).
 - Tiếng clip i+1 trong đoạn chồng: vào dần từ 0 trong `|lead|` giây (thường chỉ là tiếng nền).
 
 ## Số liệu

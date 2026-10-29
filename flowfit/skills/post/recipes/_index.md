@@ -61,6 +61,7 @@ Thứ tự ưu tiên khi mâu thuẫn vẫn như `../_base.md`: tin nhắn mới
 |---|---|
 | Footage có cả trạng thái trước và sau của đồ vật | R-trans-split-before-after |
 | Chỉ có một trạng thái, muốn chia đôi trước/sau | không làm (R-trans-split-before-after) |
+| Bản dựng nhiều clip: chọn kiểu nối từng chỗ, J/L-cut | R-trans-chon-kieu |
 | Đổi bối cảnh / đổi món, không nối liền được | R-trans-whip-change |
 | Đổi đồ trên khung che, khớp chưa sạch | R-trans-outfit-flash |
 | Lộ món sau mở hộp / lộ kết quả | R-trans-iris-reveal |
@@ -139,7 +140,7 @@ Thứ tự ưu tiên khi mâu thuẫn vẫn như `../_base.md`: tin nhắn mới
 - **pace:** R-pace-rule-of-six · R-pace-beat-length · R-pace-fit-length · R-pace-music-cut · R-pace-speed-ramp-twirl
 - **retention:** R-hook-text · R-hook-result-first · R-retention-pattern-interrupt · R-broll-detail · R-retention-open-loop · R-loop-seamless · R-fx-light-sweep · R-fx-spotlight · R-cta-gio-hang · R-cta-luu-lai · R-cta-binh-luan
 - **text:** R-text-keyword-caption · R-text-arrow-product · R-text-label-detail · R-text-freeze-label · R-text-price-card · R-text-checklist
-- **transition:** R-trans-split-before-after · R-trans-whip-change · R-trans-outfit-flash · R-trans-iris-reveal
+- **transition:** R-trans-chon-kieu · R-trans-split-before-after · R-trans-whip-change · R-trans-outfit-flash · R-trans-iris-reveal
 - **color:** R-color-wb-skin · R-color-product-true · R-color-contrast-soft · R-color-dark-clip · R-color-match-clips
 - **fix:** R-fix-deflicker · R-fix-bad-frames · R-fix-crop-foreign · R-fix-still-frame · R-fix-caption-cover
 - **sfx:** R-sfx-whoosh-transition · R-sfx-pop-label · R-sfx-riser-reveal · R-sfx-impact-hook · R-sfx-room-tone

@@ -1,0 +1,112 @@
+{
+ "cut": {
+  "render_s": 9.4,
+  "duration": 5.0,
+  "expected": 5.0,
+  "join_t": 2.5,
+  "overlap": 0.0,
+  "rms_min_join_db": -55.900001525878906,
+  "rms_median_db": -20.100000381469727,
+  "max_step_join": 0.0846,
+  "p9999_step_all": 0.1268
+ },
+ "fade": {
+  "render_s": 10.4,
+  "duration": 4.75,
+  "expected": 4.75,
+  "join_t": 2.25,
+  "overlap": 0.25,
+  "rms_min_join_db": -54.900001525878906,
+  "rms_median_db": -20.0,
+  "max_step_join": 0.1151,
+  "p9999_step_all": 0.1276
+ },
+ "blur": {
+  "render_s": 25.4,
+  "duration": 4.65,
+  "expected": 4.65,
+  "join_t": 2.15,
+  "overlap": 0.35,
+  "rms_min_join_db": -43.70000076293945,
+  "rms_median_db": -18.899999618530273,
+  "max_step_join": 0.1291,
+  "p9999_step_all": 0.1321
+ },
+ "fade-through": {
+  "render_s": 26.5,
+  "duration": 4.48,
+  "expected": 4.5,
+  "join_t": 2.0,
+  "overlap": 0.5,
+  "rms_min_join_db": -29.0,
+  "rms_median_db": -19.0,
+  "max_step_join": 0.1445,
+  "p9999_step_all": 0.1334
+ },
+ "light-leak": {
+  "render_s": 27.5,
+  "duration": 4.416,
+  "expected": 4.4,
+  "join_t": 1.9,
+  "overlap": 0.6,
+  "rms_min_join_db": -54.099998474121094,
+  "rms_median_db": -18.899999618530273,
+  "max_step_join": 0.1472,
+  "p9999_step_all": 0.1352
+ },
+ "flash": {
+  "render_s": 27.5,
+  "duration": 4.565,
+  "expected": 4.6,
+  "join_t": 2.1,
+  "overlap": 0.4,
+  "rms_min_join_db": -43.599998474121094,
+  "rms_median_db": -19.0,
+  "max_step_join": 0.1291,
+  "p9999_step_all": 0.1325
+ },
+ "whip": {
+  "render_s": 26.5,
+  "duration": 4.693,
+  "expected": 4.7,
+  "join_t": 2.2,
+  "overlap": 0.3,
+  "rms_min_join_db": -43.599998474121094,
+  "rms_median_db": -19.100000381469727,
+  "max_step_join": 0.1291,
+  "p9999_step_all": 0.132
+ },
+ "iris": {
+  "render_s": 26.4,
+  "duration": 4.48,
+  "expected": 4.5,
+  "join_t": 2.0,
+  "overlap": 0.5,
+  "rms_min_join_db": -29.0,
+  "rms_median_db": -19.0,
+  "max_step_join": 0.1445,
+  "p9999_step_all": 0.1334
+ },
+ "zoom": {
+  "render_s": 25.4,
+  "duration": 4.48,
+  "expected": 4.5,
+  "join_t": 2.0,
+  "overlap": 0.5,
+  "rms_min_join_db": -29.0,
+  "rms_median_db": -19.0,
+  "max_step_join": 0.1445,
+  "p9999_step_all": 0.1334
+ },
+ "jcut": {
+  "render_s": 9.3,
+  "duration": 5.0,
+  "expected": 5.0,
+  "join_t": 2.5,
+  "overlap": 0.0,
+  "rms_min_join_db": -55.900001525878906,
+  "rms_median_db": -20.600000381469727,
+  "max_step_join": 0.1083,
+  "p9999_step_all": 0.143
+ }
+}

@@ -163,7 +163,7 @@ def test_other_ops_move_split_remove_update_fx_audio(api, clips):
     r = client.post('/api/post/edits', json={'clips': [{'src': str(a)}, {'src': str(b), 'in': 1}]})
     assert r.status_code == 200, r.text
     eid = r.json()['id']
-    assert r.json()['joins'] == [{'type': 'cut'}]
+    assert r.json()['joins'] == [{'type': 'fade', 'dur': 0.3}]  # #120: không chỉ định = mờ chéo 0,3 s, không cắt cứng
     ops = [
         {'op': 'clip.move', 'index': 1, 'to': 0},
         {'op': 'clip.split', 'index': 0, 't': 2.0},

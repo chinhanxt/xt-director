@@ -235,7 +235,7 @@ async function main() {
       assert.ok(s.runtime, "runtime HyperFrames có trong iframe");
       assert.ok(s.fonts.some((f) => /Be Vietnam Pro/.test(f)), JSON.stringify(s.fonts));
       assert.strictEqual(s.w, 540);
-      assert.ok(Math.abs(s.dur - 5) < 0.05, `độ dài ${s.dur}`);
+      assert.ok(Math.abs(s.dur - (5 - 0.3)) < 0.05, `độ dài ${s.dur}`); // #120: nối mặc định mờ chéo chồng 0,3 s
       const ext = requests.filter((u) => !u.startsWith(base) && !u.startsWith("data:") && !u.startsWith("blob:"));
       assert.deepStrictEqual(ext, [], "không request ra ngoài (CDN)");
       assert.ok(requests.some((u) => /\/preview\/assets\/hyperframe\.runtime\.js$/.test(u)) && requests.some((u) => /\/preview\/clips\/0-/.test(u)));
@@ -295,6 +295,25 @@ async function main() {
       await waitFor(`[...document.querySelectorAll('#toastContainer .toast')].some(t=>/Đang xuất MP4/.test(t.textContent))`, 5000);
       assert.deepStrictEqual(exports, [{ url: `${base}/flowfit/api/post/edits/${id}/render`, method: "POST", postData: "" }]);
       assert.strictEqual(await ev(`return window.PostAgent.state.exportJob`), "xuat000001");
+    });
+
+    await check("#120 kiểu nối iris: xem trước chạy tween trên clip sau (clip-path mở dần), không cần shader", async () => {
+      await api("POST", `/flowfit/api/post/edits/${id}/ops`, { ops: [{ op: "join.set", index: 0, type: "iris" }], by: "agent" });
+      await waitFor(`${P}.ready && ${inner("#clip-1")}?.style && ${TL}.edit?.joins?.[0]?.type==='iris'`, 8000);
+      const mid = 2.5 - 0.5 + 0.25; // clip 2 vào ở 2,0 s, iris 0,5 s
+      await ev(`window.PostTimeline.seek(${mid})`);
+      await waitFor(`Math.abs(${P}.currentTime-${mid})<=1/24`);
+      await sleep(600);
+      const s = await ev(`const d=${P}.iframeElement.contentDocument, v=d.querySelector('#clip-1');
+        return {clip:getComputedStyle(v).clipPath, shader:${P}.getAttribute('shader-loading'), dur:${P}.duration}`);
+      notes.push(`iris giữa chỗ nối: ${JSON.stringify(s)}`);
+      const r = parseFloat((/circle\(([\d.]+)%/.exec(s.clip) || [])[1]);
+      assert.ok(r > 10 && r < 65, `bán kính iris ${s.clip}`);
+      assert.ok(Math.abs(s.dur - (5 - 0.5)) < 0.05, `độ dài ${s.dur}`);
+      if (OUT) {
+        const { data } = await send("Page.captureScreenshot", { format: "png" });
+        fs.writeFileSync(path.join(OUT, "120-xem-truoc-iris.png"), Buffer.from(data, "base64"));
+      }
     });
 
     if (OUT) {

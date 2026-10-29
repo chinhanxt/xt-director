@@ -18,11 +18,10 @@ cost: vừa
 
 ## Các bước
 ```json
-{"op": "join.set", "index": <i>, "type": "cut"}
-{"op": "fx.add", "t0": <T_noi>, "t1": <T_noi + 0.45>, "block": "iris-reveal", "params": {"cx": <x_san_pham>, "cy": <y_san_pham>}}
+{"op": "join.set", "index": <i>, "type": "iris", "dur": 0.5}
 {"op": "fx.add", "t0": <T_noi - 2.0>, "t1": <T_noi>, "block": "custom:sfx", "params": {"sfx": "riser-short-2s", "rel_voice_db": -16}}
 ```
-- Tâm vòng mở = tâm sản phẩm ở khung đầu clip sau.
+- Vòng mở từ giữa khung (`join.set type=iris`); đặt sản phẩm clip sau ở giữa khung.
 - Riser (tuỳ chọn, xem R-sfx-riser-reveal) kết thúc đúng lúc iris bắt đầu mở.
 
 ## Số liệu
