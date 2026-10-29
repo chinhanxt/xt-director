@@ -245,6 +245,7 @@
       if (!isBusyOrDone) {
         r.prompt = fixedVidPrompt;
         delete r.clipPlan; // prompt cố định thay storyboard cũ
+        delete r.sensitive;
         r.aspectRatio = aspectRatio;
         r.duration = duration;
         r.quality = quality;
@@ -302,6 +303,7 @@
       if (r.status !== "running" && !activeClientRowIds.has(r.id) && r.status !== "done") {
         r.prompt = fixedVidPrompt;
         delete r.clipPlan; // prompt cố định thay storyboard cũ
+        delete r.sensitive;
         r.aspectRatio = aspectRatio;
         r.duration = duration;
         r.quality = quality;
@@ -418,7 +420,7 @@
 
   // Đạo diễn AI: chạy 1 luồng theo storyboard. Dùng lại luồng của ảnh SP đã viết storyboard nếu còn rảnh,
   // không thì thêm luồng mới mang ảnh SP đó, rồi gửi clipPlan (mỗi clip một prompt + thoại).
-  function runPlannedRow({ prompt, clipPlan, duration, productRowId }) {
+  function runPlannedRow({ prompt, clipPlan, duration, productRowId, sensitive }) {
     const free = (r) => r.status !== "running" && r.status !== "done" && !activeClientRowIds.has(r.id);
     const source = state.batchRows.find((r) => r.id === productRowId);
     let row = source && free(source) ? source : null;
@@ -435,6 +437,8 @@
       quality: $("#bulkQualitySelect")?.value || "4K",
       accountId: $("#bulkAccountSelect")?.value || "",
     });
+    if (sensitive) row.sensitive = true; // Chế độ nhạy cảm (#122) lúc viết storyboard, lưu theo luồng
+    else delete row.sensitive;
     if (state.bulkCharacterImage) row.characterImage = { ...state.bulkCharacterImage };
     renderProductChips();
     saveBatchRows();

@@ -65,6 +65,15 @@ def base_handbook() -> str:
     return (SKILLS_DIR / "_base.md").read_text() + "\n\n" + craft
 
 
+def sensitive_handbook() -> str:
+    """Chế độ nhạy cảm (18+, #122): luật theo nhóm sản phẩm, chỉ nạp khi user tích."""
+    return (SKILLS_DIR / "_sensitive.md").read_text()
+
+
+def handbook(sensitive: bool = False) -> str:
+    return base_handbook() + ("\n\n---\n\n" + sensitive_handbook() if sensitive else "")
+
+
 def qc_rubric() -> str:
     return (SKILLS_DIR / "_qc.md").read_text()
 
@@ -221,14 +230,15 @@ STORYBOARD_SPEC = """{
 
 
 def build_director_prompt(skill: dict, user_prompt: str, manifest: list[tuple[str, str]], n_scenes: int,
-                          duration: int, aspect: str, product_name: str) -> str:
+                          duration: int, aspect: str, product_name: str, sensitive: bool = False) -> str:
     """manifest: [(tên file hoặc "", vai trò)] theo đúng thứ tự reference image 1..N."""
     budget = syllable_budget(duration)
     refs = "\n".join(
         f"- reference image {i + 1} = {role}: " + (f"file `{name}`" if name else
                                                   "CHƯA CÓ ẢNH — sẽ được tạo từ `kol_bible` của bạn, hãy thiết kế KOL thật cụ thể, hợp chủ đề, người Việt Nam")
         for i, (name, role) in enumerate(manifest))
-    return f"""{base_handbook()}
+    spec = STORYBOARD_SPEC.replace("{\n", "{\n" + SENSITIVE_SPEC, 1) if sensitive else STORYBOARD_SPEC
+    return f"""{handbook(sensitive)}
 
 ---
 
@@ -252,22 +262,45 @@ Thông số video:
 - Mỗi cảnh là 1 clip video riêng, nối từ khung cuối clip trước (không có ảnh khung đầu riêng). Trong video_prompt, gọi ảnh theo đúng số ở trên.
 
 Trả về DUY NHẤT một khối ```json theo đúng cấu trúc sau (không giải thích thêm):
-{STORYBOARD_SPEC}
+{spec}
 """
 
 
-# Từ làm Muse từ chối tạo clip (sổ tay mục 9b): đạo diễn phải viết lại theo kiểu catalog trung tính.
+# Chế độ nhạy cảm (#122): từ làm Muse từ chối tạo clip. Chỉ kiểm khi user bật cờ: bộ chung + bộ của nhóm sản phẩm
+# đạo diễn chọn (`sensitive_group`). Tắt cờ thì không kiểm gì, tránh chặn nhầm "nude lipstick", "see-through bottle".
 REFUSAL_WORDS = re.compile(
-    r"\b(sexy|seductive(ly)?|sensual(ly)?|provocative(ly)?|revealing|skimpy|cleavage|curves|curvy|busty|steamy|"
-    r"hot body|lingerie model|wet look|see-through|nude|naked|bare skin|thong|erotic|alluring|flirt(y|atious|ing)?)\b",
+    r"\b(sexy|seductive(ly)?|sensual(ly)?|provocative(ly)?|cleavage|erotic|busty|naked|bare skin|lingerie model|wet look)\b",
     re.IGNORECASE)
 
+GROUP_WORDS = {
+    "swimwear": r"nude|see-through|thong|curves|curvy|revealing|skimpy|steamy|hot body|alluring|flirt(y|atious|ing)?",
+    "cosmetics": r"before[- ](and|&)[- ]after|before/after|cures?|heals?|whiten(s|ing)?|acne[- ]free|wrinkle[- ]free|"
+                 r"weight loss|fat[- ]burning|slimming",
+    "health": r"doctor|lab coat|clinic|hospital|syringe|needle|injection|blood|wound|cures?|guaranteed",
+    "alcohol": r"drinking|drunk|sips?|sipping|smoking|smokes?|vaping|inhal(e|es|ing)|exhal(e|es|ing)|puffs?",
+    "blades": r"stab(s|bing)?|attack(s|ing)?|threaten(s|ing)?|weapon|fight(s|ing)?|blood|aims? (the )?(knife|blade)",
+    "kids": r"child model|adult pose|pageant|makeup on (a )?child",
+    "real_people": r"celebrity|famous|look-?alike|endorsed by|as seen on",
+    "adult": r"vibrator|dildo|sex toy|masturbat\w*|orgasm|in use|intimate area",
+}
+GROUP_REFUSAL = {g: re.compile(rf"\b({w})\b", re.IGNORECASE) for g, w in GROUP_WORDS.items()}
+SENSITIVE_GROUPS = (*GROUP_WORDS, "none")
 
-def refusal_words(*texts: str) -> list[str]:
-    return sorted({m.group(0).lower() for t in texts for m in REFUSAL_WORDS.finditer(t or "")})
+SENSITIVE_SPEC = ('  "sensitive_group": "nhóm sản phẩm theo luật Chế độ nhạy cảm: '
+                  + " | ".join(SENSITIVE_GROUPS) + '",\n')
 
 
-def validate_storyboard(sb: dict, n_scenes: int, duration: int, allow_match_cut: bool) -> list[str]:
+def refusal_words(*texts: str, group: str | None = None) -> list[str]:
+    pats = [REFUSAL_WORDS] + ([GROUP_REFUSAL[group]] if group in GROUP_REFUSAL else [])
+    return sorted({m.group(0).lower() for t in texts for p in pats for m in p.finditer(t or "")})
+
+
+def refusal_hint(group: str | None) -> str:
+    return f"viết lại theo luật nhóm {group or 'none'} trong Chế độ nhạy cảm"
+
+
+def validate_storyboard(sb: dict, n_scenes: int, duration: int, allow_match_cut: bool,
+                        sensitive: bool = False) -> list[str]:
     if not isinstance(sb, dict):
         return ["phải trả một object JSON có kol_bible, product_bible, scenes"]
     errs = []
@@ -277,9 +310,11 @@ def validate_storyboard(sb: dict, n_scenes: int, duration: int, allow_match_cut:
     scenes = sb.get("scenes") or []
     if not isinstance(scenes, list):
         return errs + ["'scenes' phải là danh sách cảnh"]
-    bad = refusal_words(str(sb.get("kol_bible") or ""), str(sb.get("product_bible") or ""))
-    if bad:
-        errs.append(f"kol_bible/product_bible có từ khiến Muse từ chối: {', '.join(bad)} — viết lại kiểu catalog trung tính (mục 9b)")
+    group = sb.get("sensitive_group")
+    if sensitive and group not in SENSITIVE_GROUPS:
+        errs.append(f"sensitive_group phải là một trong: {', '.join(SENSITIVE_GROUPS)}")
+    if sensitive and (bad := refusal_words(str(sb.get("kol_bible") or ""), str(sb.get("product_bible") or ""), group=group)):
+        errs.append(f"kol_bible/product_bible có từ khiến Muse từ chối: {', '.join(bad)} — {refusal_hint(group)}")
     if len(scenes) != n_scenes:
         errs.append(f"cần đúng {n_scenes} cảnh, bạn trả {len(scenes)}")
     budget = syllable_budget(duration)
@@ -306,8 +341,8 @@ def validate_storyboard(sb: dict, n_scenes: int, duration: int, allow_match_cut:
             errs.append(f"cảnh {n}: 'video_prompt' phải là chuỗi")
         elif len(s["video_prompt"]) < 60:
             errs.append(f"cảnh {n}: video_prompt quá ngắn")
-        elif bad := refusal_words(s["video_prompt"]):
-            errs.append(f"cảnh {n}: video_prompt có từ khiến Muse từ chối: {', '.join(bad)} — viết lại kiểu catalog trung tính (mục 9b)")
+        elif sensitive and (bad := refusal_words(s["video_prompt"], group=group)):
+            errs.append(f"cảnh {n}: video_prompt có từ khiến Muse từ chối: {', '.join(bad)} — {refusal_hint(group)}")
         dialogue = s.get("dialogue")
         if not isinstance(dialogue, str):
             errs.append(f"cảnh {n}: thiếu 'dialogue' (chuỗi rỗng nếu không thoại)")
@@ -321,14 +356,15 @@ def validate_storyboard(sb: dict, n_scenes: int, duration: int, allow_match_cut:
 
 
 async def direct(skill_id: str, user_prompt: str, manifest: list[tuple[str, str, Path | None]], n_scenes: int,
-                 duration: int, aspect: str, product_name: str = "", model: str | None = None) -> dict:
+                 duration: int, aspect: str, product_name: str = "", model: str | None = None,
+                 sensitive: bool = False) -> dict:
     """manifest: [(tên file, vai trò, đường dẫn hoặc None)] theo thứ tự reference image."""
     skill = get_skill(skill_id)
     prompt = build_director_prompt(skill, user_prompt, [(n if p else "", r) for n, r, p in manifest],
-                                   n_scenes, duration, aspect, product_name)
+                                   n_scenes, duration, aspect, product_name, sensitive)
     files = {n: p for n, _, p in manifest if p}
     sb = await ask_json(prompt, files,
-                        lambda d: validate_storyboard(d, n_scenes, duration, skill["allow_match_cut"]),
+                        lambda d: validate_storyboard(d, n_scenes, duration, skill["allow_match_cut"], sensitive),
                         models=[model] if model else None)
     return sb
 
@@ -534,14 +570,16 @@ def history_block(s: dict) -> str:
 
 
 def build_replan_prompt(skill: dict, storyboard: dict, scenes: list[dict], idx: int, feedback: str,
-                        files: list[tuple[str, str]], target: str, duration: int) -> str:
+                        files: list[tuple[str, str]], target: str, duration: int, sensitive: bool = False) -> str:
     s = scenes[idx]
     others = "\n".join(
         f"- Cảnh {i + 1} [{x['transition']}] mục đích: {x['purpose']} | kết thúc: {x.get('end_state', '')}"
         for i, x in enumerate(scenes))
     can_image = s["transition"] in ("start", "match_cut")
     flist = "\n".join(f"- `{n}`: {role}" for n, role in files)
-    return f"""{base_handbook()}
+    group = (f"- Chế độ nhạy cảm BẬT · nhóm sản phẩm: {storyboard.get('sensitive_group') or 'none'} — "
+             "giữ đúng luật nhóm này khi viết lại.\n" if sensitive else "")
+    return f"""{handbook(sensitive)}
 
 ---
 
@@ -582,13 +620,14 @@ Quy định:
 - Người dùng chọn: {'để AI tự quyết' if target == 'auto' else 'làm lại ' + ('ẢNH khung đầu' if target == 'image' else 'VIDEO')}.
 - {'video_prompt phải bắt đầu đúng trạng thái kết thúc của cảnh trước.' if idx > 0 and s['transition'] == 'continue' else ''}
 - Nếu cảnh sau nối tiếp cảnh này, cố giữ end_state tương thích.
-
+{group}
 Trả về DUY NHẤT một khối ```json:
 {REPLAN_SPEC}
 """
 
 
-def validate_replan(d: dict, transition: str, duration: int) -> list[str]:
+def validate_replan(d: dict, transition: str, duration: int, sensitive: bool = False,
+                    group: str | None = None) -> list[str]:
     errs = []
     if d.get("redo") not in ("image", "video"):
         errs.append("redo phải là 'image' hoặc 'video'")
@@ -598,8 +637,8 @@ def validate_replan(d: dict, transition: str, duration: int) -> list[str]:
         errs.append("redo=image cần keyframe_prompt đầy đủ")
     if len(d.get("video_prompt") or "") < 60:
         errs.append("video_prompt quá ngắn")
-    elif bad := refusal_words(str(d.get("video_prompt"))):
-        errs.append(f"video_prompt có từ khiến Muse từ chối: {', '.join(bad)} — viết lại kiểu catalog trung tính (mục 9b)")
+    elif sensitive and (bad := refusal_words(str(d.get("video_prompt")), group=group)):
+        errs.append(f"video_prompt có từ khiến Muse từ chối: {', '.join(bad)} — {refusal_hint(group)}")
     if not d.get("diagnosis"):
         errs.append("thiếu diagnosis")
     syl = count_syllables(d.get("dialogue"))
@@ -609,13 +648,15 @@ def validate_replan(d: dict, transition: str, duration: int) -> list[str]:
 
 
 async def replan(skill_id: str, storyboard: dict, scenes: list[dict], idx: int, feedback: str,
-                 files: dict[str, tuple[str, Path]], target: str, duration: int) -> dict:
+                 files: dict[str, tuple[str, Path]], target: str, duration: int, sensitive: bool = False) -> dict:
     """files: tên file → (vai trò, đường dẫn)."""
     skill = get_skill(skill_id)
     prompt = build_replan_prompt(skill, storyboard, scenes, idx, feedback,
-                                 [(n, r) for n, (r, _) in files.items()], target, duration)
+                                 [(n, r) for n, (r, _) in files.items()], target, duration, sensitive)
     tr = scenes[idx]["transition"]
-    d = await ask_json(prompt, {n: p for n, (_, p) in files.items()}, lambda x: validate_replan(x, tr, duration))
+    group = storyboard.get("sensitive_group")
+    d = await ask_json(prompt, {n: p for n, (_, p) in files.items()},
+                       lambda x: validate_replan(x, tr, duration, sensitive, group))
     if target in ("image", "video") and not (target == "image" and tr == "continue"):
         d["redo"] = target
     return d
