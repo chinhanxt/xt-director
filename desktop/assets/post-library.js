@@ -74,7 +74,7 @@
 
   // Menu Gợi ý (#141): khi đóng chỉ hiện các mục `top`; mục chạy thẳng có `item`, mục cần AI có `chat` (điền ô chat).
   const SUGGEST_KEY = "pa.suggestOpen";
-  const suggestAll = (sug) => (sug?.groups || []).flatMap((g) => g.items.map((c) => ({ ...c, group: g.id })));
+  const suggestAll = (sug) => (sug?.groups || []).flatMap((g) => g.items.map((c, i) => ({ ...c, group: g.id, key: `${g.id}:${i}` })));
   const suggestTop = (sug) => (sug?.top || []).map((label) => suggestAll(sug).find((c) => c.label === label)).filter(Boolean);
 
   if (typeof module !== "undefined" && module.exports) {
@@ -259,13 +259,31 @@
     document.querySelectorAll("#paLibBody [data-item], #paLibBody [data-clip]").forEach((n) => n.classList.toggle("hidden", Boolean(q) && !n.textContent.toLowerCase().includes(q)));
   }
 
+  // Menu Gợi ý (#141) thay 5 nút: nút "Gợi ý" mở / đóng bảng chia nhóm (nhớ trong localStorage), đóng thì chỉ hiện
+  // 2–3 mục `top`. Mục `item` làm ngay không gọi AI; mục `chat` điền sẵn câu vào ô chat để chinhan sửa rồi gửi.
+  const sugChip = (c, key) =>
+    `<button type="button" class="chip sug-chip${c.chat ? " ai" : ""}" data-sug="${esc(key)}" title="${c.chat ? "Điền câu vào ô chat, sửa rồi gửi cho agent" : "Làm ngay, không gọi AI"}">${ic(c.chat ? "message-circle" : "zap")}${esc(c.label)}</button>`;
   function paintChips() {
     const box = $("#paQuickHien");
     if (!box) return;
-    const chips = st.lib?.chips || [];
-    // chip `chat` (#121 "Dựng chuyên nghiệp"): gửi câu cho agent; chip `item`: làm ngay, không gọi AI
-    const html = chips.map((c, i) => `<span class="chip" data-chip="${i}" title="${c.chat ? "Agent dựng trọn video một lượt" : "Làm ngay, không gọi AI"}">${esc(c.label)}</span>`).join("");
+    const sug = st.lib?.suggest;
+    if (!sug) return void (box.dataset.html = box.innerHTML = "");
+    const toggle = `<button type="button" class="sug-btn${st.sugOpen ? " on" : ""}" id="paSugBtn" aria-expanded="${st.sugOpen}" aria-controls="paSugPanel" title="${st.sugOpen ? "Ẩn gợi ý" : "Mở bảng gợi ý"}">${ic("lightbulb")}Gợi ý${ic(st.sugOpen ? "chevron-down" : "chevron-up")}</button>`;
+    const panel = st.sugOpen
+      ? `<div class="sug-panel" id="paSugPanel" role="menu">${sug.groups
+          .map((g) => `<div class="sug-grp"><div class="sug-hd">${ic(g.icon)}${esc(g.name)}</div><div class="sug-row">${g.items.map((c, i) => sugChip(c, `${g.id}:${i}`)).join("")}</div></div>`)
+          .join("")}</div>`
+      : "";
+    const top = st.sugOpen ? "" : suggestTop(sug).map((c) => sugChip(c, c.key)).join("");
+    const html = `${panel}<div class="sug-bar">${toggle}${top}</div>`;
     if (box.dataset.html !== html) (box.dataset.html = html), (box.innerHTML = html);
+  }
+  function toggleSuggest(open = !st.sugOpen) {
+    st.sugOpen = open;
+    try {
+      localStorage.setItem(SUGGEST_KEY, open ? "1" : "0");
+    } catch {}
+    paintChips();
   }
 
   // ---------- áp một mục ----------
@@ -321,10 +339,16 @@
     pa().openClips(clips, { title: hit.r.productTitle || pv().rowLabel(hit.r, hit.i), source: `row:${id}` });
   }
 
-  function chip(i) {
-    const c = (st.lib?.chips || [])[i];
-    if (c?.chat) return pa()?.sendChat(c.chat);
-    if (c) run(c.item, c.at);
+  function chip(key) {
+    const [gid, i] = String(key).split(":");
+    const c = st.lib?.suggest?.groups.find((g) => g.id === gid)?.items[Number(i)];
+    if (!c) return;
+    if (c.chat) {
+      const input = $("#paInput");
+      if (input) (input.value = c.chat), input.focus(), input.setSelectionRange(c.chat.length, c.chat.length);
+      return;
+    }
+    run(c.item, c.at);
   }
 
   // ---------- nghe thử ----------
@@ -473,8 +497,9 @@
       e.target.value = "";
     });
     $("#paQuickHien").addEventListener("click", (e) => {
-      const c = e.target.closest("[data-chip]");
-      if (c) chip(Number(c.dataset.chip));
+      if (e.target.closest("#paSugBtn")) return toggleSuggest();
+      const c = e.target.closest("[data-sug]");
+      if (c) chip(c.dataset.sug);
     });
   }
 
@@ -519,7 +544,7 @@
     return n || null;
   }
 
-  window.PostLibrary = { show, paint, refresh, run, chip, load, state: st, resolve, byId, showTab, tile: tileOf, actLine, TRACK_OF };
+  window.PostLibrary = { show, paint, refresh, run, chip, toggleSuggest, load, state: st, resolve, byId, showTab, tile: tileOf, actLine, TRACK_OF };
   document.addEventListener("DOMContentLoaded", () => {
     if (!$("#paRail")) return;
     bind();

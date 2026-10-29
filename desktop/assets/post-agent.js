@@ -122,6 +122,13 @@
   const percent = (job) => Math.round(((job && job.render && job.render.progress) || 0) * 100);
   const undoOps = (step) => Array.from({ length: step.ops || 0 }, () => ({ op: "undo" }));
 
+  // Ký tự hiện được (grapheme): chữ có dấu tiếng Việt không bị tách dấu khi hiện dần.
+  const SEG = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter("vi", { granularity: "grapheme" }) : null;
+  function glyphs(text) {
+    const t = String(text || "").normalize("NFC");
+    return SEG ? Array.from(SEG.segment(t), (g) => g.segment) : Array.from(t);
+  }
+
   function modelLabel(model) {
     if (/claude/i.test(model || "")) return "Claude";
     if (/gemini/i.test(model || "")) return "Gemini";
@@ -138,7 +145,7 @@
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { editBody, chatBody, parseSse, newJob, reduce, steps, percent, undoOps, modelLabel, exportNums };
+    module.exports = { editBody, chatBody, parseSse, newJob, reduce, steps, percent, undoOps, modelLabel, exportNums, glyphs };
     return;
   }
 
@@ -171,7 +178,7 @@
     exp: null, // {id, at, name, seconds, progress, done, error}
     previewUrl: "",
     retryMs: 1000,
-    revealMs: 35,
+    revealMs: 25, // #141: câu agent hiện từng chữ ~25 ms một ký tự
     reconnects: 0,
     ctrl: null,
     waitAnalysis: null, // {resolve, reject} khi chờ chép lời cho thư viện
@@ -344,20 +351,24 @@
     paint();
   }
 
-  // Câu agent hiện dần từng chữ; chỉ là hiệu ứng, nội dung đầy đủ đã có trong job.items.
+  // Câu agent hiện dần từng ký tự (#141, ~25 ms một ký tự theo đồng hồ, không theo số lần tick); chỉ là hiệu ứng,
+  // nội dung đầy đủ đã có trong job.items. Giảm chuyển động: hiện ngay cả câu.
   let revealTimer = null;
+  const reduced = () => Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   function reveal() {
     if (revealTimer) return;
     revealTimer = setInterval(() => {
-      const say = st.job?.items.find((i) => i.kind === "say" && (i.shown ?? 0) < i.text.split(" ").length);
+      const say = st.job?.items.find((i) => i.kind === "say" && (i.shown ?? 0) < glyphs(i.text).length);
       if (!say) {
         clearInterval(revealTimer);
         revealTimer = null;
         return;
       }
-      say.shown = (say.shown ?? 0) + 1;
+      const now = Date.now();
+      say.t0 = say.t0 || now;
+      say.shown = reduced() ? glyphs(say.text).length : Math.min(glyphs(say.text).length, 1 + Math.floor((now - say.t0) / st.revealMs));
       paintChat();
-    }, st.revealMs);
+    }, Math.min(st.revealMs, 25));
   }
 
   async function loadJobs() {
@@ -605,10 +616,10 @@
       if (it.kind !== "step" && it.kind !== "act" && open) (html += `</div>`), (open = false);
       if (it.kind === "user") html += `<div class="m-user">${esc(it.text)}</div>`;
       else if (it.kind === "say") {
-        const words = it.text.split(" ");
-        const n = it.shown ?? 0;
-        const typing = n < words.length;
-        html += `<div class="m-agent"><div class="who">${ic("bot")}Agent</div>${esc(typing ? words.slice(0, n).join(" ") : it.text)}${typing ? `<span class="caret"></span>` : ""}</div>`;
+        const g = glyphs(it.text);
+        const n = reduced() ? g.length : it.shown ?? 0;
+        const typing = n < g.length;
+        html += `<div class="m-agent${typing ? " typing" : ""}"><div class="who">${ic("bot")}Agent</div><span class="say">${esc(typing ? g.slice(0, n).join("") : it.text)}</span>${typing ? `<span class="caret"></span>` : ""}</div>`;
       } else if (it.kind === "act") {
         if (!open) (html += `<div class="ops">`), (open = true);
         const lib = window.PostLibrary;
@@ -617,7 +628,10 @@
         const a = lib ? lib.actLine(item, it.list, it.edit, now) : { text: it.item, detail: "" };
         const undo = i === last && !now ? `<button class="icon-btn xs" data-pa-undo="${i}" title="Hoàn tác thao tác này (${it.ops} thao tác)">${ic("undo-2")}</button>` : "";
         const state = now ? "now" : it.state;
-        html += `<div class="op act ${state}">${now ? ic("loader-circle") : it.state === "undone" ? ic("undo-2") : ic("check")}<span class="t">${esc(a.text)}${a.detail ? ` <span class="k sec">· ${esc(a.detail)}</span>` : ""}</span>${undo}</div>`;
+        // dòng "Đã … · x s" hiện mờ dần (#141): khung chat vẽ lại liên tục nên lùi animation theo tuổi của dòng
+        const age = Date.now() - it.at;
+        const fresh = age < 400 ? ` fresh" style="animation-delay:-${Math.max(0, age)}ms` : "";
+        html += `<div class="op act ${state}${fresh}">${now ? ic("loader-circle") : it.state === "undone" ? ic("undo-2") : ic("check")}<span class="t">${esc(a.text)}${a.detail ? ` <span class="k sec">· ${esc(a.detail)}</span>` : ""}</span>${undo}</div>`;
       } else {
         if (!open) (html += `<div class="ops">`), (open = true);
         const undo = i === last ? `<button class="icon-btn xs" data-pa-undo="${i}" title="Hoàn tác bước này (${it.ops} thao tác)">${ic("undo-2")}</button>` : "";

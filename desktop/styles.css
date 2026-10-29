@@ -1627,3 +1627,27 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 #view-image .zone.need.empty { border-style: dashed; border-color: var(--warn); }
 #view-image .role.opt { background: transparent; border: 1px dashed var(--outline); color: var(--muted); font-weight: 500; }
 #view-image .src-btns { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ---------- Hậu kỳ #141: menu Gợi ý ẩn / hiện + câu agent hiện dần ---------- */
+.ed-chat .quick.sug, #paQuickHien { flex-direction: column; flex-wrap: nowrap; gap: 6px; }
+.sug-bar { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+.sug-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--outline); background: var(--surface); color: var(--ink-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.sug-btn:hover, .sug-btn.on { background: var(--surface-3); }
+.sug-btn svg.lucide { width: 13px; height: 13px; }
+.sug-chip { border: 0; font: inherit; font-size: 12px; cursor: pointer; }
+.ed-chat .quick .sug-chip { height: 26px; padding: 0 10px; }
+.sug-chip svg.lucide { width: 12px; height: 12px; color: var(--muted); }
+.sug-chip.ai svg.lucide { color: var(--agent); }
+.sug-chip:hover { background: var(--surface-3); }
+.sug-panel { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--outline); border-radius: var(--r-md); background: var(--surface); animation: fade-in 0.15s ease-out; }
+.sug-grp { display: flex; flex-direction: column; gap: 5px; }
+.sug-hd { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.sug-hd svg.lucide { width: 12px; height: 12px; }
+.sug-row { display: flex; gap: 5px; flex-wrap: wrap; }
+.m-agent .caret { width: 2px; height: 1.1em; margin-left: 1px; vertical-align: -0.2em; border-radius: 1px; animation: blink 1s steps(2) infinite; }
+.op.act.fresh { animation: fade-in 0.4s ease-out both; }
+.au-row .au-th { width: 30px; height: 30px; border-radius: 6px; object-fit: cover; flex-shrink: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .m-agent .caret { animation: none; }
+  .op.act.fresh, .sug-panel { animation: none; }
+}
