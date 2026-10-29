@@ -382,20 +382,32 @@ async function main() {
       await shot("134-tao-anh-buoc-1-chon-mau.png");
     });
 
-    await check("#136 cửa sổ 1440×900: thẻ mẫu nhỏ 72–84 px, cả nhóm Cho video (6 thẻ) một hàng, tên một dòng; chọn mẫu xong thấy Ảnh đầu vào không cần cuộn", async () => {
+    await check("#136, #138 cửa sổ 1440×900: thẻ mẫu 88–100 px, cả nhóm Cho video (6 thẻ) một hàng, tên đủ tối đa 2 dòng không «…»; chọn mẫu xong thấy Ảnh đầu vào không cần cuộn", async () => {
       await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
       try {
         await sleep(200);
-        const g = await ev(`return [...document.querySelectorAll('#igTpl .tcard')].map(c=>{const r=c.getBoundingClientRect(), n=c.querySelector('.nm'); return {w:r.width, t:Math.round(r.top), b:r.bottom, nmH:n.getBoundingClientRect().height, over:getComputedStyle(n).textOverflow, sub:getComputedStyle(c.querySelector('.sub')).display}})`);
+        const g = await ev(`return [...document.querySelectorAll('#igTpl .tcard')].map(c=>{const r=c.getBoundingClientRect(), n=c.querySelector('.nm'), cs=getComputedStyle(n); return {w:r.width, t:Math.round(r.top), b:r.bottom, nmH:n.getBoundingClientRect().height, lh:parseFloat(cs.lineHeight), fs:parseFloat(cs.fontSize), over:cs.textOverflow, ws:cs.whiteSpace, clipW:n.scrollWidth-n.clientWidth, clipH:n.scrollHeight-n.clientHeight, text:n.textContent, sub:getComputedStyle(c.querySelector('.sub')).display}})`);
         assert.strictEqual(g.length, 6);
         for (const c of g) {
-          assert.ok(c.w >= 72 && c.w <= 84, `thẻ rộng ${c.w}`);
-          assert.ok(c.nmH < 18, `tên cao ${c.nmH}`);
-          assert.strictEqual(c.over, "ellipsis");
+          assert.ok(c.w >= 88 && c.w <= 100, `thẻ rộng ${c.w}`);
+          assert.ok(c.fs >= 11 && c.fs <= 12, `cỡ chữ ${c.fs}`);
+          assert.ok(c.nmH <= c.lh * 2 + 1, `${c.text}: tên cao ${c.nmH} (quá 2 dòng)`);
+          assert.notStrictEqual(c.over, "ellipsis", c.text);
+          assert.notStrictEqual(c.ws, "nowrap", c.text);
+          assert.ok(c.clipW <= 0 && c.clipH <= 0, `${c.text}: tên bị cắt`);
           assert.strictEqual(c.sub, "none");
         }
-        assert.strictEqual(new Set(g.map((c) => c.t)).size, 1, "6 thẻ phải cùng một hàng");
+        assert.strictEqual(new Set(g.map((c) => c.t)).size, 1, `6 thẻ phải cùng một hàng (lưới rộng ${await ev(`return document.querySelector('#igTpl .tgrid').getBoundingClientRect().width`)} px)`);
         await shot("136-tao-anh-1440-chon-mau.png");
+        // #138: tên mẫu ở hai nhóm còn lại cũng đủ, tối đa 2 dòng
+        for (const tab of ["san-pham", "quang-cao"]) {
+          await ev(`document.querySelector('#igTpl [data-tpl-tab="${tab}"]').click()`);
+          await sleep(100);
+          const o = await ev(`return [...document.querySelectorAll('#igTpl .tcard .nm')].map(n=>({text:n.textContent, h:n.getBoundingClientRect().height, lh:parseFloat(getComputedStyle(n).lineHeight), clip:Math.max(n.scrollWidth-n.clientWidth, n.scrollHeight-n.clientHeight)}))`);
+          assert.ok(o.length > 0, tab);
+          for (const n of o) assert.ok(n.h <= n.lh * 2 + 1 && n.clip <= 0, `${n.text}: cao ${n.h}, cắt ${n.clip}`);
+        }
+        await ev(`document.querySelector('#igTpl [data-tpl-tab="video"]').click()`);
         await pickTpl("sheet");
         const z = await rect("#igZones");
         const hd = await ev(`const h=[...document.querySelectorAll('#igBody .sec-hd')].find(x=>x.textContent.includes('Ảnh đầu vào')).getBoundingClientRect(); return {t:h.top}`);
