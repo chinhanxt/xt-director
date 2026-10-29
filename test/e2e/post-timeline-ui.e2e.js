@@ -248,7 +248,7 @@ async function main() {
         head:Boolean(document.querySelector('#paTlHead')), joints:document.querySelectorAll('#paTlTracks .joint-mk').length, waves:document.querySelectorAll('#paTlTracks .tc.v svg.wave').length,
         player:document.querySelectorAll('#paPlayerCard hyperframes-player').length, total:document.querySelector('#paTlTotal').textContent}`);
       assert.deepStrictEqual(s.tracks, ["txt", "cap", "vid", "fx", "au", "au"]);
-      assert.deepStrictEqual(s.labels, ["Chữ", "Phụ đề", "Video", "Hiệu ứng", "Âm thanh"]);
+      assert.deepStrictEqual(s.labels, ["Chữ", "Phụ đề", "Video", "Hiệu ứng", "Nhạc", "Hiệu ứng âm thanh"]);
       assert.deepStrictEqual(s.thumbs, names.map((n) => `${clipUrl(n)}#t=0.00`));
       assert.ok(s.ruler >= 4 && s.head && s.joints === 2 && s.waves === 3, JSON.stringify(s));
       assert.strictEqual(s.player, 2); // #140: khung đang hiện + bộ đệm nạp bản mới
