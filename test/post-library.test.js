@@ -59,3 +59,20 @@ test("find: id hoặc kiểu phụ đề; actLine: một dòng chat cho việc a
   assert.deepStrictEqual(L.actLine(k01, caps, { captions: [{}, {}, {}] }), { text: "Đã tạo phụ đề K01", detail: "3 câu" });
   assert.deepStrictEqual(L.actLine(item("nhac-lofi-tea"), [], {}), { text: "Đã thêm nhạc Tách trà", detail: "" });
 });
+
+test("#141: kiểu edit quay vòng kiểu nối trên mọi chỗ nối; 1 clip thì bỏ; SFX có dòng chat riêng", () => {
+  const ops = L.resolve(item("kieu-tiktok-nhanh"), { ...ctx, joins: 3 });
+  assert.deepStrictEqual(ops.filter((o) => o.op === "join.set").map((o) => [o.index, o.type]), [[0, "whip"], [1, "push"], [2, "whip"]]);
+  assert.strictEqual(L.resolve(item("kieu-tiktok-nhanh"), { ...ctx, joins: 0 }).filter((o) => o.op === "join.set").length, 0);
+  assert.deepStrictEqual(L.resolve(item("sfx-cha-ching"), ctx), [{ op: "sfx.add", id: "cash-register-cha-ching", at: 1.5 }]);
+  assert.strictEqual(L.actLine(item("sfx-pop"), [], {}).text, "Đã thêm SFX pop nhãn");
+  assert.strictEqual(L.actLine(item("kieu-review"), [], {}).text, "Đã áp kiểu Review chân thật");
+  assert.ok(L.accepts("kieu", "fx"));
+});
+
+test("#141: menu Gợi ý — mục hiện khi đóng là 2–3 mục có thật, mỗi mục chạy thẳng hoặc điền chat", () => {
+  const top = L.suggestTop(LIB.suggest);
+  assert.ok(top.length >= 2 && top.length <= 3);
+  assert.deepStrictEqual(top.map((c) => c.label), LIB.suggest.top);
+  for (const g of LIB.suggest.groups) for (const c of g.items) assert.ok(Boolean(c.chat) !== Boolean(c.item && item(c.item)), c.label);
+});

@@ -1,4 +1,5 @@
 """Thư viện Hậu kỳ lớn hơn (#141): SFX theo mốc, 7 kiểu nối mới, vai chữ mới, khối hiệu ứng dọc tự dựng."""
+import json
 import re
 from pathlib import Path
 
@@ -140,3 +141,99 @@ def test_every_installed_block_passes_hyperframes_lint_in_one_project(tmp_path):
     assert {p.stem for p in (out / 'compositions').glob('*.html')} == set(blocks)
     report = post_hf.lint(out)
     assert report.get('ok'), [f for f in report.get('findings', []) if f.get('severity') == 'error']
+
+
+# --- Bộ chọn thật + agy giả: gọi tên mục / yêu cầu chung chung làm ngay, không gọi model (#141) ---
+
+from test_post_agent import api, api2, fakes, wait_agent  # noqa: E402,F401,F811  (fixture)
+
+import post_library  # noqa: E402
+import skill_router  # noqa: E402
+
+
+def chat_ops(client, server, eid, text):
+    before = len([1 for line in (server.DATA / 'post' / eid / 'events.jsonl').read_text().splitlines()])
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': text})
+    evs = wait_agent(server, eid, count=len([1 for m in client.get(f'/api/post/edits/{eid}/chat').json()['messages']
+                                              if m['role'] == 'user']))
+    new = evs[before:]
+    assert new[-1]['event'] == 'done' and new[-1]['data']['route'] == 'direct', new[-1]
+    return [e['data'] for e in new if e['event'] == 'op'], [e['data']['text'] for e in new if e['event'] == 'say']
+
+
+def test_vague_and_named_requests_pick_library_items_without_any_model(api2, fakes):  # noqa: F811
+    client, server, eid = api2
+    fakes['routes'] = [{'route': 'plan'}] * 9  # model nhẹ giả trả rác nếu bị gọi
+    ops, says = chat_ops(client, server, eid, 'dùng hiệu ứng lia nhanh')
+    assert [(o['item'], o['op']['type']) for o in ops] == [('noi-whip', 'whip')] and says
+    ops, _ = chat_ops(client, server, eid, 'thêm hiệu ứng')
+    tabs = {post_library.find(o['item'])['tab'] for o in ops}
+    assert tabs == {'hieu-ung'} and ops[0]['op']['op'] == 'fx.add' and ops[0]['op']['t0'] >= 0
+    ops, says = chat_ops(client, server, eid, 'sinh động hơn')
+    assert len({o['item'] for o in ops}) >= 2 and all(post_library.find(o['item']) for o in ops)
+    assert says and 'Đã chọn' in says[0]
+    assert fakes['light'] == [] and fakes['agent'] == []  # không model nào được gọi
+    ops, _ = chat_ops(client, server, eid, 'mượt hơn')
+    assert {post_library.find(o['item'])['tab'] for o in ops} == {'chuyen'}
+
+
+def test_library_pick_respects_questions_negation_extra_words_and_mood():
+    clips = [post_edit.Clip(src=f'/m/{i}.mp4', out=4.0, dur=4.0) for i in range(4)]
+    e = post_edit.Edit(id='abcdef0123', clips=clips, joins=[post_edit.Join(type='fade') for _ in range(3)])
+    pick = skill_router.library_pick
+    for text in ('có nên thêm hiệu ứng không?', 'sửa chính tả phụ đề', 'thêm hiệu ứng cho đoạn cuối', 'bỏ hiệu ứng'):
+        assert pick(text, e) is None, text
+    assert pick('bỏ nhạc', e)['use'] == [{'item': 'nhanh-bo-nhac'}]
+    assert pick('chuyển cảnh flash', e)['use'][0]['item'] == 'noi-flash'
+    assert pick('thêm hiệu ứng flash', e)['use'][0]['item'] == 'fx-editorial-flash-overlay'
+    whips = [u['item'] for u in pick('lia nhanh', e)['use']]
+    assert whips == ['noi-whip', 'noi-whip', 'noi-fade']  # không 3 lần liền cùng kiểu (server trả 422)
+    sale = e.model_copy(update={'meta': {'template': 'sale-chot-don'}})
+    assert pick('thêm hiệu ứng', sale)['use'][0]['item'] == 'fx-sale-badge'
+    used = sale.model_copy(update={'fx': [post_edit.Fx(t0=1, t1=2, block='fx-sale-badge')]})
+    assert pick('thêm hiệu ứng', used)['use'][0]['item'] == 'fx-circle'  # mục đã có thì lấy mục kế
+    one = post_edit.Edit(id='abcdef0123', clips=clips[:1])
+    assert pick('mượt hơn', one) is None  # 1 clip: không có chỗ nối, để model trả lời
+    lively = [u['item'] for u in pick('sinh động hơn', one)['use']]
+    assert 'am-whoosh' not in lively and len(lively) >= 2
+
+
+def test_every_item_has_aliases_and_when_and_vague_rules_point_at_real_items():
+    lib = post_library.library()
+    by_id = {it['id']: it for it in lib['items']}
+    counts = {t: sum(it['tab'] == t for it in lib['items']) for t in ('hieu-ung', 'chuyen', 'chu', 'am-thanh', 'kieu')}
+    assert counts['hieu-ung'] >= 12 and counts['chuyen'] >= 16 and counts['chu'] >= 24
+    assert counts['am-thanh'] >= 30 and counts['kieu'] >= 10, counts
+    for it in lib['items']:
+        assert it.get('aliases') and all(isinstance(a, str) and a for a in it['aliases']), it['id']
+        assert isinstance(it.get('when'), str) and it['when'], it['id']
+    table = json.loads(skill_router.RULES.read_text())['vague']
+    for rule in table['rules']:
+        for slot in rule['slots']:
+            for ids in slot.values():
+                assert all(i in by_id for i in ids), (rule['id'], ids)
+    sounds = audio_bed.catalog()
+    for it in lib['items']:
+        for op in it['ops']:
+            if op['op'] == 'sfx.add':
+                assert op['id'] in sounds and (it['tab'] != 'am-thanh' or it['preview'] == op['id']), it['id']
+            if op['op'] == 'fx.add':
+                assert op['block'] in post_hf.installed_blocks(), it['id']
+            if op['op'] == 'join.set' and isinstance(op['type'], list):
+                assert len(set(op['type'])) >= 2 or op['type'] == ['cut'], it['id']  # quay vòng: không 3 lần liền
+
+
+def test_edit_style_presets_apply_on_one_and_four_clips():
+    words = [post_edit.Word(w='xin', t0=0.2, t1=0.6)]
+    for n in (1, 4):
+        clips = [post_edit.Clip(src=f'/m/{i}.mp4', out=4.0, dur=4.0) for i in range(n)]
+        e = post_edit.Edit(id='abcdef0123', clips=clips, joins=[post_edit.Join() for _ in range(n - 1)])
+        for it in [i for i in post_library.library()['items'] if i['tab'] == 'kieu']:
+            ops = post_library.expand({'item': it['id'], 'at': 0}, e)
+            assert sum(o['op'] == 'join.set' for o in ops) == n - 1, it['id']
+            x = e
+            for raw in ops:
+                op = post_edit.OP.validate_python(raw)
+                if isinstance(op, post_edit.CaptionFromWords):
+                    op = op.model_copy(update={'words': words})
+                x = post_edit.apply(x, op)
