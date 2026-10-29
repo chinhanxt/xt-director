@@ -469,6 +469,22 @@
     return ids;
   }
 
+  // Tạo ảnh (assets/image-gen.js) · Dùng cho Sản xuất: ảnh Kho gắn vào ô `slot` (characterImage / productImage /
+  // referenceImage) của luồng đang chọn chưa chạy, mỗi ảnh một luồng theo thứ tự; thiếu luồng thì thêm luồng mới.
+  function attachImages(images, slot) {
+    const free = state.batchRows.filter((r) => r.selected && r.status !== "running" && !activeClientRowIds.has(r.id));
+    const rows = images.map((img, i) => {
+      const row = free[i] || pushStreamRow(getFixedVideoPrompt() || DEFAULT_FIXED_VIDEO_PROMPT);
+      row[slot] = slot === "productImage" ? { ...img, id: row.streamId } : { ...img };
+      return row;
+    });
+    renderProductChips();
+    saveBatchRows();
+    renderBatchTable();
+    switchView("batch");
+    return rows.map((r) => r.streamLabel);
+  }
+
   function sortBatchRowsByStream() {
     state.batchRows = state.batchRows.filter((r) => r.mode !== "image");
     state.batchRows.forEach((r, idx) => {
@@ -576,6 +592,7 @@
       window.PostAgent?.show();
       window.PostView?.show();
     }
+    if (viewName === "image") window.ImageGen?.show();
   }
 
   // Dòng "AI agy" ở khối Hệ thống: chỉ hiện khi server có /admin/ai/proxy.
@@ -3141,6 +3158,7 @@ curl ${baseUrlV1}/videos \\
     getScriptImages: () => ({ character: state.scriptCharacterImage, products: state.scriptProductImages || [] }),
     runPlannedRow,
     addSessionImages,
+    attachImages,
     renderRows: renderBatchTable,
     saveRows: saveBatchRows,
   };
