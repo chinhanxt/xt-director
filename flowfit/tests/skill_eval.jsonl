@@ -87,3 +87,15 @@
 {"text": "bim cho be so sinh", "area": "dao-dien", "expect": ["nhom-sp/kids"], "group": "nhom-sp"}
 {"text": "rượu vang đỏ làm quà", "area": "dao-dien", "expect": ["nhom-sp/alcohol"], "group": "nhom-sp"}
 {"text": "vitamin c cho ca nha", "area": "dao-dien", "expect": ["nhom-sp/health"], "group": "nhom-sp"}
+{"text": "tao anh nen trang de dang san shopee", "area": "tao-anh", "expect": ["image/studio"]}
+{"text": "chụp cái túi từ 4 phía", "area": "tao-anh", "expect": ["image/psheet"]}
+{"text": "làm ảnh sale giảm 30% dọc", "area": "tao-anh", "expect": ["image/poster"]}
+{"text": "thay cái váy này lên người mẫu kia", "area": "tao-anh", "expect": ["image/swap"]}
+{"text": "đổi nền sang quán cafe", "area": "tao-anh", "expect": ["image/bg"]}
+{"text": "làm cái bìa cho video tiktok", "area": "tao-anh", "expect": ["image/thumb"]}
+{"text": "cho người mẫu cầm chai serum đứng cạnh", "area": "tao-anh", "expect": ["image/combo"]}
+{"text": "bày quần áo phụ kiện ra sàn chụp từ trên", "area": "tao-anh", "expect": ["image/flat"]}
+{"text": "cận đường may áo thật nét", "area": "tao-anh", "expect": ["image/detail"]}
+{"text": "ảnh nhân vật xoay đủ góc giữ mặt", "area": "tao-anh", "expect": ["image/sheet"]}
+{"text": "doi mau ao thanh do", "area": "tao-anh", "expect": ["image/edit"]}
+{"text": "banner ngang cho shop", "area": "tao-anh", "expect": ["image/banner"]}

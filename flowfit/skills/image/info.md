@@ -1,11 +1,16 @@
 ---
 id: info
 name: Thông tin SP
+area: tao-anh
+description: Sản phẩm ở giữa, đường chỉ tới 3–4 điểm nổi bật kèm nhãn ngắn. Dùng khi cần ảnh giới thiệu tính năng, thông số sản phẩm. Cảm hứng Infographic Engine của awesome-gpt-image-2.
+triggers: thông tin sản phẩm, ảnh tính năng, chú thích điểm nổi bật, ảnh thông số, infographic, feature callout, product infographic
+inputs: ảnh sản phẩm (prod)
+outputs: một ảnh 1:1 sản phẩm giữa và 3–4 chú thích điểm nổi bật
+examples: làm ảnh chỉ ra 4 điểm nổi bật của nồi này | anh thong tin san pham co chu thich | infographic tính năng cái tai nghe
 group: video-qc
 aspect: 1:1
 needs: prod:1
 optional:
-desc: Sản phẩm ở giữa, đường chỉ tới 3–4 điểm nổi bật. Lấy cảm hứng từ Infographic Engine của awesome-gpt-image-2.
 ---
 # Infographic tính năng
 

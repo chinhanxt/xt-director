@@ -18,7 +18,7 @@ import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-SKILLS = ROOT / 'skills'
+SKILLS = Path(os.environ.get('FLOWFIT_SKILLS_DIR') or ROOT / 'skills')  # e2e trỏ vào bản chép tạm
 AREAS = {'dao-dien': 'Đạo diễn', 'hau-ky': 'Hậu kỳ', 'tao-anh': 'Tạo ảnh', 'video-mau': 'Video mẫu'}
 # khu theo thư mục (file chưa ghi `area` vẫn vào đúng khu; lint báo nếu `area` khác thư mục)
 FOLDER_AREA = (('post/styles', 'video-mau'), ('post', 'hau-ky'), ('image', 'tao-anh'), ('', 'dao-dien'))

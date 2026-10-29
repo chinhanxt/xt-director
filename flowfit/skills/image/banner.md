@@ -1,11 +1,16 @@
 ---
 id: banner
 name: Banner
+area: tao-anh
+description: Banner ngang 16:9 cho cửa hàng, sàn TMĐT: sản phẩm một bên, chữ một bên. Dùng khi cần ảnh bìa shop, banner chiến dịch hay đầu trang gian hàng. Cảm hứng Product Commerce Visual của awesome-gpt-image-2.
+triggers: banner, banner ngang, banner shop, ảnh bìa gian hàng, banner sàn, shop banner, store banner, web banner
+inputs: ảnh sản phẩm (prod, tối đa 2), bối cảnh tuỳ chọn (bg)
+outputs: một ảnh 16:9 sản phẩm một bên, chừa nửa kia cho chữ
+examples: làm banner shop cho đôi giày này | lam banner ngang cho san shopee | banner sale cuối tuần, sản phẩm bên trái
 group: video-qc
 aspect: 16:9
 needs: prod:2
 optional: bg:1
-desc: Banner ngang cho cửa hàng, sàn TMĐT; sản phẩm một bên, chữ một bên. Lấy cảm hứng từ Product Commerce Visual của awesome-gpt-image-2.
 ---
 # Banner khuyến mãi (16:9)
 

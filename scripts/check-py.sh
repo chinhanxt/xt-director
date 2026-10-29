@@ -8,6 +8,6 @@ fi
 .venv/bin/pip install -q -r requirements.txt
 # HyperFrames ghim riêng cho render Hậu kỳ (#80); chỉ cài khi chưa có
 [ -x hf/node_modules/.bin/hyperframes ] || (cd hf && npm ci --no-audit --no-fund)
-# Chuẩn viết skill (#161); skill Tạo ảnh (#156) chỉ cảnh báo tới khi chuẩn hoá xong
-.venv/bin/python tools/skill_lint.py --warn image
+# Chuẩn viết skill (#161): mọi skill phải qua lint
+.venv/bin/python tools/skill_lint.py
 .venv/bin/python -m pytest -q tests

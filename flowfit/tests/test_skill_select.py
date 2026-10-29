@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools import skill_eval, skill_lint  # noqa: E402
 
-WARN_AREAS = ('image',)  # skill Tạo ảnh do #156 sửa: chỉ cảnh báo tới khi vào staging
+WARN_AREAS = ()  # khu chưa chuẩn hoá (chỉ cảnh báo); hiện không còn
 
 
 def has_model() -> bool:
@@ -144,3 +144,12 @@ def test_eval_set_meets_accuracy_and_latency_targets():
     got = skill_eval.run(data)
     assert got['top1'] >= 0.75 and got['top3'] >= 0.90, got['miss']
     assert got['p95_ms'] < 50
+
+
+def test_image_writer_loads_only_the_matching_sensitive_group():
+    import image_gen
+    tpl = image_gen.get_template('look')
+    inputs = [{'n': 1, 'role': 'outfit', 'mode': 'product'}]
+    described = {1: {'en': 'black metallic bikini set', 'details': 'side tie straps'}}
+    prompt = image_gen.writer_prompt(tpl, inputs, described, '', '9:16', 1, True)
+    assert '## swimwear' in prompt and '## kids' not in prompt

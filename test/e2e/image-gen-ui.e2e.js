@@ -37,7 +37,7 @@ function templates() {
           max[k.trim()] = Number(n) || 1;
           return k.trim();
         });
-      return { id: meta.id, name: meta.name, group: meta.group, aspect: meta.aspect, needs: roles(meta.needs), optional: roles(meta.optional), max, desc: meta.desc, aidancing: meta.aidancing || null };
+      return { id: meta.id, name: meta.name, group: meta.group, aspect: meta.aspect, needs: roles(meta.needs), optional: roles(meta.optional), max, desc: meta.description || meta.desc, aidancing: meta.aidancing || null };
     });
 }
 

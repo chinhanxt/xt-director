@@ -593,6 +593,7 @@
       window.PostView?.show();
     }
     if (viewName === "image") window.ImageGen?.show();
+    if (viewName === "skills") window.SkillsView?.show();
   }
 
   // Dòng "AI agy" ở khối Hệ thống: chỉ hiện khi server có /admin/ai/proxy.

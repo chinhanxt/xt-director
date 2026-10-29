@@ -1,11 +1,16 @@
 ---
 id: frame
 name: Khung đầu
+area: tao-anh
+description: Khung hình đầu tiên đúng bố cục cảnh, dùng làm ảnh tham chiếu gửi Muse khi Sản xuất. Dùng khi chuẩn bị cảnh mở cho clip video, không phải ảnh đăng bán.
+triggers: khung đầu, khung hình đầu, ảnh mở cảnh, ảnh tham chiếu cảnh, first frame, start frame, keyframe
+inputs: ảnh nhân vật (char), trang phục (outfit), sản phẩm (prod), bối cảnh (bg) tuỳ chọn
+outputs: một ảnh 9:16 khung đầu của cảnh, làm tham chiếu cho Muse
+examples: tạo khung đầu cho cảnh 2 | lam frame dau cho clip nay | ảnh mở cảnh em mẫu bước vào shop
 group: video-qc
 aspect: 9:16
 needs: char:1
 optional: outfit:3, prod:2, bg:1
-desc: Khung hình đầu tiên đúng bố cục cảnh, dùng làm ảnh tham chiếu gửi Muse khi Sản xuất.
 ---
 # Khung đầu cho clip (ảnh mở cảnh gửi Muse)
 

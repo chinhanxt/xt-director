@@ -61,6 +61,9 @@
           <button class="nav-item" data-view="api" title="Cổng OpenAI API &amp; cấu hình">
             <i data-lucide="settings-2"></i><span class="nav-label">API &amp; Cài đặt</span>
           </button>
+          <button class="nav-item" data-view="skills" title="Skill của các agent: xem, sửa, bật tắt, thử câu">
+            <i data-lucide="puzzle"></i><span class="nav-label">Quản lý skill</span>
+          </button>
         </nav>
 
         <div class="side-status" id="sideStatusCard">
@@ -1273,6 +1276,53 @@
             <pre class="code-block fold-body" id="apiCodeExamplesBox"></pre>
           </details>
         </section>
+
+        <section class="view-panel" id="view-skills">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">Quản lý skill</h1>
+              <span class="muted-badge" id="skCount">0 skill</span>
+            </div>
+            <div class="topbar-actions">
+              <button class="icon-btn" id="skRefresh" title="Tải lại danh sách"><i data-lucide="refresh-cw"></i></button>
+            </div>
+          </header>
+
+          <div class="sk-grid">
+            <div class="card sk-list-card">
+              <div class="input-row">
+                <input type="search" class="input" id="skSearch" placeholder="Tìm theo tên, mô tả, trigger" />
+              </div>
+              <div class="sk-areas" id="skAreas"></div>
+              <div class="sk-list" id="skList"></div>
+            </div>
+
+            <div class="sk-side">
+              <div class="card">
+                <div class="card-head"><span class="card-title"><i data-lucide="flask-conical"></i>Thử câu</span></div>
+                <div class="input-row">
+                  <input type="text" class="input" id="skTryText" placeholder="Gõ câu như khi nhắn agent, ví dụ: khoanh tròn sản phẩm" />
+                  <select class="select sm" id="skTryArea"><option value="">Mọi khu</option></select>
+                  <button class="btn btn-primary" id="skTryBtn"><i data-lucide="play"></i><span>Thử</span></button>
+                </div>
+                <div class="sk-try" id="skTryOut"><p class="sk-empty">Bộ chọn sẽ hiện skill được chọn, điểm và tầng (luật, nhúng, model nhẹ).</p></div>
+              </div>
+
+              <div class="card sk-edit-card">
+                <div class="card-head">
+                  <span class="card-title"><i data-lucide="file-text"></i><span id="skEditName">Chọn một skill bên trái</span></span>
+                  <div class="head-actions">
+                    <label class="switch hidden" id="skOnWrap" title="Tắt thì bộ chọn bỏ qua skill này"><span>Bật</span><input type="checkbox" id="skOn" /></label>
+                    <button class="btn btn-primary" id="skSave" disabled><i data-lucide="save"></i><span>Lưu</span></button>
+                  </div>
+                </div>
+                <div class="sk-meta" id="skEditMeta"></div>
+                <textarea class="textarea mono sk-text" id="skText" spellcheck="false" disabled></textarea>
+                <div class="sk-lint" id="skLint"></div>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
 
@@ -1345,5 +1395,6 @@
     <script src="/assets/clips.js"></script>
     <script src="/assets/script-ai.js"></script>
     <script src="/assets/image-gen.js"></script>
+    <script src="/assets/skills.js"></script>
   </body>
 </html>
