@@ -33,6 +33,8 @@ from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_serializer, model_validator
 
+import export_receipt
+
 MIN_KEEP = 0.2  # giống post_render: clip sau khi cắt còn ít nhất chừng này giây
 # Kiểu nối (#120). cut / lien: không chồng hình. Các kiểu còn lại chồng hai clip `dur` giây (mặc định ở JOIN_DUR);
 # fade vẽ được bằng ffmpeg, kiểu khác vẽ ở HyperFrames trên lớp clip (post_hf.clip_layer), xem trước y như bản xuất.
@@ -1401,6 +1403,7 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
             job.update(status='running', started=time.time(), updated=time.time())
             try:
                 final = await asyncio.to_thread(render_edit, job, edit, sources, job.path.parent)
+                await asyncio.to_thread(export_receipt.record, job, final)  # #158: biên nhận bản Xuất → Đăng bài
                 job.update(status='done', stage='Xong', progress=1.0, file=rel(final), finished=time.time(),
                            updated=time.time())
                 log.emit('done', {'job': job['id'], 'file': job['file']})
