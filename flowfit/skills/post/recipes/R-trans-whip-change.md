@@ -1,8 +1,13 @@
 ---
 id: R-trans-whip-change
 name: Whip ngang khi đổi bối cảnh / đổi món
+area: hau-ky
+description: Whip ngang (lia nhanh có nhoè chuyển động) khi đổi bối cảnh hoặc đổi món trong carousel nhiều sản phẩm. Dùng khi hai clip khác bối cảnh / sản phẩm, không nối liền bằng động tác được.
+triggers: lia nhanh qua cảnh khác, quẹt ngang đổi món, whip pan, whip, swipe transition
+inputs: hai clip khác bối cảnh / món, hướng chuyển động cuối clip trước
+outputs: thao tác `join.set` / `fx.add` (whip ngang)
+examples: đổi sang món khác cho lia nhanh qua | whip ngang qua dia diem moi | quẹt cái vèo sang sản phẩm 2
 category: transition
-when: Hai clip khác bối cảnh hoặc khác sản phẩm (carousel nhiều món), không nối liền được bằng động tác
 cost: nặng render
 ---
 

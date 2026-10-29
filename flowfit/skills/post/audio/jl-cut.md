@@ -1,7 +1,12 @@
 ---
 id: jl-cut
 name: J-cut / L-cut âm thanh
-when: Hai clip nối nhau mà câu sau bắt đầu ngay đầu clip sau (J), hoặc hình sau là chi tiết/B-roll trong khi lời clip trước còn (L).
+area: hau-ky
+description: Cho tiếng clip sau vào trước hình (J-cut) hoặc lời clip trước kéo sang hình sau (L-cut) ở chỗ nối. Dùng khi lời bắt đầu ngay đầu clip sau, hoặc B-roll phủ lên lời còn dang dở.
+triggers: J-cut, L-cut, tiếng vào trước hình, lời tràn sang cảnh sau, nối tiếng mềm, split edit
+inputs: hai clip nối nhau, mốc lời đầu / cuối
+outputs: clip.trim dời điểm nối, B-roll phủ lời (J/L thật khi có B9)
+examples: cho tiếng vào trước hình chút | chỗ nối nghe cụt, làm L cut | loi bi cat ngang o cho chuyen canh
 ---
 
 # J-cut / L-cut

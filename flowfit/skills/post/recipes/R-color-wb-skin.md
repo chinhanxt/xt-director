@@ -1,8 +1,13 @@
 ---
 id: R-color-wb-skin
 name: Cân trắng theo da (clip ám vàng / ám xanh)
+area: hau-ky
+description: Cân trắng theo da người khi clip ám vàng cam (đèn vàng) hoặc ám xanh xám (bóng râm, màn hình), để da tự nhiên và vật trắng ra trắng. Dùng khi clip có người mà da ám màu.
+triggers: da bị ám vàng, ám xanh, cân trắng, da không tự nhiên, sửa màu da, white balance, skin tone, color cast
+inputs: clip có người, vùng da và vật trung tính (tường / áo trắng) trong khung
+outputs: thao tác `clip.grade` (temperature, tint)
+examples: da bị vàng quá | can trang lai clip 1 | mặt bị ám xanh nhìn như bệnh
 category: color
-when: Clip có người, da ám vàng cam (đèn vàng) hoặc ám xanh/xám (bóng râm, màn hình), vật trắng trong khung không trắng
 cost: vừa
 ---
 

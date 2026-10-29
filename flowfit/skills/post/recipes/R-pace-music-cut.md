@@ -1,8 +1,13 @@
 ---
 id: R-pace-music-cut
 name: Cắt theo phách nhạc (video không thoại)
+area: hau-ky
+description: Cắt và nối các clip ngắn đúng phách nhạc cho video không thoại, giấu mặt, nhạc là chính. Dùng khi lookbook, nhiều sản phẩm, đổi đồ không thoại đã có bài nhạc chọn từ kho CC0.
+triggers: cắt theo nhạc, khớp nhịp nhạc, chuyển cảnh theo beat, nhảy cảnh theo phách, beat sync, cut to music
+inputs: bài nhạc đã chọn (mốc phách), danh sách clip ngắn
+outputs: thao tác `audio.set`, `clip.trim` (khớp phách), `join.set`
+examples: cắt theo nhịp nhạc giùm | chuyen canh khop beat | lookbook này cho nhảy cảnh theo nhạc
 category: pace
-when: Video không thoại hoặc giấu mặt, nhạc là chính, nhiều clip ngắn cần nối theo nhịp
 cost: nhẹ
 ---
 

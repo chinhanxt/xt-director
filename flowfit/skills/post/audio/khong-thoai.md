@@ -1,7 +1,12 @@
 ---
 id: khong-thoai
 name: Chế độ Không thoại (nhạc là chính)
-when: Luồng chạy chế độ "Không thoại" (audio_mode nodialogue): clip Muse chỉ có tiếng môi trường, không lời, không nhạc; nhạc thêm ở Hậu kỳ.
+area: hau-ky
+description: Dựng âm thanh chế độ Không thoại: clip chỉ có tiếng môi trường, nhạc kho CC0 là chính, chữ thay lời. Dùng cho lookbook, giấu mặt, chi tiết phụ kiện, đổi đồ chớp mắt không ai nói.
+triggers: không thoại, video không nói, nhạc là chính, chỉ nhạc thôi, no dialogue, music only
+inputs: clip không lời, QC audio_ok (không có nhạc sẵn)
+outputs: audio.set music, duck false
+examples: video này không nói, chỉ nhạc thôi | khong thoai, nhac la chinh | clip không có ai nói, cho nhạc to lên
 ---
 
 # Không thoại: nhạc là chính

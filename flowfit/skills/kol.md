@@ -1,8 +1,13 @@
 ---
 id: kol
 name: KOL / Người giới thiệu
+area: dao-dien
 category: Nhân vật
-desc: Người mẫu hoặc người dẫn giữ đúng nhận diện, có thần thái, giới thiệu sản phẩm hoặc nội dung theo brief. Hợp khi người dùng có ảnh người mẫu riêng.
+description: Người mẫu hoặc người dẫn giữ đúng nhận diện, có thần thái, giới thiệu sản phẩm hoặc nội dung theo brief. Hợp khi người dùng có ảnh người mẫu riêng.
+triggers: kol, người mẫu riêng, ảnh người mẫu, người dẫn, gương mặt đại diện, giữ đúng mặt mẫu, model, presenter, brand ambassador
+inputs: brief người dùng + ảnh sản phẩm (và ảnh người mẫu nếu có)
+outputs: storyboard các cảnh theo chủ đề: purpose, video_prompt, end_state, lời thoại
+examples: dùng ảnh người mẫu của shop giới thiệu sản phẩm | kol gioi thieu, giu dung mat mau | làm video người dẫn có thần thái theo brief
 default_scenes: 3
 allow_match_cut: true
 ---

@@ -1,8 +1,13 @@
 ---
 id: my-pham
 name: Mỹ phẩm / chăm sóc da
+area: hau-ky
+description: Mẫu mỹ phẩm, chăm sóc da: khoe bao bì, kết cấu, cảm giác khi thoa; dựng sạch, sáng, chữ gọn; không nói kết quả trên da, không trước/sau trên da. Dùng cho kem, serum, son, phấn, sữa rửa mặt.
+triggers: video mỹ phẩm, skincare, kem dưỡng, son môi, serum, review mỹ phẩm, beauty
+inputs: clip bao bì, kết cấu, thao tác thoa
+outputs: kế hoạch dựng: text.add chỉ tả bao bì / kết cấu, caption, CTA
+examples: dựng video cây son này | lam video serum cho sach sang | edit clip review kem dưỡng
 category: Mỹ phẩm
-desc: Khoe bao bì, kết cấu, cảm giác khi thoa; dựng sạch, sáng, chữ gọn. Không bao giờ nói kết quả trên da, không trước/sau trên da.
 duration_hint: 15-30
 fits_skills: [san-pham, koc-review, review, kol]
 ---

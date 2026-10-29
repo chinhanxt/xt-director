@@ -1,8 +1,13 @@
 ---
 id: thang-cuon
 name: Review trên thang cuốn
+area: dao-dien
 category: Thời trang
-desc: Trend TikTok — KOC diện đồ đứng thang cuốn trung tâm thương mại, ngoái lại cười, bước xuống sảnh. Sang, sáng, chuyển động tự nhiên.
+description: Trend TikTok — KOC diện đồ đứng thang cuốn trung tâm thương mại, ngoái lại cười, bước xuống sảnh. Sang, sáng, chuyển động tự nhiên. Dùng khi muốn khoe outfit theo trend thang cuốn ở trung tâm thương mại.
+triggers: thang cuốn, đứng thang cuốn, trend thang cuốn, trung tâm thương mại, mall, bước xuống sảnh, escalator, escalator trend
+inputs: brief người dùng + ảnh sản phẩm (và ảnh người mẫu nếu có)
+outputs: storyboard các cảnh theo chủ đề: purpose, video_prompt, end_state, lời thoại
+examples: quay trend thang cuốn khoe đầm | dung thang cuon o mall ngoai lai cuoi | làm clip escalator trung tâm thương mại
 default_scenes: 2
 allow_match_cut: false
 ---

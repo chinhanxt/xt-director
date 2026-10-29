@@ -1,8 +1,13 @@
 ---
 id: R-cta-luu-lai
 name: CTA cuối kiểu 2 — lưu lại (mềm, không ép mua)
+area: hau-ky
+description: CTA cuối mềm mời lưu video lại, không ép mua. Dùng khi review trung lập, mẹo gia dụng, lookbook, video giải thích (nội dung để xem lại) hoặc lời chốt "lưu lại kẻo lạc", video không gắn giỏ.
+triggers: lưu lại kẻo lạc, mời lưu video, cta lưu lại, nhắc bấm lưu, save this video, save for later
+inputs: lời chốt mời lưu hoặc video không gắn giỏ (mẹo, review, lookbook)
+outputs: thao tác `text.add` (chữ mời lưu), `fx.add` (biểu tượng lưu)
+examples: cuối video nhắc người ta lưu lại | them chu luu lai keo lac | video meo nay ko ban hang, cuoi chi moi luu thoi
 category: retention
-when: Review trung lập, study, mẹo gia dụng, lookbook — nội dung để xem lại; hoặc lời chốt mời lưu
 cost: nhẹ
 ---
 

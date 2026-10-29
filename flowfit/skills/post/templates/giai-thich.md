@@ -1,8 +1,13 @@
 ---
 id: giai-thich
 name: Study / giải thích
+area: hau-ky
+description: Mẫu study / giải thích: một ý nhỏ, một ví dụ nhìn thấy được, nhịp bình tĩnh, phụ đề gọn, thẻ chữ chia ý, giấy xé chuyển ý, không CTA bán hàng. Dùng cho luồng study giải thích nội dung chinhan đưa.
+triggers: video giải thích, video học, chia sẻ kiến thức, study, explainer, educational
+inputs: clip người dẫn, nội dung chinhan cung cấp
+outputs: kế hoạch dựng: caption, text.add thẻ chia ý, fx.add chuyển ý giấy xé
+examples: dựng video giải thích này cho dễ hiểu | lam video study, ko can ban hang | edit clip chia sẻ kiến thức này
 category: Giáo dục
-desc: Một ý nhỏ, một ví dụ nhìn thấy được, nhịp bình tĩnh; phụ đề gọn hoặc viết tay, thẻ chữ chia ý, giấy xé làm chuyển ý. Không CTA bán hàng.
 duration_hint: 20-45
 fits_skills: [study]
 ---

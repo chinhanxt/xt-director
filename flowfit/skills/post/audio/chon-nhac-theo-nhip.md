@@ -1,7 +1,12 @@
 ---
 id: chon-nhac-theo-nhip
 name: Chọn nhạc theo mood, nhịp và độ dày
-when: Bước chọn `music` cho mọi video có nhạc; bổ sung bảng mood ở post/_base.md mục 8 bằng nhịp cắt và độ dày dưới lời.
+area: hau-ky
+description: Chọn bài nhạc trong nhóm mood theo nhịp cắt, độ dày thoại và độ dài video. Dùng khi chọn nhạc nền cho video mới hoặc chinhan muốn đổi bài khác hợp nhịp hơn.
+triggers: chọn nhạc, đổi bài nhạc, nhạc hợp nhịp, nhạc sôi hơn, nhạc chậm lại, music pick, tempo
+inputs: nhịp cắt, tỉ lệ thoại, thời lượng, mood video
+outputs: audio.set music (tên bài trong kho)
+examples: đổi bài nhạc khác sôi hơn | nhac cham qua, doi bai nhanh hon | chọn nhạc hợp video thử đồ này
 ---
 
 # Chọn nhạc theo mood, nhịp, độ dày

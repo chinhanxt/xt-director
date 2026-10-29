@@ -1,8 +1,13 @@
 ---
 id: R-fix-crop-foreign
 name: Che chữ lạ / logo lạ bằng crop tĩnh
+area: hau-ky
+description: Che chữ lạ AI vẽ, logo / thương hiệu khác, watermark hoặc vật thừa ở mép khung bằng crop tĩnh (phóng 110–115%). Dùng khi vật lạ nằm trong khoảng 10% mép và cách xa sản phẩm, mặt.
+triggers: che logo lạ, có chữ lạ ở góc, xoá watermark, cắt mép khung, logo hãng khác, crop out, remove watermark
+inputs: clip có vật lạ ở mép, vị trí vật lạ (px)
+outputs: thao tác `clip.crop` hoặc `clip.reframe` (scale, tâm khung)
+examples: góc trên có chữ gì lạ hoắc che đi | cai coc co logo hang khac | xoá cái watermark ở mép dưới
 category: fix
-when: Ở mép khung có chữ vô nghĩa do AI vẽ, logo/thương hiệu lạ, watermark, vật thừa — cách sản phẩm và mặt
 cost: nhẹ
 ---
 

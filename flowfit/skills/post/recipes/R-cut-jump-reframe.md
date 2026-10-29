@@ -1,8 +1,13 @@
 ---
 id: R-cut-jump-reframe
 name: Jump cut talking-head có reframe tĩnh 100→110%
+area: hau-ky
+description: Jump cut talking-head có đổi khung tĩnh 100% sang 110% ở điểm cắt để đầu người không nhảy chỗ. Dùng khi vừa cắt lặng hoặc bỏ câu lặp trong một clip nói liền mà không có B-roll để che.
+triggers: đầu bị nhảy chỗ cắt, jump cut, cắt nhảy hình, đổi khung cận hơn ở chỗ cắt, reframe, punch-in tĩnh
+inputs: clip nói đã có cut_ranges, điểm cắt bị nhảy đầu / vai
+outputs: thao tác `clip.split`, `clip.reframe` (scale 110%), `clip.cut_ranges`
+examples: chỗ cắt đầu chị ấy giật một cái | cat nhay hinh nhin ky qua | đổi khung cận hơn ở chỗ cắt cho đỡ giật
 category: cut
-when: Sau khi cắt lặng/câu lặp trong cùng một clip nói, đầu người nhảy chỗ ở điểm cắt
 cost: nhẹ
 ---
 

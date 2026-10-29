@@ -63,6 +63,13 @@ def explicit(text: str) -> dict:
     return out
 
 
+def pick_topic(text: str) -> str | None:
+    """System 1 (#161): chủ đề đạo diễn hợp nhất với mục tiêu khi user giao AI tự quyết; không chắc → None."""
+    import skill_select as SS
+    picks = SS.select(text, "dao-dien", groups=("",), k=1, log="dao-dien")["picks"]
+    return picks[0]["id"] if picks else None
+
+
 LABELS = {"goal": "Mục tiêu và nội dung video", "skill_id": "Chủ đề: sale, review, KOL hay study?",
           "total_seconds": "Video dài khoảng bao nhiêu giây? (6–60 giây)",
           "aspect": "Khung dọc 9:16 hay ngang 16:9?", "dialogue": "Có thoại tiếng Việt hay không thoại?"}
@@ -73,6 +80,8 @@ def resolve(brief: dict, autonomous: bool) -> dict:
     assumptions = []
     defaults = {"goal": "Giới thiệu sản phẩm theo ảnh và yêu cầu", "skill_id": "review",
                 "total_seconds": 16, "aspect": "9:16", "dialogue": "vi"}
+    if autonomous and "skill_id" not in b and b.get("goal"):
+        defaults["skill_id"] = pick_topic(b["goal"]) or "review"
     if autonomous:
         for key, value in defaults.items():
             if key == "goal" and b.get("skill_id") == "study":

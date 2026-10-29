@@ -56,7 +56,7 @@ def recipes() -> dict[str, dict]:
             text = path.read_text()
             meta = front(text)
             rid = meta.get('id') or path.stem
-            out[rid] = {'id': rid, 'name': meta.get('name', ''), 'when': meta.get('when', ''),
+            out[rid] = {'id': rid, 'name': meta.get('name', ''), 'when': meta.get('description') or meta.get('when', ''),
                         'use': section(text, 'Khi dùng'), 'path': path}
     return out
 
@@ -438,7 +438,8 @@ def recipes_block(ids: list[str], items: dict[str, dict]) -> str:
 def plan_ops() -> str:
     """ops.md bỏ mục 0 (bảo mở recipes/_index.md: công thức đã chọn nằm sẵn trong prompt) và mục 2 (dạng thao tác
     dự kiến cũ, OPS_SPEC trong prompt là schema thật)."""
-    text = (SKILLS / 'ops.md').read_text()
+    import skill_select as SS
+    text = SS.front((SKILLS / 'ops.md').read_text())[1]  # bỏ front matter (#161)
     return re.sub(r'^## [02]\..*?(?=^## |\Z)', '', text, flags=re.S | re.M)
 
 

@@ -38,6 +38,7 @@ from post_render import create_router as post_router
 import image_gen
 from image_gen import create_router as image_router
 from post_agent import warm_all as post_agent_warm
+from skill_select import create_router as skills_router
 from video_references import VideoReferences
 import export_receipt
 from publishing import Publishing
@@ -427,6 +428,7 @@ flow_import = flow_import_router(db, save_db, OUT, rel, new_id, now, log, step_a
 app.include_router(flow_import)
 app.include_router(post_router(DATA, assemble, probe_duration, rel, absf))
 app.include_router(image_router(DATA, lambda src, name: kol_from_image(src, name)))
+app.include_router(skills_router())  # #161 trang Quản lý skill
 app.mount("/files", StaticFiles(directory=DATA), name="files")
 
 

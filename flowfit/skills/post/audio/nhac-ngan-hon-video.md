@@ -1,7 +1,12 @@
 ---
 id: nhac-ngan-hon-video
 name: Bài nhạc ngắn hơn video (lặp)
-when: Bài đã chọn ngắn hơn thời lượng video (music-happy-clap-17s, music-energetic-22s, music-tension-22s, music-calm-loop, music-emotional-piano-loop).
+area: hau-ky
+description: Xử lý bài nhạc ngắn hơn video: đổi sang bài dài cùng mood, chỉ giữ bài ngắn khi video ngắn hơn bài. Dùng khi duration_s của bài trong catalog nhỏ hơn thời lượng sau dựng thô.
+triggers: nhạc bị lặp, nhạc hết giữa chừng, nhạc ngắn quá, bài lặp lại, music loop, loop click
+inputs: duration_s bài nhạc, thời lượng video
+outputs: audio.set music (bài dài cùng mood)
+examples: nhạc bị lặp lại nghe kỳ | nhac het giua video roi | sao giữa chừng nhạc bị giật
 ---
 
 # Bài ngắn hơn video

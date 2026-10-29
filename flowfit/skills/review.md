@@ -1,8 +1,13 @@
 ---
 id: review
 name: Review / Trải nghiệm
+area: dao-dien
 category: Đánh giá
-desc: Đánh giá trung thực một sản phẩm qua thao tác thật trong khung: nhận xét cụ thể, cho thấy, kết luận vừa phải. Không bịa trải nghiệm, không ép mua.
+description: Đánh giá trung thực một sản phẩm qua thao tác thật trong khung: nhận xét cụ thể, cho thấy, kết luận vừa phải. Không bịa trải nghiệm, không ép mua. Dùng khi cần nhận xét trải nghiệm thật, nêu ưu nhược rõ ràng.
+triggers: đánh giá trung thực, trải nghiệm thật, ưu nhược điểm, có nên mua không, nhận xét thật, honest review, pros and cons, experience review
+inputs: brief người dùng + ảnh sản phẩm (và ảnh người mẫu nếu có)
+outputs: storyboard các cảnh theo chủ đề: purpose, video_prompt, end_state, lời thoại
+examples: đánh giá trung thực cái máy này, có nên mua không | review trai nghiem that, noi ca uu nhuoc | nhận xét thật sau 1 tuần dùng, đừng ép mua
 default_scenes: 3
 allow_match_cut: true
 ---

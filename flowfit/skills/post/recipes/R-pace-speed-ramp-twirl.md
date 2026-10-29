@@ -1,8 +1,13 @@
 ---
 id: R-pace-speed-ramp-twirl
 name: Speed ramp một lần cho khoảnh khắc xoay váy
+area: hau-ky
+description: Speed ramp một lần (chậm lại rồi trả tốc) cho đúng khoảnh khắc xoay váy, vải bay đẹp nhất trong đoạn không thoại. Dùng khi lookbook / thử đồ không lời có một cú xoay đỉnh; không dùng cho đoạn có lời.
+triggers: quay chậm lúc xoay váy, slow motion, làm chậm khoảnh khắc, xoay váy chậm lại, speed ramp, slowmo
+inputs: mốc cú xoay đỉnh trong đoạn không thoại
+outputs: thao tác `clip.speed` (ramp), `audio.set`
+examples: lúc xoay váy cho chậm lại | slow mo doan vay bay | làm chậm cú xoay một chút thôi
 category: pace
-when: Lookbook / thử đồ không thoại có một cú xoay, vải bay đẹp nhất video
 cost: nặng render
 ---
 

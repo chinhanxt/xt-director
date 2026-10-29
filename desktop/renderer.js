@@ -610,6 +610,7 @@
     }
     if (viewName === "image") window.ImageGen?.show();
     if (viewName === "kol") window.KolView?.show();
+    if (viewName === "skills") window.SkillsView?.show();
     if (viewName === "publish" || viewName === "api") window.PublishView?.show();
   }
 

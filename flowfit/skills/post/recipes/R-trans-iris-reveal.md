@@ -1,8 +1,13 @@
 ---
 id: R-trans-iris-reveal
 name: Iris mở từ chỗ sản phẩm (lộ kết quả)
+area: hau-ky
+description: Chuyển cảnh iris mở vòng tròn từ chỗ sản phẩm để lộ kết quả (mở hộp, trước / sau đồ vật, mở beat chính sau hook). Dùng khi lộ món là cao trào và clip sau có sản phẩm ở vị trí rõ làm tâm vòng.
+triggers: mở vòng tròn lộ món, lộ sản phẩm từ giữa, iris, iris reveal, circle reveal
+inputs: mốc lộ món, vị trí sản phẩm trong clip sau
+outputs: thao tác `join.set` / `fx.add` (iris tâm sản phẩm)
+examples: lúc mở hộp cho vòng tròn mở ra lộ món | iris mo tu cho san pham | lộ cái nồi kiểu vòng tròn bung ra
 category: transition
-when: Lộ món sau khi mở hộp, lộ kết quả trước/sau của đồ vật, mở beat chính sau hook
 cost: vừa
 ---
 

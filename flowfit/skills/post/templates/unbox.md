@@ -1,8 +1,13 @@
 ---
 id: unbox
 name: Unbox + dùng thử
+area: hau-ky
+description: Mẫu unbox + dùng thử: mở hộp hàng về, lấy ra, giơ khoe rồi dùng thử; giữ tiếng giấy/hộp thật, lộ sản phẩm bằng iris hoặc vệt sáng. Dùng cho luồng unbox hoặc san-pham có cảnh mở hộp.
+triggers: mở hộp, đập hộp, hàng mới về, unbox, unboxing, khui hàng
+inputs: clip mở hộp liền mạch, clip dùng thử
+outputs: kế hoạch dựng 3 clip ~22 s: fx.add iris / vệt sáng ở cú lộ, text.add
+examples: dựng video đập hộp này | lam video unbox hang moi ve | edit clip khui hàng cho hấp dẫn
 category: Review
-desc: Mở hộp hàng vừa về, lấy sản phẩm ra, giơ lên khoe rồi dùng thử; giữ âm thanh giấy/hộp thật, lộ sản phẩm bằng iris hoặc vệt sáng.
 duration_hint: 15-30
 fits_skills: [unbox, san-pham]
 ---

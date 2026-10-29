@@ -1,7 +1,12 @@
 ---
 id: khoa-giong
 name: Khoá giọng giữa các cảnh (voice_lock)
-when: Chinhan yêu cầu khoá giọng, hoặc giọng nhân vật đổi rõ giữa các clip Muse (khác người, khác tuổi, khác vùng miền).
+area: hau-ky
+description: Khoá giọng nhân vật theo cảnh 1 hoặc giọng mẫu đã lưu (voice_lock). Chỉ dùng khi chinhan yêu cầu hoặc đồng ý, lúc giọng đổi rõ giữa các clip Muse (khác người, tuổi, vùng miền).
+triggers: khoá giọng, giọng mỗi cảnh một kiểu, đồng bộ giọng, giữ một giọng, voice lock, giọng mẫu
+inputs: giọng cảnh 1 hoặc tên giọng mẫu đã lưu
+outputs: audio.set voice_lock, voice
+examples: khoá giọng lại cho giống nhau | giong canh 2 khac canh 1 | dùng giọng mẫu đã lưu cho cả video
 ---
 
 # Khoá giọng

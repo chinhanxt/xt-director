@@ -1,8 +1,13 @@
 ---
 id: R-sfx-riser-reveal
 name: Riser dẫn vào khoảnh khắc lộ món
+area: hau-ky
+description: Tiếng riser dâng lên dẫn vào khoảnh khắc lộ món (mở hộp, iris mở, mặc đồ mới lần đầu, trước / sau). Dùng khi 1–2 s trước lúc lộ không có lời quan trọng.
+triggers: tiếng dâng lên trước khi lộ, hồi hộp trước khi mở hộp, tiếng vút lên, riser, build up, swell
+inputs: mốc khoảnh khắc lộ món, đoạn 1–2 s trước đó không lời
+outputs: thao tác `fx.add` (custom:sfx riser kết đúng mốc lộ)
+examples: trước lúc mở hộp cho tiếng hồi hộp | them riser truoc canh lo do moi | cho tiếng dâng lên rồi bùm ra món
 category: sfx
-when: Ngay trước một khoảnh khắc lộ (mở hộp, iris mở, mặc đồ mới lần đầu, trước/sau) trong đoạn ít lời
 cost: nhẹ
 ---
 

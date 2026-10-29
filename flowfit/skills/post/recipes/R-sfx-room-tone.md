@@ -1,8 +1,13 @@
 ---
 id: R-sfx-room-tone
 name: Lấp lỗ tiếng nền ở chỗ cắt (room tone)
+area: hau-ky
+description: Lót room tone (tiếng nền phòng CC0, lặp nhỏ) để lấp chỗ tiếng nền tắt bụp hoặc đổi đột ngột ở các điểm cắt. Dùng khi review / KOL không nhạc nhiều chỗ cắt, hoặc nghe chân không giữa câu.
+triggers: tiếng nền bị mất, chỗ cắt nghe bụp, nghe chân không, lót tiếng phòng, room tone, ambience, background noise gap
+inputs: các chỗ cut_ranges, video không nhạc hoặc nhạc rất nhẹ
+outputs: thao tác `fx.add` (custom:sfx ambience-room-tone-30s, lặp)
+examples: chỗ cắt nghe tiếng nền tắt bụp | giua cau nghe tro troi qua | lot tieng phong cho do hut
 category: sfx
-when: Sau khi cắt lặng/câu lặp, tiếng nền phòng tắt bụp hoặc đổi đột ngột ở chỗ cắt; hoặc video không nhạc nghe "chân không" giữa câu
 cost: nhẹ
 ---
 
