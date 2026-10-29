@@ -335,6 +335,21 @@ class Part:
         self.job[key] = value
 
 
+def fit_frame(path: Path, w: int, h: int):
+    """Bản xuất không qua HyperFrames giữ cỡ clip gốc (vd 720×1280): đưa về đúng khung xem trước ghi (1080×1920 /
+    nháp 540×960), phủ kín rồi cắt giữa như lớp nền HyperFrames; tiếng giữ nguyên."""
+    size = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height',
+                           '-of', 'csv=p=0', str(path)], capture_output=True, text=True, check=True).stdout.strip()
+    if size == f'{w},{h}':
+        return
+    tmp = path.with_name(path.stem + '.fit' + path.suffix)
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(path),
+                    '-vf', f'scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1',
+                    '-c:v', 'libx264', '-crf', '17', '-preset', 'medium', '-c:a', 'copy', '-movflags', '+faststart',
+                    str(tmp)], check=True)
+    tmp.replace(path)
+
+
 def has_overlay(edit: post_edit.Edit) -> bool:
     """Cần HyperFrames: có phụ đề / chữ / hiệu ứng, hoặc kiểu nối chỉ HyperFrames vẽ được (#120)."""
     return bool(edit.captions or edit.texts or edit.fx or edit.broll or post_hf_overlays(edit)) or \
@@ -485,7 +500,11 @@ def create_router(data: Path, assemble: Callable, probe: Callable, rel: Callable
         if has_overlay(edit):
             return render_hf(job, edit, req, sources, folder, assemble, probe, rel,
                              broll=[source(b.src) for b in edit.broll])
-        return render(job, req, sources, folder, assemble, probe)
+        final = render(job, req, sources, folder, assemble, probe)
+        import post_hf
+        scale = post_hf.DRAFT_SCALE if job.get('draft') else 1.0
+        fit_frame(final, round(post_hf.W * scale), round(post_hf.H * scale))
+        return final
 
     post_edit.register(router, data, lock, source, probe, rel, render_edit,
                        lambda edit, sources, dst: preview_audio(edit, sources, dst, probe))
