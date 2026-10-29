@@ -8,6 +8,10 @@ def pytest_configure(config):
     config.addinivalue_line('markers', 'slow: chạy Whisper / render HyperFrames thật, chỉ chạy khi máy có model hoặc CLI')
 
 
-# #159: phong cách học từ Video mẫu ghi vào thư mục tạm, không lẫn skills/post/styles/ của máy dev
-import tempfile  # noqa: E402
-os.environ.setdefault('FLOWFIT_STYLES_DIR', tempfile.mkdtemp(prefix='flowfit-styles-'))
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _styles_dir(tmp_path_factory, monkeypatch):
+    """#159: phong cách học từ Video mẫu ghi vào thư mục tạm riêng từng test, không lẫn skills/post/styles/ của máy dev."""
+    monkeypatch.setenv('FLOWFIT_STYLES_DIR', str(tmp_path_factory.mktemp('styles')))
