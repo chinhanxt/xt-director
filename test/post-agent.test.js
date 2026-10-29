@@ -111,3 +111,26 @@ test("reduce: op có item (#109) gộp thành một dòng act cho cả mục, kh
   assert.strictEqual(A.steps(job)[0].ops, 0);
   assert.deepStrictEqual(A.undoOps(acts[0]), [{ op: "undo" }, { op: "undo" }]);
 });
+
+test("turnToast #168: hết lượt chỉ 1 toast (job trùng không báo lại), đang xem ở Hậu kỳ thì không toast, không còn 'agent dừng' khi xong", () => {
+  const seen = new Set();
+  const a = A.newJob({ id: "e9", title: "QC MVP 30/10" });
+  const b = A.newJob({ id: "e9", title: "QC MVP 30/10" }); // cùng bản dựng, nối stream thứ hai
+  for (const j of [a, b]) j.status = "running";
+  const done = { id: 7, event: "done", data: { agent: true } };
+  A.reduce(a, done);
+  A.reduce(b, done);
+  assert.deepStrictEqual(A.turnToast(a, "running", done, false, seen), { text: "Đã dựng xong QC MVP 30/10", error: false });
+  assert.strictEqual(A.turnToast(b, "running", done, false, seen), null);
+  assert.strictEqual(A.turnToast(a, "running", done, false, seen), null);
+  const c = A.newJob({ id: "e9", title: "QC MVP 30/10" });
+  c.status = "running";
+  const next = { id: 12, event: "done", data: { agent: true } };
+  A.reduce(c, next);
+  assert.strictEqual(A.turnToast(c, "running", next, true, seen), null, "đang ở Hậu kỳ: không toast, kể cả 'agent dừng'");
+  const err = { id: 20, event: "error", data: { agent: true, error: "agy lỗi" } };
+  c.status = "running";
+  A.reduce(c, err);
+  assert.deepStrictEqual(A.turnToast(c, "running", err, false, seen), { text: "QC MVP 30/10: agy lỗi", error: true });
+  assert.strictEqual(A.turnToast(c, "idle", err, false, new Set()), null);
+});

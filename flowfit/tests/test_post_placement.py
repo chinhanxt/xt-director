@@ -257,6 +257,71 @@ def test_agent_circles_the_product_from_the_frame_and_moves_text_up(agent_api):
     assert e['texts'][0]['box']['y'] < placement.TEXT_Y['center']
 
 
+def test_agent_scans_whole_video_when_playhead_at_0(server, fakes, monkeypatch, tmp_path):  # noqa: F811
+    """#168: đầu đọc 0, vật chỉ có ở ô 4–7 của lưới 8 ô → 1 lượt xem lưới, fx đặt đúng [t0, t1] + box."""
+    import post_agent
+    calls, single = [], []
+
+    async def locate_grid(image, thing, n, model):
+        raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(image), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                             capture_output=True, check=True).stdout
+        w, h = post_agent.CELL
+        cols = min(placement.GRID_COLS, n)
+        img = np.frombuffer(raw, np.uint8).reshape(-(-n // cols) * h, cols * w, 3).astype(int)
+        calls.append((thing, n))
+        out = []
+        for k in range(n):
+            c = img[(k // cols) * h:(k // cols + 1) * h, (k % cols) * w:(k % cols + 1) * w]
+            ys, xs = np.nonzero((c[..., 0] > 200) & (c[..., 1] > 100) & (c[..., 1] < 200) & (c[..., 2] < 80))
+            if len(xs) > 50:
+                out.append({'cell': k + 1, 'x0': xs.min() / w, 'y0': ys.min() / h, 'x1': (xs.max() + 1) / w,
+                            'y1': (ys.max() + 1) / h})
+        return out
+
+    async def locate(image, thing, model):
+        single.append(thing)
+        return None
+
+    monkeypatch.setattr(post_agent, 'locate_grid', locate_grid)
+    monkeypatch.setattr(post_agent, 'locate', locate)
+    a = tmp_path / 'giua.mp4'
+    x, y, w, h = PRODUCT
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i',
+                    f"color=c=gray:s=360x640:r=24:d=12,drawbox=x={x}:y={y}:w={w}:h={h}:color=orange:t=fill:"
+                    "enable='between(t,4.5,10.5)'", '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(a)], check=True)
+    with TestClient(make_app(server)) as client:
+        eid = client.post('/api/post/edits', json={'clips': [{'src': str(a)}]}).json()['id']
+        e = chat(client, server, eid, 'khoanh tròn vào bộ bikini', at=0)
+    assert calls == [('bikini', 8)] and single == []
+    f = e['fx'][0]
+    assert (f['block'], f['t0'], f['t1']) == ('fx-circle', 4.5, 10.5) and iou(f['box'], TRUTH) >= 0.4, f
+    say = json.loads((server.DATA / 'post' / eid / 'chat.json').read_text())[-1]['text']
+    assert say == 'Đã khoanh bikini ở 4,5–10,5 s.', say
+    # không thấy ở đâu: nói rõ, không đặt gì; lưới lấy lại từ cache
+    calls.clear()
+    monkeypatch.setattr(post_agent, 'locate_grid', lambda *a: _none())
+    with TestClient(make_app(server)) as client:
+        e = chat(client, server, eid, 'mũi tên chỉ vào túi', at=0, n=2)
+    assert len(e['fx']) == 1
+    assert 'Không thấy túi trong video' in json.loads((server.DATA / 'post' / eid / 'chat.json').read_text())[-1]['text']
+    assert len(list((server.DATA / 'post' / eid).glob('placement-grid-*.jpg'))) == 1
+
+
+async def _none():
+    return []
+
+
+def test_grid_span_picks_longest_run_and_times():
+    assert placement.grid_times(12) == [0.75, 2.25, 3.75, 5.25, 6.75, 8.25, 9.75, 11.25]
+    assert len(placement.grid_times(60)) == 16 and placement.grid_times(0.5) == [0.25]
+    c = lambda k, x: {'cell': k, 'x0': x, 'y0': 0.2, 'x1': x + 0.2, 'y1': 0.4}  # noqa: E731
+    t0, t1, b = placement.span([c(1, 0.1), c(4, 0.3), c(5, 0.5), c(6, 0.4)], 8, 12.0)
+    assert (t0, t1) == (4.5, 9.0) and b == {'x0': 0.4, 'y0': 0.2, 'x1': 0.6, 'y1': 0.4}
+    assert placement.span([], 8, 12.0) is None
+    assert placement.valid_grid(8)({'cells': [{'cell': 9, 'x0': 0, 'y0': 0, 'x1': 1, 'y1': 1}]})
+    assert placement.valid_grid(8)({'cells': []}) == []
+
+
 def ops_of(server, eid) -> list[dict]:
     evs = [json.loads(x) for x in (server.DATA / 'post' / eid / 'events.jsonl').read_text().splitlines()]
     return [e['data']['op'] for e in evs if e['event'] == 'op' and e['data'].get('by') == 'agent']

@@ -301,6 +301,8 @@ async function main() {
       fake.push("done", { agent: true, file: `/files/post/${EDIT}/render-r2/hau_ky.mp4`, url: clipUrl("Hook.mp4"), summary: "Xong", passed: true, rounds: 1 });
       await waitFor(`document.querySelector('.pa-toast [data-pa-toast-open]')`);
       assert.match(await txt(".pa-toast span"), /Đã dựng xong Váy lụa xanh/);
+      await sleep(400);
+      assert.strictEqual(await ev(`return document.querySelectorAll('.pa-toast').length`), 1, "#168: 1 lượt chỉ 1 toast");
       assert.strictEqual(await ev(`return document.querySelector('.nav-item[data-view="post"] .nav-prog')`), null);
       await shot("08d-tab-khac-toast.png");
       await ev(`document.documentElement.dataset.theme='light'; document.querySelector('.pa-toast [data-pa-toast-open]').click()`);
@@ -339,6 +341,8 @@ async function main() {
       assert.ok(fake.calls.some((c) => c.kind === "cancel"), "chưa gọi /cancel");
       fake.push("error", { agent: true, cancelled: true, error: "Đã dừng theo yêu cầu" });
       await waitFor(`document.querySelector('#btnPaCancel').disabled && document.querySelector('#btnPaCancel').offsetParent===null`);
+      await sleep(400);
+      assert.strictEqual(await ev(`return document.querySelectorAll('.pa-toast').length`), 0, "#168: đang ở Hậu kỳ thì không toast 'agent dừng'");
     });
 
     await check("#141: câu say hiện dần từng ký tự có con trỏ mảnh, cuối cùng đủ chữ; giảm chuyển động thì hiện ngay", async () => {

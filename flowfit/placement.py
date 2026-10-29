@@ -214,27 +214,98 @@ def valid_bbox(d) -> list[str]:
     return []
 
 
+GRID_STEP, GRID_MAX, GRID_COLS = 1.5, 16, 4  # #168: lưới dò cả video, ~1 khung / 1,5 s, tối đa 16 ô, 4 cột
+
+GRID_PROMPT = """Ảnh `luoi.jpg` là lưới {n} ô, mỗi ô là một khung hình của CÙNG một video dọc 9:16, xếp theo thời gian (trái
+sang phải, trên xuống dưới). Góc trên trái mỗi ô có nhãn "số ô · mốc giờ". Tìm vật: "{thing}" trong từng ô.
+"sản phẩm" = món hàng chính đang được giới thiệu. Trả về DUY NHẤT một khối ```json:
+{{"cells": [{{"cell": số ô 1..{n}, "x0": 0..1, "y0": 0..1, "x1": 0..1, "y1": 0..1}}, ...]}}
+Chỉ liệt kê ô THẤY vật; x0, y0 = góc trên trái, x1, y1 = góc dưới phải khung bao sát vật, tính theo tỉ lệ của RIÊNG ô đó
+(góc trên trái ô 0,0 · góc dưới phải ô 1,1). Không ô nào có thì "cells": []."""
+
+
+def grid_times(dur: float) -> list[float]:
+    """Mốc giữa của từng ô: chia đều video thành n đoạn (~GRID_STEP giây, 1..GRID_MAX đoạn)."""
+    n = int(clamp(round(dur / GRID_STEP), 1, GRID_MAX))
+    return [r3((i + 0.5) * dur / n) for i in range(n)]
+
+
+def valid_grid(n: int) -> Callable[[object], list[str]]:
+    def check(d) -> list[str]:
+        cells = d.get('cells') if isinstance(d, dict) else None
+        if not isinstance(cells, list):
+            return ['cần trường cells là danh sách']
+        for c in cells:
+            if not isinstance(c, dict) or not isinstance(c.get('cell'), int) or not 1 <= c['cell'] <= n:
+                return [f'mỗi phần tử cells cần "cell" là số nguyên 1..{n}']
+            if valid_bbox({**c, 'found': True}):
+                return [f'ô {c["cell"]}: cần 0 ≤ x0 < x1 ≤ 1 và 0 ≤ y0 < y1 ≤ 1']
+        return []
+    return check
+
+
+def span(cells: list[dict], n: int, dur: float) -> Optional[tuple[float, float, dict]]:
+    """(t0, t1, bbox) theo đoạn ô liền nhau dài nhất có vật (bằng nhau thì đoạn sớm hơn); bbox = trung bình các ô."""
+    by = {}
+    for c in cells:
+        by.setdefault(int(c['cell']), c)
+    runs, run = [], []
+    for k in range(1, n + 1):
+        if k in by:
+            run.append(k)
+        elif run:
+            runs.append(run)
+            run = []
+    if run:
+        runs.append(run)
+    if not runs:
+        return None
+    best = max(runs, key=len)
+    step = dur / n
+    bbox = {k: r3(sum(float(by[i][k]) for i in best) / len(best)) for k in ('x0', 'y0', 'x1', 'y1')}
+    return r3((best[0] - 1) * step), r3(best[-1] * step), bbox
+
+
+VERB_SAY = {'fx-circle': 'khoanh', 'fx-arrow': 'chỉ mũi tên vào', 'fx-spotlight': 'làm nổi'}
+
+
+def vn(t: float) -> str:
+    return f'{t:.1f}'.replace('.', ',')
+
+
 async def plan(edit, text: str, at: Optional[float], frame: Callable[[float], Awaitable],
-               locate: Callable[[object, str], Awaitable[Optional[dict]]]) -> Optional[tuple[list[dict], str]]:
+               locate: Callable[[object, str], Awaitable[Optional[dict]]],
+               scan: Optional[Callable[[str], Awaitable[Optional[tuple[float, float, dict]]]]] = None
+               ) -> Optional[tuple[list[dict], str]]:
     """(ops, câu trả lời) cho câu đặt vị trí; None khi câu không phải việc đặt vị trí (để bộ chọn skill làm).
-    frame(t) → ảnh khung hình ở mốc timeline t; locate(ảnh, vật) → bbox hoặc None."""
+    frame(t) → ảnh khung hình ở mốc timeline t; locate(ảnh, vật) → bbox hoặc None; scan(vật) → (t0, t1, bbox) của đoạn
+    có vật trên cả video (#168, 1 lượt xem lưới khung) hoặc None."""
     ask = object_ask(text)
     if ask:
         block, thing = ask
         same = [(i, f) for i, f in enumerate(edit.fx) if f.block == block]
         hit = active([f for _, f in same], at)
         hit = same[hit[0]] if hit else None
-        t = (hit[1].t0 + min(hit[1].t1 - hit[1].t0, 1.0) / 2) if hit else (at or 0.0)
-        bbox = await locate(await frame(t), thing)
         name = (post_hf.block_meta().get(block) or {}).get('name') or block
-        if not bbox:
-            return [], f'Không thấy {thing} trong khung ở {t:.1f}s, chưa đặt {name.lower()}.'
-        box = box_around(block, bbox)
         if hit:
-            return [box_op('fx', hit[0], box)], f'Đã dời {name.lower()} vào {thing}.'
-        t0 = round(at or 0.0, 3)
-        return [{'op': 'fx.add', 't0': t0, 't1': round(t0 + 3.0, 3), 'block': block, 'box': box}], \
-            f'Đã thêm {name.lower()} vào {thing} ở {t0:.1f}s.'
+            t = hit[1].t0 + min(hit[1].t1 - hit[1].t0, 1.0) / 2
+            bbox = await locate(await frame(t), thing)
+            if not bbox:
+                return [], f'Không thấy {thing} trong khung ở {vn(t)} s, chưa dời {name.lower()}.'
+            return [box_op('fx', hit[0], box_around(block, bbox))], f'Đã dời {name.lower()} vào {thing}.'
+        bbox = await locate(await frame(at), thing) if at and at > 0.05 else None  # đầu đọc ở 0: dò cả video luôn
+        if bbox:
+            t0 = round(at, 3)
+            return [{'op': 'fx.add', 't0': t0, 't1': round(t0 + 3.0, 3), 'block': block,
+                     'box': box_around(block, bbox)}], f'Đã thêm {name.lower()} vào {thing} ở {vn(t0)} s.'
+        got = await scan(thing) if scan else None
+        if not got:
+            where = 'trong video' if scan else f'trong khung ở {vn(at or 0.0)} s'
+            return [], (f'Không thấy {thing} {where}, chưa đặt {name.lower()}. Thử gọi tên khác (vd. "túi", "giày") '
+                        'hoặc dời đầu đọc tới chỗ có vật rồi nói lại.')
+        t0, t1, bbox = got
+        return [{'op': 'fx.add', 't0': t0, 't1': t1, 'block': block, 'box': box_around(block, bbox)}], \
+            f'Đã {VERB_SAY.get(block, "thêm " + name.lower() + " vào")} {thing} ở {vn(t0)}–{vn(t1)} s.'
     acts = moves(text)
     if not acts or not only_placement(text):
         return None
