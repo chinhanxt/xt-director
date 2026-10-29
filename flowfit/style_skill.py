@@ -194,7 +194,7 @@ def build(ref_id: str, analysis: dict, measure: dict, draft: dict | None, poster
                    'flashes_rel': [rel(f['t0']) for f in measure['flashes']],
                    'label_rel': [rel(m['t']) for m in lower][:2]},
         'grade': grade(measure['color']), 'color': measure['color'],
-        'needs_captions': speech or bool(lower),
+        'needs_captions': speech or bool(lower) or bool(d.get('pick_caption') in [it['id'] for it in slots()['caption']]),
     }
 
 
@@ -207,14 +207,29 @@ def markdown(style: dict) -> str:
     p, r = style['picks'], style['rhythm']
     looks = '\n'.join(f"- {t['role']}: {t['pos']}, cỡ {t['size']}, màu {t['color']}, font gần {t['font']}, hiện {t['anim']}"
                       for t in style['text_looks']) or '- (theo số đo: xem mục Số đo)'
+    name = re.sub(r'[\n:|]+', ' ', style['name']).strip()
+    desc = re.sub(r'\s+', ' ', f"Dựng clip theo phong cách video mẫu {name}: {r['shot_count']} shot, "
+                  f"{(post_library.find(p['joins'][0]) or {}).get('name', 'cắt')}, màu {style['color']['label']}. "
+                  f"Dùng khi muốn dựng giống video mẫu {name}.")[:320]
     lines = [
-        f"# Phong cách: {style['name']}",
+        '---',
+        f"id: {style['id']}",
+        f"name: {name}",
+        'area: video-mau',
+        f"description: {desc}",
+        f"triggers: dựng theo mẫu {name}, theo mẫu {name}, mẫu {name}, phong cách {name}, {name}, style {name}",
+        f"inputs: bản dựng Hậu kỳ có clip (in / out), lời Whisper nếu có phụ đề",
+        f"outputs: clip.trim, clip.grade, join.set, caption.style, text.add, fx.add, audio.set (qua style_skill.plan)",
+        f"examples: dựng theo mẫu {name} | dung theo mau {name} cho video nay | áp phong cách {name}",
+        '---',
         '',
-        f"Học từ video mẫu `{style['ref']}` (tab Video mẫu). Áp: kéo mục **{style['name']}** ở tab Phong cách vào timeline,"
-        f" hoặc chat \"dựng theo mẫu {style['name']}\". Agent dùng đúng các mục thư viện dưới đây, không tự chế.",
+        f"# Phong cách: {name}",
         '',
+        f"Học từ video mẫu {style['ref']} (tab Video mẫu). Agent dùng đúng các mục thư viện dưới đây, không tự chế.",
+        '',
+        '## Khi dùng', f"chinhan muốn dựng clip giống video mẫu {name}: kéo mục ở tab Phong cách hoặc nói \"dựng theo mẫu {name}\".", '',
         '## Mô tả', style['description'], '',
-        '## Công thức',
+        '## Các bước',
         f"1. **Hook 0–3 s:** {style['formula']['hook']} Mục: {_name(p['hook'])}" + (f", chữ gợi ý \"{style['hook_text']}\"." if style['hook_text'] else '.'),
         f"2. **Giữa:** {style['formula']['middle']} Nhịp: {r['shot_count']} shot / {r['ref_duration']} s (trung bình {r['avg_shot']} s),"
         f" cắt {'theo phách' if r['on_beat'] else 'tự do'}{f' ({r['bpm']} BPM)' if r['bpm'] else ''}."
@@ -234,7 +249,7 @@ def markdown(style: dict) -> str:
         '## Mô tả thêm của AI',
         *[f"- {k}: {v}" for k, v in style['looks'].items() if v],
         '',
-        '## Ops (do `style_skill.plan()` sinh, theo thứ tự ops.md)',
+        '## Ops (style_skill.plan sinh, theo thứ tự ops.md)',
         '1. `clip.trim` mỗi clip: chia độ dài video mẫu theo tỉ lệ độ dài clip (chỉ cắt ngắn, không kéo dài), làm tròn theo phách nếu mẫu cắt theo phách.',
         '2. `clip.grade` mỗi clip theo tông mẫu.',
         '3. `join.set` mọi chỗ nối theo danh sách chuyển cảnh.',
@@ -275,6 +290,17 @@ def all_styles() -> list[dict]:
         except (OSError, ValueError):
             continue
     return sorted(out, key=lambda s: s.get('created', 0), reverse=True)
+
+
+def select(text: str) -> dict | None:
+    """Phong cách học được hợp câu chat (bộ chọn chung skill_select, khu video-mau, đọc thẳng thư mục styles)."""
+    import skill_select as SS
+    folder = styles_dir()
+    if not any(folder.glob('mau-*.md')):
+        return None
+    items = SS.candidates('video-mau', root=folder)
+    picks = SS.select(text, 'video-mau', items=items, log='hau-ky-phong-cach')['picks']
+    return load(picks[0]['id']) if picks else None
 
 
 def item(style: dict) -> dict:

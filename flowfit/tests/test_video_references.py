@@ -366,6 +366,12 @@ def talking(tmp_path):
 
 
 REAL_LOCAL_ASR = refs.VideoReferences.local_asr
+
+
+@pytest.fixture(autouse=True)
+def watch_mode(monkeypatch):
+    """Các test dưới kiểm chế độ AI xem video.mp4 (bật bằng AGYXT_REFERENCE_WATCH=1); mặc định #159 là đọc bằng ảnh."""
+    monkeypatch.setenv('AGYXT_REFERENCE_WATCH', '1')
 SKILL = {'name': 'Nhanh gọn', 'description': 'Cắt nhanh', 'hook': 'Chữ to', 'middle': 'Cắt đều', 'cta': 'Theo dõi',
          'pick_joins': ['noi-whip'], 'pick_hook': 'chu-hook-dap', 'pick_music': 'nhac-funky-house'}
 

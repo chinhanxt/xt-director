@@ -84,16 +84,20 @@ def text_marks(gray, fps, cuts, start):
     marks = []
     n = len(gray)
     for cut in cuts:
-        a, b = int((cut - start) * fps) - 2, int((cut - start) * fps) + 2
-        if a < 0 or b >= n:
+        i = int(round((cut - start) * fps))
+        pairs = [(i - d, i + e) for d in (2, 3, 4) for e in (1, 2, 3) if i - d >= 0 and i + e < n]
+        if not pairs:
             continue
-        f0, f1 = gray[a, :, :, 0], gray[b, :, :, 0]
-        edge = np.abs(np.diff(f0, axis=1, prepend=f0[:, :1])) > 40
-        same = np.abs(f0 - f1) < 10
-        changed = float((np.abs(f0 - f1) > 25).mean())
-        if changed < .4:
+        mask, f0 = None, gray[pairs[0][0], :, :, 0]
+        for a, b in pairs:  # nhiều cặp khung trước / sau cắt: chữ đứng yên ở mọi cặp, nền đổi
+            p0, p1 = gray[a, :, :, 0], gray[b, :, :, 0]
+            if float((np.abs(p0 - p1) > 25).mean()) < .4:
+                continue
+            edge = np.abs(np.diff(p0, axis=1, prepend=p0[:, :1])) > 40
+            got = edge & (np.abs(p0 - p1) < 14)
+            mask = got if mask is None else mask | got
+        if mask is None:
             continue
-        mask = edge & same
         rows = mask.sum(1)
         for band, (lo, hi) in {'top': (0, .35), 'center': (.35, .65), 'bottom': (.65, 1)}.items():
             r0, r1 = int(lo * TH), int(hi * TH)
@@ -101,6 +105,8 @@ def text_marks(gray, fps, cuts, start):
             if len(hits) < 2:
                 continue
             ys = hits + r0
+            if (ys.max() - ys.min() + 1) / TH > .15:  # khối cao quá: hoa văn nền đứng yên, không phải dòng chữ
+                continue
             pix = f0[r0:r1][mask[r0:r1]]
             marks.append({'t': round(cut, 3), 'pos': band, 'size': round(float((ys.max() - ys.min() + 1) / TH), 3),
                           'ink': round(float(np.percentile(pix, 90)) / 255, 3) if len(pix) else 0})

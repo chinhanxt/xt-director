@@ -322,7 +322,8 @@ class VideoReferences:
         prompt), không lùi về chỉ nhìn ảnh tĩnh rồi báo xong."""
         model = os.environ.get('AGYXT_REFERENCE_MODEL') or os.environ.get('AGYXT_POST_MODEL') or AI.AGY_MODELS[0]
         job['model'] = model
-        return await self.ask(job, folder, evidence, model, watch=True, measure=measure)
+        watch = os.environ.get('AGYXT_REFERENCE_WATCH', '0') == '1'  # mặc định ĐỌC video bằng ảnh (video-use), không xem mp4
+        return await self.ask(job, folder, evidence, model, watch=watch, measure=measure)
 
     async def ask(self, job, folder, evidence, model, watch=True, measure=None):
         """One analyzer run. watch=True adds video.mp4 and may replace evidence['transcript'] with heard speech."""
@@ -372,7 +373,7 @@ class VideoReferences:
         protected = {p: digest(p) for p in workspace.rglob('*') if p.is_file()}
         try:
             response = await AI.run_agy(prompt, {}, model, workspace=workspace, mcp_servers={},
-                                        timeout=300, receipt_path=folder / 'analyzer-process.json')
+                                        timeout=int(os.environ.get('AGYXT_REFERENCE_TIMEOUT', '480')), receipt_path=folder / 'analyzer-process.json')
             if any(p.is_symlink() or not p.is_file() or digest(p) != value for p, value in protected.items()):
                 raise ValueError('Agent phân tích đã sửa bằng chứng')
         finally:

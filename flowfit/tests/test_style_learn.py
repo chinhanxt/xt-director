@@ -126,6 +126,7 @@ def client(service):
 async def test_import_poster_fast_then_learn_delete(sample, tmp_path, monkeypatch):
     async def run_agy(prompt, files, model, *, workspace, **_kwargs):
         assert 'pick_joins' in prompt and (workspace / 'timeline.png').is_file()
+        assert not (workspace / 'video.mp4').exists()  # mặc định đọc video bằng ảnh (video-use), không gửi mp4
         measure = read_json(workspace / 'measure.json')
         assert measure['shot_count'] == 6
         first = read_json(workspace / 'evidence.json')['frames'][0]
@@ -163,3 +164,15 @@ def test_openmontage_vendor_is_agpl_and_called_as_separate_tool():
         text = (root / name).read_text()
         assert 'from tools.' not in text and 'import tools' not in text and 'from lib.' not in text
     assert json.loads((vendor / 'schemas/artifacts/video_analysis_brief.schema.json').read_text())
+
+
+def test_generated_skill_passes_skill_lint_and_skill_select_picks_it(measured, styles):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+    import skill_lint
+    style = style_skill.build('abcdef012345', {'transcript': {'segments': []}}, measured, {'name': 'Nhịp gõ chữ vàng'}, '/p.jpg')
+    md = style_skill.save(style).read_text()
+    problems = [x for x in skill_lint.lint_skill('post/styles/mau-abcdef012345', md) if x['level'] == 'error']
+    assert problems == []
+    assert style_skill.select('dựng theo mẫu nhịp gõ chữ vàng')['id'] == 'mau-abcdef012345'
+    pick = skill_router.library_pick('dung theo mau nhip go chu vang cho video nay', two_clips())
+    assert pick and pick['use'][0]['item'] == 'mau-abcdef012345' and pick['rule'] in ('aliases', 'video-mau')

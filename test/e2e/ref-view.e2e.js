@@ -183,11 +183,16 @@ async function main() {
       await ev(`document.querySelector('.nav-item[data-view="ref"]').click()`);
       await waitFor(`document.querySelector('#view-ref.active .rf-empty')`);
       await shot("159-0-trong.png");
-      const { root } = await send("DOM.getDocument");
-      const { nodeId } = await send("DOM.querySelector", { nodeId: root.nodeId, selector: "#rfFile" });
+      const { result } = await send("Runtime.evaluate", { expression: "document.querySelector('#rfFile')" });
       const t0 = Date.now();
-      await send("DOM.setFileInputFiles", { nodeId, files: [sample] });
-      const ms = await waitFor(`document.querySelector('.rf-card .rf-poster img')?.naturalWidth > 0`, 5000);
+      await send("DOM.setFileInputFiles", { objectId: result.objectId, files: [sample] });
+      const ms = await waitFor(`document.querySelector('.rf-card .rf-poster img')?.naturalWidth > 0`, 5000).catch(async (e) => {
+        console.log("# debug busy:", await ev(`return window.RefView.state.busy`), JSON.stringify(await api("GET", "/flowfit/api/references")).slice(0, 300));
+        await sleep(5000);
+        console.log("# debug busy2:", await ev(`return window.RefView.state.busy`), JSON.stringify(await api("GET", "/flowfit/api/references")).slice(0, 300));
+        console.log("# debug:", await ev(`return document.querySelector('#rfGrid').innerHTML.slice(0,600) + ' | files: ' + document.querySelector('#rfFile').files.length + ' | toast: ' + (document.querySelector('#toastContainer')?.textContent||'')`));
+        throw e;
+      });
       notes.push(`ảnh bìa hiện sau ${Date.now() - t0} ms`);
       assert.ok(Date.now() - t0 < 2000, `ảnh bìa ${Date.now() - t0} ms`);
       const lbl = await ev(`return [...document.querySelectorAll('.rf-card .rf-steplbl span')].map(s=>s.textContent)`);

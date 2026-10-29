@@ -212,6 +212,11 @@ def _uses(it: dict, edit, edges: set[int], alt: dict | None = None) -> list[dict
     return [{'item': it['id']}]
 
 
+def fold_vn(text: str) -> str:
+    import skill_select
+    return skill_select.fold(text)
+
+
 def library_pick(text: str, edit, analysis: dict | None = None) -> dict | None:
     """Tầng 0: {use, say, rule} khi tin chỉ gọi tên mục thư viện (aliases) hoặc là yêu cầu chung chung trong
     router-rules.json `vague`; None khi là câu hỏi, có ý bỏ / xoá, hoặc còn chữ khác (để model hiểu)."""
@@ -248,6 +253,12 @@ def library_pick(text: str, edit, analysis: dict | None = None) -> dict | None:
         return {'use': use, 'say': 'Đã dùng ' + ', '.join(it['name'] for it in chosen) + '.', 'rule': 'aliases'}
     if NEGATION.search(low):
         return None
+    # 1b. #159 "dựng theo mẫu X" / "phong cách X": phong cách học từ Video mẫu, chọn qua skill_select (khu video-mau)
+    if 'mau' in fold_vn(low) or 'phong cach' in fold_vn(low):
+        import style_skill
+        style = style_skill.select(text)
+        if style:
+            return {'use': [{'item': style['id'], 'at': 0}], 'say': f"Dựng theo mẫu {style['name']}.", 'rule': 'video-mau'}
     # 2. yêu cầu chung chung: tự chọn theo mood của mẫu dựng, mục chưa dùng
     mood = _mood(edit, table)
     for rule in table.get('rules') or []:
