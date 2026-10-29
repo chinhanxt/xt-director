@@ -518,6 +518,9 @@ IMAGES = {
     'poster': ([('prod', 'sp-noi-chien', None)], 'Tiêu đề "NỒI CHIÊN KHÔNG DẦU", khối giá "-30%".'),
     'banner': ([('prod', 'sp-tui', None)], 'Tiêu đề "Sale cuối tuần", nhãn "-50%".'),
     'info': ([('prod', 'sp-dong-ho', None)], 'Các điểm nổi bật: "Mặt kính mỏng", "Dây da mềm", "Chống nước".'),
+    # #156: hai ảnh này là kết quả chạy thật AIDancing (docs/super-board/runs/issue-156-build/), không tạo lại bằng agy
+    'edit': ([('char', 'nguoi-somi', None)], 'Đổi màu áo sơ mi thành màu xanh navy, giữ nguyên mặt, tóc, dáng và nền.'),
+    'swap': ([('char', 'nguoi-somi', None), ('outfit', 'sp-ao-moc', 'product')], ''),
 }
 IMG_LONG = 480  # cạnh dài ảnh mẫu Tạo ảnh
 

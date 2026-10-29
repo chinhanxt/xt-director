@@ -8,7 +8,8 @@
   quá giờ, kèm trích câu agy trả.
 - #156: không thang lùi, không tự tạo lại: từ chối / lỗi / tự kiểm trượt thì báo rõ, người dùng bấm Tạo lại.
   Nơi tạo ảnh `engine`: `agy` (generate_image) hoặc `muse` (engine Muse của app, model muse-image qua
-  POST {MUSE_URL}/v1/images/edits, ảnh tham chiếu đúng thứ tự ref-1, ref-2…).
+  POST {MUSE_URL}/v1/images/edits, ảnh tham chiếu đúng thứ tự ref-1, ref-2…) hoặc `aidancing` (aidancing.py, chỉ mẫu
+  có `aidancing:` trong front matter: edit, swap). Mẫu `short: yes`: prompt = đúng câu lệnh ngắn AI viết.
 - #152: luôn là AI viết prompt (không prompt dựng sẵn). Thả ảnh là mô tả ở nền (POST /describe, cache theo băm ảnh +
   vai trò); viết prompt chỉ gửi chữ (mô tả + skill mẫu + rubric `_check.md`) qua phiên `writer` giữ sẵn.
   POST /prompt/stream trả NDJSON tiến độ (xem ảnh / viết), ngắt kết nối = Dừng.
@@ -37,6 +38,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 import agy_session as S
+import aidancing as AD
 import director as AI
 from post_edit import Events
 
@@ -169,7 +171,7 @@ class DescribeIn(BaseModel):
 class JobIn(PromptIn):
     prompt: Optional[str] = Field(None, max_length=8000)
     skip_check: bool = False  # công tắc "Bỏ tự kiểm" (#152): không cho model xem lại ảnh sau khi tạo
-    engine: Literal['agy', 'muse'] = 'agy'  # nơi tạo ảnh (#156)
+    engine: Literal['agy', 'muse', 'aidancing'] = 'agy'  # nơi tạo ảnh (#156); aidancing chỉ mẫu có `aidancing:`
 
 
 class ToKolIn(BaseModel):
@@ -215,6 +217,8 @@ def plan(data: Path, body: PromptIn) -> tuple[dict, list[dict], str]:
         for r, n in tpl['max'].items():
             if sum(i['role'] == r for i in inputs) > n:
                 raise HTTPException(422, f"Mẫu «{tpl['name']}» nhận tối đa {n} ảnh {ROLE_VI[r]}")
+    if getattr(body, 'engine', 'agy') == 'aidancing' and not tpl.get('aidancing'):
+        raise HTTPException(422, f"Mẫu «{tpl['name']}» không tạo bằng AIDancing (chỉ mẫu Sửa ảnh nhân vật, Đổi trang phục)")
     aspect = body.aspect or tpl.get('aspect') or '1:1'
     if aspect not in ASPECTS:
         raise HTTPException(422, f'Tỉ lệ «{aspect}» không hỗ trợ (chọn {", ".join(ASPECTS)})')
@@ -397,11 +401,18 @@ tiêu chí nào dưới 2 thì sửa `scene` rồi chấm lại, trả bản đ�
 {SENSITIVE_WRITER_SPEC if sensitive else WRITER_SPEC}"""
 
 
-def validate_writer(d: dict, n: int, sensitive: bool, strict: bool = False) -> list[str]:
-    """`strict` (lượt đầu): rubric tự chấm còn tiêu chí dưới 2 thì bắt viết lại một lượt."""
+def validate_writer(d: dict, n: int, sensitive: bool, strict: bool = False, short: bool = False) -> list[str]:
+    """`strict` (lượt đầu): rubric tự chấm còn tiêu chí dưới 2 thì bắt viết lại một lượt.
+    `short` (mẫu lệnh sửa ngắn, #156): câu tiếng Việt 5–80 từ gọi đủ "ảnh N"; không ép rubric ánh sáng / bố cục."""
     problems = []
     scene = d.get('scene')
-    if not isinstance(scene, str) or len(scene.split()) < 15:
+    if short:
+        if not isinstance(scene, str) or not 5 <= len(scene.split()) <= 80:
+            problems.append('scene phải là lệnh sửa ngắn 5–80 từ')
+        elif missing := [k for k in range(1, n + 1) if not re.search(rf'(ảnh|image) {k}\b', scene, re.I)]:
+            problems.append(f"scene chưa gọi {', '.join(f'ảnh {k}' for k in missing)}")
+        strict = False
+    elif not isinstance(scene, str) or len(scene.split()) < 15:
         problems.append('scene phải là đoạn prompt tiếng Anh ít nhất 15 từ')
     elif re.search(r'^\s*reference image \d+\s*=', scene, re.I | re.M):
         problems.append('scene không được viết lại dòng "Reference image N = …" (code đã viết)')
@@ -447,15 +458,16 @@ async def write_prompt(tpl: dict, inputs: list[dict], note: str, aspect: str, co
     if progress:
         progress({'phase': 'write', 'text': 'AI đang viết prompt theo skill của mẫu'})
     attempt = {'n': 0}
+    short = tpl.get('short') == 'yes'
 
     def check(d: dict) -> list[str]:
         attempt['n'] += 1
-        return validate_writer(d, len(inputs), sensitive, strict=attempt['n'] == 1)
+        return validate_writer(d, len(inputs), sensitive, strict=attempt['n'] == 1, short=short)
     prompt = writer_prompt(tpl, inputs, described, note, aspect, count, sensitive)
     d = await AI.ask_json(prompt, {}, check, attempts=2, models=[WRITER_MODEL], runner=S.ask_text)
     lines, roles = role_lines(inputs, described)
     return {'template': tpl['id'], 'summary_vi': d['summary_vi'].strip(), 'roles': roles,
-            'prompt': compose(lines, d['scene'], aspect, sensitive), 'aspect': aspect,
+            'prompt': d['scene'].strip() if short else compose(lines, d['scene'], aspect, sensitive), 'aspect': aspect,
             'rubric': {k: d['rubric'][k] for k in RUBRIC}, 'attempts': attempt['n'],
             'seconds': round(time.time() - started, 1), 'view_seconds': viewed,
             'write_seconds': round(time.time() - started - viewed, 1),
@@ -706,16 +718,30 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
         log.emit('error', {'job': jid, 'error': job['error']})
         return
     muse = body.engine == 'muse'
+    where = {'agy': 'agy', 'muse': 'Muse', 'aidancing': 'AIDancing'}[body.engine]
+    model = {'agy': IMAGE_MODEL, 'muse': MUSE_MODEL, 'aidancing': tpl.get('aidancing')}[body.engine]
+
+    async def draw(prompt: str, refs: dict[str, Path], out: Path) -> float:
+        if muse:
+            return await generate_muse(prompt, refs, job['aspect'], out)
+        if body.engine == 'aidancing':
+            raw = out.with_name('aidancing.img')
+            try:
+                people_first = sorted(inputs, key=lambda i: ROLES.index(i['role']))  # image1 người, image2 đồ
+                done = await AD.generate(tpl['aidancing'], prompt, [i['path'] for i in people_first], raw)
+            except AD.AidancingError as exc:
+                raise ImageError(exc.kind, str(exc), exc.quote) from exc
+            to_png(raw, out)
+            return done['seconds']
+        return await generate_one(prompt, refs, out)
 
     async def one(k: int):
         async with slots():
-            where = 'Muse' if muse else 'agy'
             log.emit('step', {'job': jid, 'i': k, 'phase': 'gen', 'text': f"Đang vẽ ảnh {k + 1}/{job['count']} ({where})"})
             with tempfile.TemporaryDirectory(prefix='kolimg_out_') as tmp:
                 out = Path(tmp) / 'result.png'
                 prompt, refs = job['prompt'], ref_files(inputs)
-                seconds = await (generate_muse(prompt, refs, job['aspect'], out) if muse
-                                 else generate_one(prompt, refs, out))
+                seconds = await draw(prompt, refs, out)
                 if not body.skip_check:
                     log.emit('step', {'job': jid, 'i': k, 'phase': 'check', 'text': f'Tự kiểm ảnh {k + 1}',
                                       'seconds': seconds})
@@ -726,7 +752,7 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
                 entry = lib.add(out, template=tpl['id'], prompt=prompt, summary_vi=job['summary_vi'],
                                 inputs=record, checks=check['checks'], **{'pass': check['pass']},
                                 aspect=job['aspect'], job=jid, engine=body.engine,
-                                model=MUSE_MODEL if muse else IMAGE_MODEL, seconds=seconds, attempts=1,
+                                model=model, seconds=seconds, attempts=1,
                                 check_seconds=round(time.time() - checked, 1),
                                 **({'check_skipped': True} if check.get('skipped') else {}),
                                 **({'check_error': check['error']} if check.get('error') else {}))
@@ -767,7 +793,7 @@ def create_router(data: Path, add_kol: Callable[[Path, str], dict]) -> APIRouter
 
     @router.get('/templates')
     async def templates():
-        return [{k: t.get(k) for k in ('id', 'name', 'group', 'aspect', 'needs', 'optional', 'max', 'desc')} for t in load_templates()]
+        return [{k: t.get(k) for k in ('id', 'name', 'group', 'aspect', 'needs', 'optional', 'max', 'desc', 'aidancing')} for t in load_templates()]
 
     @router.post('/warm')
     async def warm():

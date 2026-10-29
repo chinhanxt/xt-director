@@ -1,6 +1,6 @@
 ---
 id: studio
-name: Ảnh sản phẩm studio
+name: Studio
 group: san-pham
 aspect: 1:1
 needs: prod:2

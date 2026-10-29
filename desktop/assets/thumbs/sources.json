@@ -851,5 +851,12 @@
  ],
  "sfx-whoosh-soft.jpg": [
   "flowfit/tools/thumb-src/bg-pho.jpg"
+ ],
+ "img-edit.webp": [
+  "flowfit/tools/thumb-src/nguoi-somi.jpg"
+ ],
+ "img-swap.webp": [
+  "flowfit/tools/thumb-src/nguoi-somi.jpg",
+  "flowfit/tools/thumb-src/sp-ao-moc.jpg"
  ]
 }
