@@ -135,11 +135,11 @@ def save_anim(frames: list[Path], dst: Path, size: tuple[int, int], crop_top: fl
 
 def src_clip(sid: str, work: Path, zoom: float = 1.0, at: float = 0.5, shade: bool = False) -> post_edit.Clip:
     """Ảnh nền thumb-src/<sid>.jpg → clip tĩnh 1080×1920 dài CLIP_LEN (file tạm trong work); zoom > 1 = cận,
-    at = vị trí dọc khi cận (0 trên, 1 dưới); shade = tối dần nửa trên để chữ vàng kim / chữ có chân nổi trên nền pastel."""
+    at = vị trí dọc khi cận (0 trên, 1 dưới); shade = tối cả ảnh (nửa trên tối nhất) để chữ vàng kim, chữ có chân và phụ đề mảnh đọc rõ trên nền pastel."""
     dst = work / f'{sid}-{zoom:g}-{at:g}-{int(shade)}.mp4'
     if not dst.is_file():
         w, h = round(1080 * zoom), round(1920 * zoom)
-        dark = (",geq=lum='lum(X,Y)*(0.32+0.68*min(1,Y/(H*0.5)))':cb='cb(X,Y)':cr='cr(X,Y)'" if shade else '')
+        dark = (",geq=lum='lum(X,Y)*(0.36+0.26*min(1,Y/(H*0.5)))':cb='cb(X,Y)':cr='cr(X,Y)'" if shade else '')
         ffmpeg('-loop', '1', '-i', str(SRC / f'{sid}.jpg'), '-frames:v', '1', '-vf',
                f'{cover((w, h), 0.5)},crop=1080:1920:(iw-1080)/2:(ih-1920)*{at},format=yuv420p{dark}',
                str(work / 'still.png'))
@@ -311,8 +311,14 @@ def render_one(it: dict, kind: str, work: Path) -> tuple[list[str], list[str]]:
             ffmpeg('-i', str(pngs[1]), '-i', str(pngs[-1]), '-filter_complex',
                    f'[0]{cover((w // 2, h), 0.3)}[a];[1]{cover((w - w // 2, h), 0.3)}[b];[a][b]hstack,drawbox=x={w // 2 - 1}:y=0:w=2:h={h}:color=white@0.9:t=fill',
                    '-q:v', '4', str(OUT / f'{name}.jpg'))
-        else:  # khung giữa chỗ nối
-            save_small(pngs[2 + STILL.get(jt, 3)], OUT / f'{name}.jpg', TILE, crop_top=0.3)
+        else:  # ba dải: cảnh trước | giữa chuyển cảnh | cảnh sau (khung giữa đứng riêng nhìn như ảnh hỏng)
+            w, h = TILE
+            third = w // 3
+            ffmpeg('-i', str(pngs[1]), '-i', str(pngs[2 + STILL.get(jt, 3)]), '-i', str(pngs[-1]), '-filter_complex',
+                   f'[0]{cover((third, h), 0.3)}[a];[1]{cover((third, h), 0.3)}[m];[2]{cover((w - 2 * third, h), 0.3)}[b];'
+                   f'[a][m][b]hstack=3,drawbox=x={third - 1}:y=0:w=2:h={h}:color=white@0.9:t=fill,'
+                   f'drawbox=x={2 * third - 1}:y=0:w=2:h={h}:color=white@0.9:t=fill',
+                   '-q:v', '4', str(OUT / f'{name}.jpg'))
         save_anim(pngs, OUT / f'{name}.webp', ANIM, 0.3, [380, 160] + [70] * 8 + [700])
         return [sa, sb], [f'{name}.jpg', f'{name}.webp']
     finally:
