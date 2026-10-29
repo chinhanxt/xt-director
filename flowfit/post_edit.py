@@ -36,9 +36,13 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_serializer
 MIN_KEEP = 0.2  # giống post_render: clip sau khi cắt còn ít nhất chừng này giây
 # Kiểu nối (#120). cut / lien: không chồng hình. Các kiểu còn lại chồng hai clip `dur` giây (mặc định ở JOIN_DUR);
 # fade vẽ được bằng ffmpeg, kiểu khác vẽ ở HyperFrames trên lớp clip (post_hf.clip_layer), xem trước y như bản xuất.
-JoinType = Literal['cut', 'fade', 'lien', 'blur', 'fade-through', 'flash', 'light-leak', 'whip', 'iris', 'zoom']
+# #141 thêm push, slide, wipe, mask, morph, glitch, spin (spin như zoom: tối đa 1 lần mỗi video).
+JoinType = Literal['cut', 'fade', 'lien', 'blur', 'fade-through', 'flash', 'light-leak', 'whip', 'iris', 'zoom',
+                   'push', 'slide', 'wipe', 'mask', 'morph', 'glitch', 'spin']
 JOIN_DUR = {'fade': 0.25, 'blur': 0.35, 'fade-through': 0.5, 'flash': 0.4, 'light-leak': 0.6, 'whip': 0.3, 'iris': 0.5,
-            'zoom': 0.5}  # fade không ghi dur = 0,25 s như bản dựng cũ
+            'zoom': 0.5, 'push': 0.4, 'slide': 0.45, 'wipe': 0.4, 'mask': 0.5, 'morph': 0.5, 'glitch': 0.3,
+            'spin': 0.5}  # fade không ghi dur = 0,25 s như bản dựng cũ
+ONCE = ('zoom', 'spin')  # kiểu nối tối đa 1 lần mỗi video (chinhan ghét chuyển động lặp)
 HF_JOINS = frozenset(JOIN_DUR) - {'fade'}  # kiểu nối cần lớp clip HyperFrames
 SMOOTH = 'fade'  # kiểu nối mặc định khi không ai chỉ định (chinhan 29/10: không cắt cứng)
 SMOOTH_DUR = 0.3
@@ -108,6 +112,13 @@ class Fx(Model):
     params: dict = {}
 
 
+class Cue(Model):
+    """SFX đặt ở một mốc trên timeline (#141): id trong assets/audio/cc0/catalog.json."""
+    id: str = Field(min_length=1)
+    at: float = Field(ge=0)
+    gain_db: float = Field(0.0, ge=-12, le=6)  # cộng vào mức SFX mặc định (dưới giọng 12 dB)
+
+
 class Audio(Model):
     music: str = ''
     volume_db: float = Field(0.0, ge=-20, le=20)
@@ -116,6 +127,7 @@ class Audio(Model):
     chime: bool = False
     voice_lock: bool = False
     voice: str = ''
+    sfx: list[Cue] = []
 
 
 # --- Track (#143): timeline nhiều lớp kiểu CapCut ---
@@ -220,6 +232,13 @@ def legacy_sounds(e: 'Edit'):
         e.sounds.append(Sound(track=tr, src=WHOOSH, anchor='cuts'))
     if a.chime:
         e.sounds.append(Sound(track=tr, src=CTA_SOUND, anchor='cta', volume_db=2.0))  # chime cũ: 10 dB dưới giọng
+    for c in a.sfx:  # SFX theo mốc của #141
+        e.sounds.append(Sound(track=tr, src=c.id, t0=c.at, volume_db=c.gain_db))
+
+
+def cue_sounds(e: 'Edit') -> list['Sound']:
+    """Mục SFX đặt tay (không bám chỗ nối / CTA) theo thứ tự thời gian = edit.audio.sfx của #141 (sfx.remove index)."""
+    return sorted((s for s in e.sounds if s.kind == 'sfx' and not s.anchor), key=lambda s: s.t0)
 
 
 def settle(e: 'Edit'):
@@ -235,6 +254,7 @@ def settle(e: 'Edit'):
         e.audio.volume_db, e.audio.duck = max(-20.0, min(20.0, music.volume_db)), music.duck
     e.audio.whoosh = any(s.anchor == 'cuts' for s in e.sounds)
     e.audio.chime = any(s.anchor == 'cta' for s in e.sounds)
+    e.audio.sfx = [Cue(id=s.src, at=s.t0, gain_db=max(-12.0, min(6.0, s.volume_db))) for s in cue_sounds(e)]
 
 
 # --- Thao tác ---
@@ -452,6 +472,18 @@ class OverlayRemove(Op):
     index: int
 
 
+class SfxAdd(Op):
+    op: Literal['sfx.add']
+    id: str = Field(min_length=1)
+    at: float = Field(ge=0)
+    gain_db: float = Field(0.0, ge=-12, le=6)
+
+
+class SfxRemove(Op):
+    op: Literal['sfx.remove']
+    index: int
+
+
 class CaptionFromWords(Op):
     op: Literal['caption.from_words']
     style: str = ''  # bỏ trống = theo caption_style của bản dựng
@@ -469,9 +501,9 @@ class Undo(Op):
 
 
 AnyOp = Annotated[Union[ClipAdd, ClipTrim, ClipMove, ClipSplit, ClipRemove, JoinSet, CaptionSet, CaptionStyle,
-                        TextAdd, TextUpdate, TextRemove, FxAdd, FxUpdate, FxRemove, AudioSet, CaptionFromWords,
-                        ClipCutRanges, TrackAdd, TrackRemove, TrackSet, AudioAdd, AudioUpdate, AudioRemove, OverlayAdd,
-                        OverlayUpdate, OverlayRemove, Undo],
+                        TextAdd, TextUpdate, TextRemove, FxAdd, FxUpdate, FxRemove, AudioSet, SfxAdd, SfxRemove,
+                        CaptionFromWords, ClipCutRanges, TrackAdd, TrackRemove, TrackSet, AudioAdd, AudioUpdate,
+                        AudioRemove, OverlayAdd, OverlayUpdate, OverlayRemove, Undo],
                   Field(discriminator='op')]
 OP = TypeAdapter(AnyOp)
 
@@ -543,8 +575,8 @@ def join_rule_error(joins: list[Join], at: int) -> str:
     1 lần mỗi video (chinhan ghét zoom ra vào lặp). cut / lien không tính. Trả câu lỗi hoặc ''."""
     types = [j.type for j in joins]
     t = types[at]
-    if t == 'zoom' and types.count('zoom') > 1:
-        return 'zoom tối đa 1 lần mỗi video, chọn kiểu khác (fade, blur, light-leak…)'
+    if t in ONCE and types.count(t) > 1:
+        return f'{t} tối đa 1 lần mỗi video, chọn kiểu khác (fade, blur, light-leak…)'
     for i in range(max(at - 2, 0), min(at, len(types) - 3) + 1):
         if t not in ('cut', 'lien') and types[i] == types[i + 1] == types[i + 2] == t:
             return f'kiểu {t} lặp quá 2 lần liền (chỗ nối {i}–{i + 2}), đổi một chỗ sang kiểu khác'
@@ -837,6 +869,17 @@ def apply(edit: Edit, op: Op) -> Edit:
     elif isinstance(op, OverlayRemove):
         pick(e.overlays, op.index, 'overlay.remove')
         e.overlays.pop(op.index)
+    elif isinstance(op, SfxAdd):  # #141 → mục tiếng SFX trên track âm thanh đầu (#143)
+        import audio_bed
+        song = audio_bed.catalog().get(op.id)
+        if not song:
+            raise OpError(f'sfx.add: không có âm thanh {op.id!r} trong catalog')
+        e.sounds.append(Sound(track=track_of(e, '', 'audio', 'sfx.add').id, src=op.id, t0=op.at, volume_db=op.gain_db,
+                              dur=float(song.get('duration_s') or 0), name=sound_name(op.id)))
+    elif isinstance(op, SfxRemove):
+        cues = cue_sounds(e)
+        pick(cues, op.index, 'sfx.remove')
+        e.sounds.remove(cues[op.index])
     elif isinstance(op, CaptionFromWords):
         import post_analyze
         style = op.style or e.caption_style.get('style', '')

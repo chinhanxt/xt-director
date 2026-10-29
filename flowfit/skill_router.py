@@ -121,6 +121,164 @@ def hard_rules(analysis: dict, meta: dict, caption_style: dict, table: list[dict
     return out
 
 
+# --- Tầng 0 (#141): gọi đúng tên mục / yêu cầu chung chung → chọn mục thư viện ngay, không gọi model ---
+
+QUESTION = re.compile(r'\?|(?<!\w)(được không|không ta|là gì|sao|thế nào|nên|có nên|hay là)(?!\w)')
+NEGATION = re.compile(r'(?<!\w)(bỏ|xoá|xóa|tắt|gỡ|bớt|đừng|không cần|remove|delete)(?!\w)')
+MOOD_NAME = {'sale': 'sale', 'sang': 'sang trọng', 'review': 'review', 'unbox': 'mở hộp', 'truoc-sau': 'trước / sau',
+             'vui': 'vui tươi'}
+EDGE = 0.3  # lời cách mép chỗ nối dưới chừng này giây: giữ noi-cut (_pro-pass.md bước 4)
+
+
+def norm(text: str) -> str:
+    import unicodedata
+    low = unicodedata.normalize('NFC', text).lower()
+    return ' '.join(re.sub(r'[^\w%\s-]', ' ', low).split())
+
+
+def _strip(low: str, phrases: list[str]) -> tuple[str, list[str]]:
+    """Bỏ các cụm (dài trước, nguyên từ) khỏi câu; trả (phần còn lại, cụm đã gặp)."""
+    hit = []
+    for ph in sorted({norm(p) for p in phrases if p}, key=len, reverse=True):
+        pat = rf'(?<!\w){re.escape(ph)}(?!\w)'
+        if re.search(pat, low):
+            hit.append(ph)
+            low = re.sub(pat, ' ', low)
+    return ' '.join(low.split()), hit
+
+
+def _pure(rest: str, fillers: list[str]) -> bool:
+    return not _strip(rest, fillers)[0]
+
+
+def _mood(edit, table: dict) -> str:
+    return table.get('moods', {}).get(template_of(edit.meta), 'default')
+
+
+def _edges(edit, analysis: dict | None) -> set[int]:
+    """Chỗ nối có lời sát mép (< EDGE s) ở clip trước hoặc clip sau."""
+    words = {c.get('src'): c.get('words') or [] for c in (analysis or {}).get('clips', [])}
+    out = set()
+    for i in range(len(edit.clips) - 1):
+        a, b = edit.clips[i], edit.clips[i + 1]
+        tail = [w['t1'] for w in words.get(a.src, []) if a.in_ <= (w['t0'] + w['t1']) / 2 <= a.out]
+        head = [w['t0'] for w in words.get(b.src, []) if b.in_ <= (w['t0'] + w['t1']) / 2 <= b.out]
+        gaps = ([a.out - max(tail)] if tail else []) + ([min(head) - b.in_] if head else [])
+        if gaps and min(gaps) < EDGE:
+            out.add(i)
+    return out
+
+
+def _used(it: dict, edit) -> bool:
+    op = it['ops'][0]
+    if it['tab'] == 'hieu-ung':
+        return any(f.block == it.get('block') for f in edit.fx)
+    if it['tab'] == 'chuyen':
+        return bool(edit.joins) and all(j.type == op['type'] for j in edit.joins)
+    if it['tab'] == 'am-thanh':
+        a = edit.audio
+        return bool((op.get('music') and a.music == op['music']) or (op.get('whoosh') and a.whoosh)
+                    or (op.get('chime') and a.chime) or (op['op'] == 'sfx.add' and any(c.id == op['id'] for c in a.sfx)))
+    return False
+
+
+def _spot(edit, dur: float) -> float:
+    """Mốc đặt hiệu ứng / SFX khi người dùng không nói giờ: quanh chỗ nối đầu, ngoài dải hook 0–2 s."""
+    starts, end = post_library.layout(edit)
+    lo = 2.2 if end >= dur + 2.2 else 0.0
+    t = starts[1] - dur / 2 if len(starts) > 1 else lo
+    return round(max(lo, min(t, max(0.0, end - dur))), 2)
+
+
+def _uses(it: dict, edit, edges: set[int], alt: dict | None = None) -> list[dict]:
+    """Một mục → `use`: chuyển cảnh ra mọi chỗ nối (quay vòng với `alt`, lời sát mép giữ cắt thẳng)."""
+    if it['tab'] == 'chuyen':
+        starts, _ = post_library.layout(edit)
+        pair = [it] + ([alt] if alt else [])
+        out = []
+        picks: list[str] = []
+        for i in range(len(edit.clips) - 1):
+            pick = 'noi-cut' if i in edges else pair[i % len(pair)]['id']
+            once = pick in ('noi-zoom', 'noi-spin') and pick in picks
+            if once or (pick not in ('noi-cut', 'noi-lien') and picks[-2:] == [pick, pick]):  # luật nối: ≤ 2 lần liền
+                pick = 'noi-blur' if pick == 'noi-fade' else 'noi-fade'
+            picks.append(pick)
+            out.append({'item': pick, 'at': round(starts[i + 1], 3)})
+        return out
+    if it['tab'] in ('mau', 'kieu') or (it['tab'] == 'chu' and str(it.get('group')) == 'Hook'):
+        return [{'item': it['id'], 'at': 0}]
+    if it['tab'] in ('hieu-ung', 'am-thanh', 'chu') and it.get('dur') and 'cuối' not in str(it.get('group') or '').lower():
+        return [{'item': it['id'], 'at': _spot(edit, float(it['dur']))}]
+    return [{'item': it['id']}]
+
+
+def library_pick(text: str, edit, analysis: dict | None = None) -> dict | None:
+    """Tầng 0: {use, say, rule} khi tin chỉ gọi tên mục thư viện (aliases) hoặc là yêu cầu chung chung trong
+    router-rules.json `vague`; None khi là câu hỏi, có ý bỏ / xoá, hoặc còn chữ khác (để model hiểu)."""
+    table = json.loads(RULES.read_text()).get('vague') or {}
+    low = norm(text)
+    if not low or len(text) > SHORT or QUESTION.search(low):
+        return None
+    lib = post_library.library()
+    items = [it for it in lib['items'] if not it.get('off')]
+    by_id = {it['id']: it for it in items}
+    fillers = table.get('fillers') or []
+    edges = _edges(edit, analysis)
+    # 1. gọi đúng tên / aliases (cụm dài thắng; "hiệu ứng lia nhanh" = noi-whip dù có chữ "hiệu ứng")
+    vague = {norm(ph) for r in table.get('rules') or [] for ph in r['phrases']}
+    names = {}
+    for it in items:
+        for a in [it['name'], *(it.get('aliases') or [])]:
+            if norm(a) not in vague:  # cụm chung chung ("sinh động") đi luật vague, không trúng một mục
+                names.setdefault(norm(a), []).append(it)
+    rest, hit = _strip(low, list(names))
+    if hit and _pure(rest, fillers) and not (NEGATION.search(low) and not any(
+            it['tab'] == 'nhanh' for h in hit for it in names[h])):
+        chosen = []
+        for h in hit:
+            cands = names[h]
+            hint = [c for c in cands if any(w in low for w in {'chuyen': ('chuyển cảnh', 'nối'), 'hieu-ung': ('hiệu ứng',),
+                                                                    'am-thanh': ('âm thanh', 'tiếng', 'nhạc')}.get(c['tab'], ()))]
+            it = (hint or cands)[0]
+            if it not in chosen:
+                chosen.append(it)
+        use = [u for it in chosen for u in _uses(it, edit, set())]  # gọi đích danh: làm đúng mục đó ở mọi chỗ nối
+        if not use:
+            return None
+        return {'use': use, 'say': 'Đã dùng ' + ', '.join(it['name'] for it in chosen) + '.', 'rule': 'aliases'}
+    if NEGATION.search(low):
+        return None
+    # 2. yêu cầu chung chung: tự chọn theo mood của mẫu dựng, mục chưa dùng
+    mood = _mood(edit, table)
+    for rule in table.get('rules') or []:
+        rest, hit = _strip(low, rule['phrases'])
+        if not hit or not _pure(rest, fillers):
+            continue
+        use, names_ = [], []
+        for slot in rule['slots']:
+            cands = [by_id[i] for i in slot.get(mood) or slot['default'] if i in by_id]
+            if cands and cands[0]['tab'] == 'chuyen':
+                if len(edit.clips) < 2:
+                    continue
+                fresh = [c for c in cands if not _used(c, edit)] or cands
+                got = _uses(fresh[0], edit, edges, fresh[1] if len(fresh) > 1 else None)
+                use += got
+                kinds = list(dict.fromkeys(by_id[u['item']]['name'].lower() for u in got if u['item'] != 'noi-cut'))
+                names_.append('chuyển cảnh ' + ' / '.join(kinds) if kinds else 'giữ cắt thẳng ở chỗ nối')
+                continue
+            ok = [c for c in cands if not _used(c, edit) and not (c['id'] == 'am-whoosh' and len(edit.clips) < 2)]
+            if ok:
+                use += _uses(ok[0], edit, edges)
+                names_.append(ok[0]['name'].lower())
+        if not use:
+            return None
+        why = '' if mood == 'default' else f' hợp kiểu {MOOD_NAME.get(mood, mood)}'
+        cut = ' Chỗ nối có lời sát mép nên cắt thẳng, tiếng tự hoà 0,2 s, hai giọng không đè nhau.' if edges and any(
+            u['item'] == 'noi-cut' for u in use) else ''
+        return {'use': use, 'say': f'Đã chọn {", ".join(names_)}{why}.{cut}', 'rule': rule['id']}
+    return None
+
+
 # --- Tầng 2: tìm theo nghĩa ---
 
 class Semantic:

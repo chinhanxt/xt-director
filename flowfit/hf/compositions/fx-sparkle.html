@@ -1,0 +1,45 @@
+<!-- em-bong-block: fx-sparkle · tự dựng cho Hậu kỳ (#141), dựa trên gloss-sweep của HyperFrames registry -->
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; margin: 0; overflow: hidden; background: transparent; }
+      #fx-sparkle { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; }
+      #xsparkle { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; pointer-events: none; }
+      #xsparkle svg.full { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+      #xsparkle .st { position: absolute; width: 9%; transform-origin: 50% 50%; opacity: 0; filter: drop-shadow(0 0 1.3vw rgba(255, 245, 200, 0.9)); }
+      #xsparkle .st svg { width: 100%; height: auto; display: block; }
+      #xsparkle .st path { fill: #fffbe8; }
+    </style>
+  </head>
+  <body>
+    <div id="fx-sparkle" data-composition-id="fx-sparkle" data-start="0" data-duration="2" data-width="1080" data-height="1920">
+      <div id="xsparkle" aria-hidden="true">
+        <div class="st" style="left: 30%; top: 34%; width: 9%"><svg viewBox="-50 -50 100 100"><path d="M0 -50 C 6 -8, 8 -6, 50 0 C 8 6, 6 8, 0 50 C -6 8, -8 6, -50 0 C -8 -6, -6 -8, 0 -50 Z" /></svg></div>
+        <div class="st" style="left: 62%; top: 40%; width: 6%"><svg viewBox="-50 -50 100 100"><path d="M0 -50 C 6 -8, 8 -6, 50 0 C 8 6, 6 8, 0 50 C -6 8, -8 6, -50 0 C -8 -6, -6 -8, 0 -50 Z" /></svg></div>
+        <div class="st" style="left: 44%; top: 55%; width: 7%"><svg viewBox="-50 -50 100 100"><path d="M0 -50 C 6 -8, 8 -6, 50 0 C 8 6, 6 8, 0 50 C -6 8, -8 6, -50 0 C -8 -6, -6 -8, 0 -50 Z" /></svg></div>
+        <div class="st" style="left: 70%; top: 58%; width: 10%"><svg viewBox="-50 -50 100 100"><path d="M0 -50 C 6 -8, 8 -6, 50 0 C 8 6, 6 8, 0 50 C -6 8, -8 6, -50 0 C -8 -6, -6 -8, 0 -50 Z" /></svg></div>
+        <div class="st" style="left: 24%; top: 62%; width: 5%"><svg viewBox="-50 -50 100 100"><path d="M0 -50 C 6 -8, 8 -6, 50 0 C 8 6, 6 8, 0 50 C -6 8, -8 6, -50 0 C -8 -6, -6 -8, 0 -50 Z" /></svg></div>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      var root = document.getElementById("xsparkle");
+      var host = root && root.closest("[data-composition-id]");
+      if (!host) throw new Error("fx-sparkle: không thấy composition host");
+      var D = Number(host.getAttribute("data-duration")) || 2;
+      var tl = gsap.timeline({ paused: true });
+      tl.to({}, { duration: D, ease: "none" }, 0);
+      var st = root.querySelectorAll(".st");
+      for (var i = 0; i < st.length; i++) {
+        var s = (i * (D - 0.6)) / st.length;
+        tl.fromTo(st[i], { opacity: 0, scale: 0.3, rotation: 0 }, { opacity: 1, scale: 1, rotation: 45, duration: 0.3, ease: "power2.out" }, s);
+        tl.to(st[i], { opacity: 0, scale: 0.6, rotation: 90, duration: 0.3, ease: "power2.in" }, s + 0.3);
+      }
+      window.__timelines[host.getAttribute("data-composition-id")] = tl;
+    </script>
+  </body>
+</html>

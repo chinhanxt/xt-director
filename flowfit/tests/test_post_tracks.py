@@ -221,3 +221,14 @@ def test_peaks_give_real_waveform_of_catalog_sound_and_local_file(api, clips):
     assert p['peaks'][0] > p['peaks'][-1]  # tiếng chuông: đầu to, cuối tắt dần
     assert client.get('/api/post/peaks', params={'src': str(clips[0])}).status_code == 200
     assert client.get('/api/post/peaks', params={'src': 'khong-co'}).status_code == 400
+
+
+def test_old_sfx_cues_of_141_become_sound_items_and_sfx_ops_still_work():
+    old = {'id': '0123456789', 'audio': {'sfx': [{'id': 'pop-1', 'at': 2.0, 'gain_db': -3}]}}
+    e = post_edit.Edit.model_validate(old)
+    assert [(s.src, s.t0, s.volume_db, s.kind) for s in e.sounds] == [('pop-1', 2.0, -3, 'sfx')]
+    assert [(c.id, c.at, c.gain_db) for c in e.audio.sfx] == [('pop-1', 2.0, -3)]  # gương cho thư viện / agent
+    e = post_edit.apply(e, post_edit.OP.validate_python({'op': 'sfx.add', 'id': 'bell-ding', 'at': 1.0}))
+    assert [s.src for s in e.sounds] == ['pop-1', 'bell-ding'] and e.sounds[1].track == 'audio-1'
+    e = post_edit.apply(e, post_edit.OP.validate_python({'op': 'sfx.remove', 'index': 0}))  # index theo thời gian
+    assert [s.src for s in e.sounds] == ['pop-1']

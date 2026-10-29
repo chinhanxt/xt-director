@@ -31,14 +31,20 @@
       }
       return v;
     };
-    const ops = item.ops.map(val);
+    // "index": "$each" (kiểu edit #141): một join.set cho mỗi chỗ nối, type quay vòng theo danh sách
+    const ops = item.ops.flatMap((raw) => {
+      if (raw.index !== "$each") return [val(raw)];
+      const types = Array.isArray(raw.type) ? raw.type : [raw.type];
+      const { index, type, ...rest } = raw;
+      return Array.from({ length: Number(ctx.joins) || 0 }, (_, i) => ({ ...val(rest), index: i, type: types[i % types.length] }));
+    });
     for (const op of ops) if (op.t0 != null && op.t1 != null && ctx.end > 0) op.t1 = Math.min(op.t1, ctx.end);
     return ops;
   }
 
   // Ô thả được vào track nào: chu → Chữ, phu-de → Phụ đề, … ; mau = cả bản dựng (track nào cũng được).
   const TRACK_OF = { chu: "txt", "phu-de": "cap", "hieu-ung": "fx", chuyen: "vid", "am-thanh": "au", nguon: "vid" };
-  const accepts = (tab, track) => tab === "mau" || TRACK_OF[tab] === track;
+  const accepts = (tab, track) => tab === "mau" || tab === "kieu" || TRACK_OF[tab] === track;
 
   // Mục theo id; không có thì theo kiểu phụ đề ("K01" → phu-de-k01), như flowfit/post_library.py find().
   const find = (items, key) =>
@@ -60,13 +66,19 @@
     if (scale) return { text: "Đã tăng cỡ phụ đề", detail: `${String(scale.style.scale).replace(".", ",")}×` };
     const text = {
       chu: `Đã thêm ${lc(it.name)}`, "phu-de": `Đã đổi phụ đề sang ${style}`, "hieu-ung": `Đã thêm hiệu ứng ${lc(it.name)}`,
-      chuyen: `Đã đặt chuyển cảnh ${lc(it.name)}`, "am-thanh": it.group === "Nhạc" ? `Đã thêm nhạc ${it.name}` : `Đã bật ${lc(it.name)}`, mau: `Đã áp mẫu ${it.name}`,
+      chuyen: `Đã đặt chuyển cảnh ${lc(it.name)}`, mau: `Đã áp mẫu ${it.name}`, kieu: `Đã áp kiểu ${it.name}`,
+      "am-thanh": it.ops?.[0]?.music ? `Đã thêm nhạc ${it.name}` : it.ops?.[0]?.op === "sfx.add" ? `Đã thêm SFX ${lc(it.name)}` : `Đã bật ${lc(it.name)}`,
     }[it.tab] || `Đã ${lc(it.name)}`;
     return { text, detail: span ? sec(span.t1 - span.t0) : "" };
   }
 
+  // Menu Gợi ý (#141): khi đóng chỉ hiện các mục `top`; mục chạy thẳng có `item`, mục cần AI có `chat` (điền ô chat).
+  const SUGGEST_KEY = "pa.suggestOpen";
+  const suggestAll = (sug) => (sug?.groups || []).flatMap((g) => g.items.map((c, i) => ({ ...c, group: g.id, key: `${g.id}:${i}` })));
+  const suggestTop = (sug) => (sug?.top || []).map((label) => suggestAll(sug).find((c) => c.label === label)).filter(Boolean);
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { resolve, accepts, TRACK_OF, find, actLine };
+    module.exports = { resolve, accepts, TRACK_OF, find, actLine, suggestTop, SUGGEST_KEY };
     return;
   }
 
@@ -80,8 +92,15 @@
   const pa = () => window.PostAgent;
   const pv = () => window.PostView;
   const TABS = [["nguon", "Nguồn", "folder-open"], ["chu", "Chữ", "type"], ["phu-de", "Phụ đề", "captions"], ["hieu-ung", "Hiệu ứng", "sparkles"],
-    ["chuyen", "Chuyển cảnh", "arrow-left-right"], ["am-thanh", "Âm thanh", "music"], ["mau", "Mẫu", "layout-template"]];
-  const st = { lib: null, tab: "nguon", src: "row", q: "", audio: null, playing: "", loading: null };
+    ["chuyen", "Chuyển cảnh", "arrow-left-right"], ["am-thanh", "Âm thanh", "music"], ["mau", "Mẫu", "layout-template"], ["kieu", "Phong cách", "palette"]];
+  const readOpen = () => {
+    try {
+      return localStorage.getItem(SUGGEST_KEY) === "1";
+    } catch {
+      return false;
+    }
+  };
+  const st = { lib: null, tab: "nguon", src: "row", q: "", audio: null, playing: "", loading: null, sugOpen: readOpen() };
   const byId = (id) => find(st.lib?.items, id);
   const items = (tab) => (st.lib?.items || []).filter((it) => it.tab === tab);
   const edit = () => tl()?.state.edit || null;
@@ -134,7 +153,7 @@
     if (it.tab === "am-thanh") {
       const a = E.audio || {};
       const op = it.ops[0];
-      return Boolean((op.music && a.music === op.music) || (op.whoosh && a.whoosh) || (op.chime && a.chime));
+      return Boolean((op.music && a.music === op.music) || (op.whoosh && a.whoosh) || (op.chime && a.chime) || (op.op === "sfx.add" && (a.sfx || []).some((c) => c.id === op.id)));
     }
     if (it.tab === "hieu-ung") return (E.fx || []).some((f) => f.block === it.block);
     return false;
@@ -162,11 +181,13 @@
       const n = (edit()?.clips || []).length;
       return `<div class="auto-cap"><button class="btn btn-primary" data-run="${esc(auto?.id || "")}" title="Chép lời bằng Whisper, khớp từng chữ, đặt kiểu đang chọn lên track Phụ đề">${ic("wand-sparkles")}<span>Tạo phụ đề tự động</span></button>` +
         `<span>Chép lời ${n || ""} clip rồi đặt kiểu <b>${esc(style)}</b>. Kéo kiểu khác vào track để đổi.</span></div>` +
-        `<div class="grp">Kiểu phụ đề</div><div class="tiles three">${list.filter((it) => it.style).map((it) => tile(it, it.preview, it.style === "K15" ? "k15-face" : "")).join("")}</div>` +
+        `<div class="grp">Kiểu phụ đề</div><div class="tiles three">${list.filter((it) => it.style).map((it) => (it.thumb ? tile(it, shot(it), "shot-face") : tile(it, it.preview, it.style === "K15" ? "k15-face" : ""))).join("")}</div>` +
         `<p class="lib-note">K03 là lớp nhấn: kéo đè lên phụ đề đang có. K16 cần mặt nạ tách người (GĐ H6), tạm chưa dùng. Bản xuất vẽ đúng K01–K15 như ô mẫu.</p>`;
     }
     if (tab === "hieu-ung")
-      return `<div class="grp">Khối đã cài</div><div class="tiles">${list.map((it) => tile(it, `${it.thumb ? shot(it) : ""}<span class="dur">${String(it.dur).replace(".", ",")} s</span>`, `fx-face fx-${esc(it.block)}${it.thumb ? " shot-face" : ""}`)).join("")}</div>` +
+      return groups(list)
+        .map(({ g, list: l }) => `<div class="grp">${esc(g)}</div><div class="tiles">${l.map((it) => tile(it, `${it.thumb ? shot(it) : ""}<span class="dur">${String(it.dur).replace(".", ",")} s</span>`, `fx-face fx-${esc(it.block)}${it.thumb ? " shot-face" : ""}`)).join("")}</div>`)
+        .join("") +
         `<p class="lib-note">Chỉ hiện khối HyperFrames đã cài trong máy. Kéo vào track Hiệu ứng đúng giây cần.</p>`;
     if (tab === "chuyen")
       return `<p class="lib-note">Kéo thả vào điểm nối giữa hai clip trên track Video.</p><div class="tiles">${list
@@ -177,12 +198,12 @@
       return `<label class="switch" title="Tự hạ nhạc khi có thoại"><input type="checkbox" id="paLibDuck"${duck ? " checked" : ""} /><span>Tự hạ nhạc khi có thoại</span></label>` +
         groups(list).map(({ g, list: l }) => `<div class="grp">${esc(g)}</div><div class="au-list">${l.map(auRow).join("")}</div>`).join("");
     }
-    if (tab === "mau")
-      return `<p class="lib-note">Áp mẫu đặt sẵn phụ đề, hook, CTA và nhạc lên timeline. Hoàn tác bằng nút hoàn tác trên timeline.</p><div class="tpl-list">${list
+    if (tab === "mau" || tab === "kieu")
+      return `<p class="lib-note">${tab === "kieu" ? "Phong cách gộp nhịp nối, hook, phụ đề, nhạc và hiệu ứng thành một lần áp." : "Áp mẫu đặt sẵn phụ đề, hook, CTA và nhạc lên timeline."} Hoàn tác bằng nút hoàn tác trên timeline.</p><div class="tpl-list">${list
         .map(
           (it) =>
             `<div class="tpl-row" data-item="${esc(it.id)}" title="${esc(it.name)} · ${esc(it.preview)} · kéo vào timeline hoặc bấm Áp mẫu">` +
-            `<span class="ph">${it.thumb ? `<img src="${THUMBS}${esc(it.thumb)}" alt="" loading="lazy" draggable="false" />` : ""}<button class="btn" data-run="${esc(it.id)}" title="Áp mẫu lên timeline">Áp mẫu</button></span>` +
+            `<span class="ph">${it.thumb ? `<img src="${THUMBS}${esc(it.thumb)}" alt="" loading="lazy" draggable="false" />` : ""}<button class="btn" data-run="${esc(it.id)}" title="Áp lên timeline">${tab === "kieu" ? "Áp kiểu" : "Áp mẫu"}</button></span>` +
             `<div class="nm"><b>${esc(it.name)}</b><span>${esc(it.sub)}</span></div></div>`
         )
         .join("")}</div>`;
@@ -192,6 +213,7 @@
   const auRow = (it) =>
     `<div class="au-row${used(it) ? " used" : ""}${st.playing === it.preview ? " playing" : ""}" data-item="${esc(it.id)}" title="${esc(it.name)} · kéo vào track Âm thanh">` +
     `<button class="pl" data-play="${esc(it.preview)}" title="${st.playing === it.preview ? "Dừng nghe" : "Nghe thử"}">${ic(st.playing === it.preview ? "pause" : "play")}</button>` +
+    (it.thumb ? `<img class="au-th" src="${THUMBS}${esc(it.thumb)}" alt="" loading="lazy" draggable="false" />` : "") +
     `<div class="nm"><b>${esc(it.name)}</b><span>${esc(it.sub || "")}</span></div>${ADD}<span class="g">${ic("grip-vertical")}</span></div>`;
 
   // Nguồn: clip của luồng (Sản xuất), video Thư viện, nhập từ máy
@@ -237,13 +259,31 @@
     document.querySelectorAll("#paLibBody [data-item], #paLibBody [data-clip]").forEach((n) => n.classList.toggle("hidden", Boolean(q) && !n.textContent.toLowerCase().includes(q)));
   }
 
+  // Menu Gợi ý (#141) thay 5 nút: nút "Gợi ý" mở / đóng bảng chia nhóm (nhớ trong localStorage), đóng thì chỉ hiện
+  // 2–3 mục `top`. Mục `item` làm ngay không gọi AI; mục `chat` điền sẵn câu vào ô chat để chinhan sửa rồi gửi.
+  const sugChip = (c, key) =>
+    `<button type="button" class="chip sug-chip${c.chat ? " ai" : ""}" data-sug="${esc(key)}" title="${c.chat ? "Điền câu vào ô chat, sửa rồi gửi cho agent" : "Làm ngay, không gọi AI"}">${ic(c.chat ? "message-circle" : "zap")}${esc(c.label)}</button>`;
   function paintChips() {
     const box = $("#paQuickHien");
     if (!box) return;
-    const chips = st.lib?.chips || [];
-    // chip `chat` (#121 "Dựng chuyên nghiệp"): gửi câu cho agent; chip `item`: làm ngay, không gọi AI
-    const html = chips.map((c, i) => `<span class="chip" data-chip="${i}" title="${c.chat ? "Agent dựng trọn video một lượt" : "Làm ngay, không gọi AI"}">${esc(c.label)}</span>`).join("");
+    const sug = st.lib?.suggest;
+    if (!sug) return void (box.dataset.html = box.innerHTML = "");
+    const toggle = `<button type="button" class="sug-btn${st.sugOpen ? " on" : ""}" id="paSugBtn" aria-expanded="${st.sugOpen}" aria-controls="paSugPanel" title="${st.sugOpen ? "Ẩn gợi ý" : "Mở bảng gợi ý"}">${ic("lightbulb")}Gợi ý${ic(st.sugOpen ? "chevron-down" : "chevron-up")}</button>`;
+    const panel = st.sugOpen
+      ? `<div class="sug-panel" id="paSugPanel" role="menu">${sug.groups
+          .map((g) => `<div class="sug-grp"><div class="sug-hd">${ic(g.icon)}${esc(g.name)}</div><div class="sug-row">${g.items.map((c, i) => sugChip(c, `${g.id}:${i}`)).join("")}</div></div>`)
+          .join("")}</div>`
+      : "";
+    const top = st.sugOpen ? "" : suggestTop(sug).map((c) => sugChip(c, c.key)).join("");
+    const html = `${panel}<div class="sug-bar">${toggle}${top}</div>`;
     if (box.dataset.html !== html) (box.dataset.html = html), (box.innerHTML = html);
+  }
+  function toggleSuggest(open = !st.sugOpen) {
+    st.sugOpen = open;
+    try {
+      localStorage.setItem(SUGGEST_KEY, open ? "1" : "0");
+    } catch {}
+    paintChips();
   }
 
   // ---------- áp một mục ----------
@@ -268,7 +308,8 @@
     busy.add(it.id);
     try {
       if (it.needs === "analysis") await pa().ensureAnalysis();
-      const ops = resolve(it, { t0: Math.round(t0 * FPS) / FPS, end: total, join, style, caption_style: edit()?.caption_style || {} });
+      const joins = Math.max(0, (edit()?.clips || []).length - 1);
+      const ops = resolve(it, { t0: Math.round(t0 * FPS) / FPS, end: total, join, joins, style, caption_style: edit()?.caption_style || {} });
       if (!tl().submitOps(ops)) toast("Agent đang thao tác, bấm Bỏ qua rồi thêm lại", true);
       return true;
     } catch (err) {
@@ -298,10 +339,16 @@
     pa().openClips(clips, { title: hit.r.productTitle || pv().rowLabel(hit.r, hit.i), source: `row:${id}` });
   }
 
-  function chip(i) {
-    const c = (st.lib?.chips || [])[i];
-    if (c?.chat) return pa()?.sendChat(c.chat);
-    if (c) run(c.item, c.at);
+  function chip(key) {
+    const [gid, i] = String(key).split(":");
+    const c = st.lib?.suggest?.groups.find((g) => g.id === gid)?.items[Number(i)];
+    if (!c) return;
+    if (c.chat) {
+      const input = $("#paInput");
+      if (input) (input.value = c.chat), input.focus(), input.setSelectionRange(c.chat.length, c.chat.length);
+      return;
+    }
+    run(c.item, c.at);
   }
 
   // ---------- nghe thử ----------
@@ -379,8 +426,8 @@
       T.hint({ track, t0: Math.max(0, at - 0.3), t1: at + 0.3, label: it.name, joint: j });
       return { t0: at };
     }
-    if (tab === "mau" || !it.dur) {
-      T.hint({ track, t0: 0, t1: total, label: tab === "mau" ? `Áp mẫu ${it.name}` : it.name });
+    if (tab === "mau" || tab === "kieu" || !it.dur) {
+      T.hint({ track, t0: 0, t1: total, label: tab === "mau" ? `Áp mẫu ${it.name}` : tab === "kieu" ? `Áp kiểu ${it.name}` : it.name });
       return { t0: 0 };
     }
     const t0 = Math.min(T.snap(T.timeAt(cx)), Math.max(0, total - 0.5));
@@ -450,8 +497,9 @@
       e.target.value = "";
     });
     $("#paQuickHien").addEventListener("click", (e) => {
-      const c = e.target.closest("[data-chip]");
-      if (c) chip(Number(c.dataset.chip));
+      if (e.target.closest("#paSugBtn")) return toggleSuggest();
+      const c = e.target.closest("[data-sug]");
+      if (c) chip(c.dataset.sug);
     });
   }
 
@@ -496,7 +544,7 @@
     return n || null;
   }
 
-  window.PostLibrary = { show, paint, refresh, run, chip, load, state: st, resolve, byId, showTab, tile: tileOf, actLine, TRACK_OF };
+  window.PostLibrary = { show, paint, refresh, run, chip, toggleSuggest, load, state: st, resolve, byId, showTab, tile: tileOf, actLine, TRACK_OF };
   document.addEventListener("DOMContentLoaded", () => {
     if (!$("#paRail")) return;
     bind();

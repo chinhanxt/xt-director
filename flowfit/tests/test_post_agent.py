@@ -151,7 +151,7 @@ def test_bad_op_is_reported_back_as_422_and_nothing_half_applied(api, fakes):
     bad = {'op': 'text.update', 'index': 7, 'text': 'x'}
     fakes['replies'] = [reply('Thêm hook.', [HOOK, bad]), reply('Sửa lại.', [HOOK])]
     fakes['verdicts'] = [{'pass': True, 'issues': ''}]
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook ngắn gọn'})
     evs = wait_agent(server, eid)
 
     assert '422' in fakes['agent'][1]['prompt'] and 'text.update: không có vị trí 7' in fakes['agent'][1]['prompt']
@@ -237,7 +237,7 @@ def test_closing_stream_midway_job_still_finishes_and_resume_sees_all(live, serv
     fakes['replies'] = [reply('Thêm hook.', [HOOK, CTA])]
     fakes['verdicts'] = [{'pass': True, 'issues': ''}]
     fakes['gate'] = threading.Event()
-    httpx.post(f'{live}/api/post/edits/{eid}/chat', json={'text': 'thêm hook và CTA'})
+    httpx.post(f'{live}/api/post/edits/{eid}/chat', json={'text': 'thêm hook và CTA, cảm ơn'})
 
     seen = []
     with httpx.stream('GET', f'{live}/api/post/edits/{eid}/stream', timeout=10) as r:
@@ -268,7 +268,7 @@ def test_manual_op_during_agent_apply_is_not_lost(api, fakes, monkeypatch):
     monkeypatch.setattr(post_agent, 'PAUSE', 0.4)
     fakes['replies'] = [reply('Thêm hook và CTA.', [HOOK, CTA])]
     fakes['verdicts'] = [{'pass': True, 'issues': ''}]
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook và CTA'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook và CTA, cảm ơn'})
     for _ in range(200):  # chờ agent áp xong thao tác đầu, đang nghỉ trước thao tác hai
         if any(e['event'] == 'op' and e['data']['rev'] > 1 for e in events(server, eid)):
             break
@@ -302,7 +302,7 @@ def test_cancel_between_two_ops_keeps_the_applied_one(api, fakes, monkeypatch):
     client, server, eid = api
     monkeypatch.setattr(post_agent, 'PAUSE', 0.4)
     fakes['replies'] = [reply('Thêm hook và CTA.', [HOOK, CTA])]
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook và CTA'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook và CTA, cảm ơn'})
     for _ in range(200):
         if any(e['event'] == 'op' and e['data']['rev'] > 1 for e in events(server, eid)):
             break
@@ -321,7 +321,7 @@ def test_non_json_reply_is_reported_back_not_crash(api, fakes):
     client, server, eid = api
     fakes['replies'] = ['Mình sẽ dựng video thử đồ như sau…', reply('Thêm hook.', [HOOK])]
     fakes['verdicts'] = [{'pass': True, 'issues': ''}]
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook ngắn gọn'})
     evs = wait_agent(server, eid)
 
     assert len(fakes['agent']) == 2 and '422' in fakes['agent'][1]['prompt']
@@ -357,7 +357,7 @@ def test_edit_opened_without_template_or_caption_style_still_chats(server, fakes
         assert r.status_code == 200, r.text
         eid = r.json()['id']
         fakes['replies'] = [reply('Thêm hook.', [HOOK])]
-        assert client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook'}).status_code == 200
+        assert client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook ngắn gọn'}).status_code == 200
         evs = wait_agent(server, eid)
         assert evs[-1]['event'] == 'done', evs[-1]
         assert [t['text'] for t in client.get(f'/api/post/edits/{eid}').json()['texts']] == ['Ai dáng nhỏ coi nè']
@@ -519,7 +519,7 @@ def test_add_hook_without_style_gets_preset_and_emph(api, fakes):
     client, server, eid = api
     fakes['replies'] = [reply('Thêm hook.', [{'op': 'text.add', 't0': 0, 't1': 1.5, 'text': 'Set bikini tôn dáng nè',
                                                'pos': 'top'}])]
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'thêm hook ngắn gọn'})
     evs = wait_agent(server, eid)
     assert evs[-1]['event'] == 'done', evs[-1]
     style = client.get(f'/api/post/edits/{eid}').json()['texts'][0]['style']
@@ -531,7 +531,7 @@ def test_caption_style_given_as_string_is_fixed_not_422(api, fakes):
     """Chạy thật 29/10: agent gửi {"op": "caption.style", "style": "K01"} → 422 tốn một vòng ~5 s."""
     client, server, eid = api
     fakes['replies'] = [reply('Đổi kiểu.', [CAPS, {'op': 'caption.style', 'style': 'K03'}])]
-    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'phụ đề kiểu từ khoá'})
+    client.post(f'/api/post/edits/{eid}/chat', json={'text': 'phụ đề kiểu từ khoá cho rõ'})
     wait_agent(server, eid)
     assert len(fakes['agent']) == 1
     assert client.get(f'/api/post/edits/{eid}').json()['caption_style']['style'] == 'K03'

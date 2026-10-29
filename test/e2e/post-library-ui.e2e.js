@@ -289,6 +289,9 @@ async function main() {
     const opsCalls = () => fake.calls.filter((c) => c.kind === "ops").map((c) => c.body);
     const chatCalls = () => fake.calls.filter((c) => c.kind === "chat").length;
     const tab = (k) => ev(`document.querySelector('[data-lib-tab="${k}"]').click()`);
+    // #141: bấm một gợi ý theo nhãn; không có trên thanh (menu đóng) thì mở menu Gợi ý trước
+    const sug = (label) =>
+      ev(`const f=()=>[...document.querySelectorAll('#paQuickHien [data-sug]')].find(c=>c.textContent.trim()===${JSON.stringify(label)}); if(!f()) document.querySelector('#paSugBtn').click(); f().click();`);
     // kéo bằng chuột thật (CDP): nhấn ở ô, đi từng bước tới đích; mid() chạy khi đang giữ chuột ở đích
     const dragTo = async (from, to, mid) => {
       await mouse("mouseMoved", from.x, from.y);
@@ -306,7 +309,7 @@ async function main() {
 
     await check("mở Hậu kỳ: vào thẳng chế độ Hiện, không màn chọn mẫu / phụ đề; thanh trên chỉ Hiện/Nền, tên clip, Xuất MP4", async () => {
       await ev(`document.querySelector('.nav-item[data-view="post"]').click()`);
-      await waitFor(`document.querySelectorAll('#paLibBody .ctile').length===3 && document.querySelectorAll('#paRail [data-lib-tab]').length===7`);
+      await waitFor(`document.querySelectorAll('#paLibBody .ctile').length===3 && document.querySelectorAll('#paRail [data-lib-tab]').length===8`);
       const s = await ev(`const top=document.querySelector('#postAgent .hk-top');
         return {mode:document.querySelector('#postAgent').dataset.mode, start:Boolean(document.querySelector('#paStart, #paTplGrid, #paCapGrid, #paTplLabel, #paCapLabel')),
           rail:[...document.querySelectorAll('#paRail [data-lib-tab]')].map(b=>b.textContent.trim()),
@@ -314,7 +317,7 @@ async function main() {
           group:document.querySelector('#paLibBody .src-grp .hd').textContent.trim()}`);
       assert.strictEqual(s.mode, "hien");
       assert.strictEqual(s.start, false);
-      assert.deepStrictEqual(s.rail, ["Nguồn", "Chữ", "Phụ đề", "Hiệu ứng", "Chuyển cảnh", "Âm thanh", "Mẫu"]);
+      assert.deepStrictEqual(s.rail, ["Nguồn", "Chữ", "Phụ đề", "Hiệu ứng", "Chuyển cảnh", "Âm thanh", "Mẫu", "Phong cách"]);
       assert.deepStrictEqual(s.buttons, ["Hiện", "Nền", "Xuất MP4"]);
       assert.match(s.group, /^Luồng 1 · Váy lụa xanh/);
     });
@@ -406,15 +409,26 @@ async function main() {
       await ev(`document.querySelector('#paLibBody [data-item="nhac-cozy-acoustic"] [data-play]').click()`);
       await ev(`document.querySelector('#paLibBody [data-item="nhac-cozy-acoustic"] [data-add]').click()`);
       await waitFor(`${TL}.edit.audio.music==='music-cozy-acoustic'`);
-      const chips = await ev(`return [...document.querySelectorAll('#paQuickHien .chip')].map(c=>c.textContent.trim())`);
-      assert.deepStrictEqual(chips, ["Dựng chuyên nghiệp", "Thêm hook", "Chữ to hơn", "Bỏ nhạc", "Tạo phụ đề"]);
+      // #141: menu Gợi ý mặc định đóng, chỉ hiện 2–3 gợi ý hay dùng; mở ra thì đủ 8 nhóm, nhớ trạng thái
+      const chips = await ev(`return [...document.querySelectorAll('#paQuickHien [data-sug]')].map(c=>c.textContent.trim())`);
+      assert.deepStrictEqual(chips, ["Dựng chuyên nghiệp", "Thêm hook", "Tạo phụ đề"]);
+      assert.ok(await ev(`return !document.querySelector('#paSugPanel') && localStorage.getItem('pa.suggestOpen')!=='1'`));
+      await ev(`document.querySelector('#paSugBtn').click()`);
+      await waitFor(`document.querySelector('#paSugPanel')`);
+      const groups = await ev(`return [...document.querySelectorAll('#paSugPanel .sug-hd')].map(h=>h.textContent.trim())`);
+      assert.deepStrictEqual(groups, ["Chung", "Hook", "Phụ đề", "Chữ", "Chuyển cảnh", "Hiệu ứng", "Âm thanh", "Kiểu edit"]);
+      assert.strictEqual(await ev(`return localStorage.getItem('pa.suggestOpen')`), "1");
+      await shot("141-goi-y-mo.png");
       const n = opsCalls().length;
-      await ev(`[...document.querySelectorAll('#paQuickHien .chip')].find(c=>c.textContent.trim()==='Bỏ nhạc').click()`);
+      await sug("Bỏ nhạc");
       await waitFor(`${TL}.edit.audio.music===''`);
       assert.deepStrictEqual(opsCalls().slice(n), [{ ops: [{ op: "audio.set", music: "" }], by: "user" }]);
-      await ev(`[...document.querySelectorAll('#paQuickHien .chip')].find(c=>c.textContent.trim()==='Chữ to hơn').click()`);
+      await sug("Chữ to hơn");
       await waitFor(`${TL}.edit.caption_style.scale===1.15`);
       assert.strictEqual(chatCalls(), 0, "gợi ý chạy thẳng ops, không gọi /chat");
+      await ev(`document.querySelector('#paSugBtn').click()`);
+      await waitFor(`!document.querySelector('#paSugPanel')`);
+      assert.strictEqual(await ev(`return localStorage.getItem('pa.suggestOpen')`), "0");
       await ev(`document.querySelector('#paLibBody [data-item="nhac-cozy-acoustic"] [data-add]').click()`);
       await waitFor(`${TL}.edit.audio.music==='music-cozy-acoustic'`);
     });
@@ -440,7 +454,7 @@ async function main() {
     });
 
     await check("Thêm hook (gợi ý chat) thêm chữ ở 0:00; mở bánh răng cạnh timeline đầy đủ (ảnh 09d)", async () => {
-      await ev(`[...document.querySelectorAll('#paQuickHien .chip')].find(c=>c.textContent.trim()==='Thêm hook').click()`);
+      await sug("Thêm hook");
       await waitFor(`${TL}.edit.texts.length===2`);
       assert.strictEqual(opsCalls().at(-1).ops[0].t0, 0);
       await ev(`window.PostTimeline.seek(4.1); document.querySelector('#btnTlGear').click()`);
@@ -466,7 +480,8 @@ async function main() {
     });
 
     await check("ảnh mẫu thật (#134): thẻ Mẫu 9:16, ô Chuyển cảnh / Hiệu ứng / Hook có ảnh render, webp động chỉ khi rê chuột", async () => {
-      const loaded = (sel) => `[...document.querySelectorAll(${JSON.stringify(sel)})].length && [...document.querySelectorAll(${JSON.stringify(sel)})].every(i=>i.complete && i.naturalWidth>100)`;
+      // ảnh loading="lazy": chỉ ảnh trong khung nhìn tải ngay (#141: mỗi tab nhiều mục hơn, kiểm 6 ảnh đầu)
+      const loaded = (sel) => `[...document.querySelectorAll(${JSON.stringify(sel)})].length && [...document.querySelectorAll(${JSON.stringify(sel)})].slice(0,6).every(i=>i.complete && i.naturalWidth>100)`;
       await tab("mau");
       await waitFor(loaded("#paLibBody .tpl-row .ph img"));
       const m = await ev(`return [...document.querySelectorAll('#paLibBody .tpl-row')].map(r=>r.querySelector('.ph img').getAttribute('src')===\`/assets/thumbs/\${r.dataset.item}.jpg\`)`);
@@ -475,7 +490,7 @@ async function main() {
       await tab("chuyen");
       await waitFor(loaded("#paLibBody .lt .face.shot-face img.shot"));
       const j = await ev(`return {n:document.querySelectorAll('#paLibBody .lt .shot-face').length, anim:[...document.querySelectorAll('#paLibBody img.anim')].filter(i=>i.getAttribute('src')).length}`);
-      assert.deepStrictEqual(j, { n: 10, anim: 0 });
+      assert.deepStrictEqual(j, { n: 17, anim: 0 }); // #141: 17 kiểu nối, mục nào cũng có ảnh mẫu
       const r = await rect('#paLibBody [data-item="noi-fade"] .face');
       await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: r.x, y: r.y });
       await waitFor(`document.querySelector('#paLibBody [data-item="noi-fade"] img.anim').complete && document.querySelector('#paLibBody [data-item="noi-fade"] img.anim').naturalWidth>100`);
@@ -487,8 +502,19 @@ async function main() {
       await shot("134-hau-ky-hieu-ung.png");
       await tab("chu");
       await waitFor(loaded("#paLibBody .lt .face.shot-face img.shot"));
-      assert.strictEqual(await ev(`return document.querySelectorAll('#paLibBody .lt .shot-face').length`), 8);
+      assert.strictEqual(await ev(`return document.querySelectorAll('#paLibBody .lt .shot-face').length`), 25);
       await shot("134-hau-ky-hook.png");
+      // #141: phụ đề, âm thanh (dạng sóng), phong cách cũng có ảnh mẫu tự dựng
+      await tab("phu-de");
+      await waitFor(`document.querySelectorAll('#paLibBody .lt .shot-face').length===15 && [...document.querySelectorAll('#paLibBody .lt img.shot')].slice(0,3).every(i=>i.complete && i.naturalWidth>100)`);
+      await shot("141-phu-de.png");
+      await tab("am-thanh");
+      await waitFor(`document.querySelectorAll('#paLibBody .au-row').length===129 && document.querySelectorAll('#paLibBody .au-row img.au-th').length===129`);
+      await shot("141-am-thanh.png");
+      await tab("kieu");
+      await waitFor(loaded("#paLibBody .tpl-row .ph img"));
+      assert.strictEqual(await ev(`return document.querySelectorAll('#paLibBody .tpl-row').length`), 11);
+      await shot("141-phong-cach.png");
     });
 
     await check("Xuất MP4: nút đổi thành Đang xuất x%, bảng tiến độ (khung, còn khoảng); xong lưu vào Thư viện", async () => {
@@ -655,10 +681,17 @@ async function main() {
       assert.deepStrictEqual(opsCalls().slice(n), [{ ops: [{ op: "audio.set", duck: false }], by: "user" }]);
     });
 
-    await check("#121: gợi ý Dựng chuyên nghiệp gửi một tin chat cho agent (router chuyển lượt dựng chuyên nghiệp), không gửi ops", async () => {
+    await check("#141: gợi ý cần AI (Dựng chuyên nghiệp, Thêm hiệu ứng) điền câu vào ô chat, không gửi chat, không gửi ops; Enter mới gửi", async () => {
       const n = opsCalls().length;
       const before = fake.calls.filter((c) => c.kind === "chat").length;
-      await ev(`[...document.querySelectorAll('#paQuickHien .chip')].find(c=>c.textContent.trim()==='Dựng chuyên nghiệp').click()`);
+      await sug("Thêm hiệu ứng");
+      assert.strictEqual(await ev(`return document.querySelector('#paInput').value`), "Thêm hiệu ứng");
+      await sug("Dựng chuyên nghiệp");
+      assert.strictEqual(await ev(`return document.querySelector('#paInput').value`), "Dựng chuyên nghiệp video này");
+      await sleep(300);
+      assert.strictEqual(fake.calls.filter((c) => c.kind === "chat").length, before);
+      assert.strictEqual(opsCalls().length, n);
+      await ev(`document.querySelector('#btnPaSend').click()`);
       for (let i = 0; i < 40 && chatCalls() === before; i++) await sleep(100);
       const sent = fake.calls.filter((c) => c.kind === "chat").slice(before);
       assert.strictEqual(sent.length, 1);

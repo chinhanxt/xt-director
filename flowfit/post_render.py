@@ -51,6 +51,7 @@ class AudioIn(BaseModel):
     chime: bool = False
     voice_lock: bool = False
     voice: str = ''  # giọng mẫu trong ~/Voice_Clone/saved_voices; '' = giọng clip đầu
+    sfx: list[dict] = []  # #141: [{id, at, gain_db}] SFX đặt theo mốc timeline (post_edit.Cue)
 
 
 class RenderIn(BaseModel):
@@ -232,7 +233,7 @@ def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble
             assemble_smooth(paths, req.clips, cuts_info, assembled, audio_only)
         else:
             assemble(list(zip(paths, joins)), assembled)
-        if not (req.sounds if req.sounds is not None else (a.music or a.whoosh or a.chime)):
+        if not (req.sounds if req.sounds is not None else (a.music or a.whoosh or a.chime or a.sfx)):
             shutil.move(str(assembled), final)
             return final
         step('Nhạc nền + SFX', 0.75)
@@ -258,7 +259,7 @@ def render(job: dict, req: RenderIn, sources: list[Path], folder: Path, assemble
                 traceback.print_exc()
                 job['notes'].append(f'Không đọc được đoạn thoại, bỏ tự hạ nhạc và chime: {str(exc)[-200:]}')
         job['audio'] = {**audio_bed.mix(assembled, final, cuts, spans, music=a.music or None, volume_db=a.volume_db,
-                                        duck=a.duck, whoosh=a.whoosh, chime=a.chime), 'speech': spans}
+                                        duck=a.duck, whoosh=a.whoosh, chime=a.chime, cues=a.sfx), 'speech': spans}
         return final
     finally:
         shutil.rmtree(work, ignore_errors=True)
