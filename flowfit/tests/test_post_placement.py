@@ -343,3 +343,41 @@ def test_skill_select_picks_placement_and_agent_loads_it():
         assert skill_select.select(q, 'hau-ky')['picks'][0]['key'] == 'post/placement', q
         assert post_agent.wants_placement(q)
     assert not post_agent.wants_placement('thêm nhạc vui')
+
+
+def test_loading_warms_viewer_session_and_prebuilds_grid(server, fakes, monkeypatch, tmp_path):  # noqa: F811
+    """#168: GET chat lúc nạp bản dựng mở sẵn phiên agy viewer + dựng sẵn lưới; câu khoanh đầu dùng lại lưới đó."""
+    import time
+
+    import agy_session
+    import post_agent
+    import skill_select
+    warmed, built = [], []
+
+    async def warm(models, agent='router'):
+        warmed.append((tuple(models), agent))
+
+    async def locate_grid(image, thing, n, model):
+        built.append(image.stat().st_mtime_ns)
+        return []
+
+    real = post_agent._build_grid
+    builds = []
+    monkeypatch.setattr(post_agent, '_build_grid', lambda *a: (builds.append(1), real(*a)))
+    monkeypatch.setattr(post_agent, 'live', lambda: True)
+    monkeypatch.setattr(agy_session, 'warm', warm)
+    monkeypatch.setattr(skill_select, 'select', lambda *a, **k: {'picks': []})
+    monkeypatch.setattr(post_agent, 'locate_grid', locate_grid)
+    a = tmp_path / 'sp.mp4'
+    product_clip(a)
+    with TestClient(make_app(server)) as client:
+        eid = client.post('/api/post/edits', json={'clips': [{'src': str(a)}]}).json()['id']
+        assert client.get(f'/api/post/edits/{eid}/chat').is_success
+        folder = server.DATA / 'post' / eid
+        t0 = time.time()
+        while not list(folder.glob('placement-grid-*.jpg')) and time.time() - t0 < 20:
+            time.sleep(0.1)
+        (grid,) = folder.glob('placement-grid-*.jpg')
+        assert ((post_agent.POST_MODEL,), 'viewer') in warmed, warmed
+        chat(client, server, eid, 'khoanh tròn vào sản phẩm', at=0)
+    assert builds == [1] and built == [grid.stat().st_mtime_ns]

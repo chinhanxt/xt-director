@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import re
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -168,13 +169,18 @@ GRID_FONT = post_hf.FONTS / 'BeVietnamPro-Bold.ttf'
 def grid_at(edit, times: list[float], source: Callable, folder: Path) -> Path:
     """#168: lưới khung hình ở các mốc `times` (ô có nhãn "số ô · mốc giờ"), ghi JPG; cache theo băm clip + mốc."""
     import hashlib
+    key = json.dumps([[str(source(c.src)), os.path.getmtime(source(c.src)), c.in_, c.out] for c in edit.clips] + [times])
+    dst = folder / f'placement-grid-{hashlib.sha1(key.encode()).hexdigest()[:12]}.jpg'
+    with _grid_lock:  # dựng sẵn lúc nhập và câu khoanh cùng lúc: một bên dựng, bên kia dùng lại file
+        if not dst.is_file():
+            _build_grid(edit, times, source, dst)
+    return dst
+
+
+def _build_grid(edit, times: list[float], source: Callable, dst: Path):
     import subprocess
     from concurrent.futures import ThreadPoolExecutor
     import numpy as np
-    key = json.dumps([[str(source(c.src)), os.path.getmtime(source(c.src)), c.in_, c.out] for c in edit.clips] + [times])
-    dst = folder / f'placement-grid-{hashlib.sha1(key.encode()).hexdigest()[:12]}.jpg'
-    if dst.is_file():
-        return dst
     w, h = CELL
     font = str(GRID_FONT).replace(':', r'\:')
 
@@ -199,7 +205,23 @@ def grid_at(edit, times: list[float], source: Callable, folder: Path) -> Path:
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{cols * w}x{rows * h}',
                     '-i', '-', '-frames:v', '1', '-q:v', '3', str(tmp)], input=img.tobytes(), check=True)
     tmp.replace(dst)
-    return dst
+
+
+_grid_lock = threading.Lock()
+
+
+def live() -> bool:
+    """Nạp sẵn (phiên agy, lưới khung) chỉ chạy ngoài pytest; test bật lại bằng monkeypatch."""
+    return 'PYTEST_CURRENT_TEST' not in os.environ
+
+
+def pregrid(edit, source: Callable, folder: Path):
+    """Dựng sẵn lưới placement lúc nhập video (#168): câu khoanh đầu tiên khỏi chờ ffmpeg. Lỗi: bỏ qua."""
+    try:
+        if edit.clips:
+            grid_at(edit, placement.grid_times(edit_duration(edit)), source, folder)
+    except Exception as exc:  # noqa: BLE001 — chỉ là dựng sẵn, câu khoanh tự dựng lại
+        print(f'Không dựng sẵn được lưới placement: {exc}', file=sys.stderr)
 
 
 async def locate_grid(image: Path, thing: str, n: int, model: str) -> list[dict]:
@@ -558,7 +580,7 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
 
     def warm():
         """Mở bản dựng thì nạp sẵn model nhúng + danh sách model agy + phiên agy (#106), tin chat đầu khỏi chờ khởi động."""
-        if warmed or 'PYTEST_CURRENT_TEST' in os.environ:
+        if warmed or not live():
             return
         warmed.append(True)
         threading.Thread(target=lambda: suppress_all(SS.select, 'khởi động', 'hau-ky', groups=PICK_GROUPS),
@@ -570,6 +592,7 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
     async def warm_sessions():
         light = SR.light_models(await SR.agy_models())
         await S.warm(list(dict.fromkeys(light[:1] + [POST_MODEL])))
+        await S.warm([POST_MODEL], 'viewer')  # #168: phiên xem ảnh cho câu khoanh / chỉ vật (mở lạnh ~7 s)
 
     async def select(edit_id: str, text: str, log, first: bool = False) -> dict:
         """Bộ chọn skill: luật cứng → tìm theo nghĩa → model nhẹ. Trả {route, ids, light, ms}; route 'old' = cách cũ,
@@ -829,6 +852,13 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
     @router.get('/edits/{edit_id}/chat')
     async def history(edit_id: str):
         warm()
+        if live() and h.source is not None:  # gọi lúc đang nạp bản dựng (#153): dựng sẵn lưới placement ở nền
+            try:
+                edit = h.load(edit_id)
+            except Exception:  # noqa: BLE001 — bản dựng chưa có / hỏng: lịch sử chat vẫn trả
+                edit = None
+            if edit is not None:
+                threading.Thread(target=pregrid, args=(edit, h.source, h.folder(edit_id)), daemon=True).start()
         return {'messages': read_chat(edit_id), 'running': bool(running.get(edit_id))}
 
     @router.post('/edits/{edit_id}/cancel')
