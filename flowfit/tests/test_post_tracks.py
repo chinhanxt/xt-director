@@ -44,7 +44,10 @@ def bad(client, eid: str, *items) -> str:
 
 def test_new_edit_has_default_tracks():
     e = post_edit.Edit(id='0123456789')
-    assert [(t.id, t.kind) for t in e.tracks] == [('text-1', 'text'), ('video', 'video'), ('audio-1', 'audio')]
+    # #154: hiệu ứng có track riêng; nhạc nền và hiệu ứng âm thanh hai track riêng như CapCut
+    assert [(t.id, t.kind, t.name) for t in e.tracks] == [
+        ('text-1', 'text', 'Chữ'), ('video', 'video', 'Video'), ('fx-1', 'fx', 'Hiệu ứng'), ('audio-1', 'audio', 'Nhạc'),
+        ('audio-2', 'audio', 'Hiệu ứng âm thanh')]
     assert e.sounds == [] and e.overlays == []
 
 
@@ -53,9 +56,10 @@ def test_old_edit_audio_becomes_sound_items_without_losing_data():
            'audio': {'music': 'music-lofi-chill-loop', 'volume_db': -4, 'duck': False, 'whoosh': True, 'chime': True,
                      'voice_lock': True}}
     e = post_edit.Edit.model_validate(old)
-    assert [t.kind for t in e.tracks] == ['text', 'video', 'audio']
+    assert [t.kind for t in e.tracks] == ['text', 'video', 'fx', 'audio', 'audio']
     music, whoosh, chime = e.sounds
     assert (music.kind, music.src, music.track, music.t0, music.loop) == ('music', 'music-lofi-chill-loop', 'audio-1', 0, True)
+    assert whoosh.track == chime.track == 'audio-2'  # #154: SFX nằm track Hiệu ứng âm thanh, không đè khối nhạc
     assert (music.volume_db, music.duck, music.fade_in, music.fade_out) == (-4, False, 0.3, 1.2)
     assert (whoosh.anchor, whoosh.kind, chime.anchor, chime.kind) == ('cuts', 'sfx', 'cta', 'sfx')
     assert e.texts[0].track == 'text-1'
@@ -84,16 +88,16 @@ def test_track_and_audio_ops(api, clips):
     eid = new_edit(client, clips)
     e = ops(client, eid, {'op': 'track.add', 'kind': 'audio'}, {'op': 'track.add', 'kind': 'text', 'name': 'Chú thích'},
             {'op': 'track.add', 'kind': 'overlay'})
-    assert [t['id'] for t in e['tracks']] == ['text-1', 'video', 'audio-1', 'audio-2', 'text-2', 'overlay-1']
-    assert e['tracks'][4]['name'] == 'Chú thích' and e['tracks'][3]['name'] == 'Âm thanh 2'
-    e = ops(client, eid, {'op': 'audio.add', 'track': 'audio-2', 'src': 'bell-ding', 't0': 3.0, 'volume_db': -6})
+    assert [t['id'] for t in e['tracks']] == ['text-1', 'video', 'fx-1', 'audio-1', 'audio-2', 'audio-3', 'text-2', 'overlay-1']
+    assert e['tracks'][6]['name'] == 'Chú thích' and e['tracks'][5]['name'] == 'Âm thanh 3'
+    e = ops(client, eid, {'op': 'audio.add', 'track': 'audio-3', 'src': 'bell-ding', 't0': 3.0, 'volume_db': -6})
     s = e['sounds'][0]
-    assert (s['track'], s['src'], s['kind'], s['t0'], s['volume_db']) == ('audio-2', 'bell-ding', 'sfx', 3.0, -6)
+    assert (s['track'], s['src'], s['kind'], s['t0'], s['volume_db']) == ('audio-3', 'bell-ding', 'sfx', 3.0, -6)
     assert s['dur'] > 0 and s['name']
     e = ops(client, eid, {'op': 'audio.update', 'index': 0, 't0': 1.5, 'fade_in': 0.1, 'out': 0.2})
     assert (e['sounds'][0]['t0'], e['sounds'][0]['fade_in'], e['sounds'][0]['out']) == (1.5, 0.1, 0.2)
-    e = ops(client, eid, {'op': 'track.set', 'id': 'audio-2', 'muted': True, 'volume_db': -3, 'name': 'SFX'})
-    assert e['tracks'][3] | {} == {'id': 'audio-2', 'kind': 'audio', 'name': 'SFX', 'muted': True, 'locked': False,
+    e = ops(client, eid, {'op': 'track.set', 'id': 'audio-3', 'muted': True, 'volume_db': -3, 'name': 'SFX'})
+    assert e['tracks'][5] | {} == {'id': 'audio-3', 'kind': 'audio', 'name': 'SFX', 'muted': True, 'locked': False,
                                    'volume_db': -3}
     e = ops(client, eid, {'op': 'text.add', 't0': 0, 't1': 1, 'text': 'Ghi chú', 'track': 'text-2'})
     assert e['texts'][0]['track'] == 'text-2'
@@ -101,8 +105,8 @@ def test_track_and_audio_ops(api, clips):
     assert 'không phải track âm thanh' in bad(client, eid, {'op': 'audio.add', 'track': 'text-1', 'src': 'bell-ding', 't0': 0})
     assert 'không có track' in bad(client, eid, {'op': 'track.set', 'id': 'audio-9', 'muted': True})
     assert 'track Video chính' in bad(client, eid, {'op': 'track.remove', 'id': 'video'})
-    e = ops(client, eid, {'op': 'track.remove', 'id': 'audio-2'}, {'op': 'track.remove', 'id': 'text-2'})
-    assert e['sounds'] == [] and e['texts'] == [] and 'audio-2' not in [t['id'] for t in e['tracks']]
+    e = ops(client, eid, {'op': 'track.remove', 'id': 'audio-3'}, {'op': 'track.remove', 'id': 'text-2'})
+    assert e['sounds'] == [] and e['texts'] == [] and 'audio-3' not in [t['id'] for t in e['tracks']]
     e = ops(client, eid, {'op': 'audio.add', 'src': 'music-calm-loop', 't0': 0, 'kind': 'music', 'loop': True},
             {'op': 'audio.remove', 'index': 0})
     assert e['sounds'] == []
@@ -143,7 +147,7 @@ def test_old_edit_with_music_and_chime_exports_like_before(api, clips, tmp_path,
         data['audio'].update(chime=True)
         (folder / name).write_text(json.dumps(data))
     e = client.get(f'/api/post/edits/{eid}').json()
-    assert [s['anchor'] for s in e['sounds']] == ['cta'] and e['tracks'][2]['kind'] == 'audio'
+    assert [s['anchor'] for s in e['sounds']] == ['cta'] and e['tracks'][3]['kind'] == 'audio'
     x = pcm(mix(client, eid).content, tmp_path / 'old.m4a')
     cta = 3.0 - 0.3 + 1.0 + 0.1
     assert db(x, cta, cta + 0.3) > -40 and db(x, 0.5, cta - 0.3) < -60, (db(x, cta, cta + 0.3), db(x, 0.5, cta - 0.3))
@@ -229,7 +233,7 @@ def test_old_sfx_cues_of_141_become_sound_items_and_sfx_ops_still_work():
     assert [(s.src, s.t0, s.volume_db, s.kind) for s in e.sounds] == [('pop-1', 2.0, -3, 'sfx')]
     assert [(c.id, c.at, c.gain_db) for c in e.audio.sfx] == [('pop-1', 2.0, -3)]  # gương cho thư viện / agent
     e = post_edit.apply(e, post_edit.OP.validate_python({'op': 'sfx.add', 'id': 'bell-ding', 'at': 1.0}))
-    assert [s.src for s in e.sounds] == ['pop-1', 'bell-ding'] and e.sounds[1].track == 'audio-1'
+    assert [s.src for s in e.sounds] == ['pop-1', 'bell-ding'] and e.sounds[1].track == 'audio-2'
     e = post_edit.apply(e, post_edit.OP.validate_python({'op': 'sfx.remove', 'index': 0}))  # index theo thời gian
     assert [s.src for s in e.sounds] == ['pop-1']
 

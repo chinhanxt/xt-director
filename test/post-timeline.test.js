@@ -208,7 +208,7 @@ const tracked = () => ({
 
 test("rowsOf: hàng timeline theo tracks (chữ, phụ đề, video chồng, video, hiệu ứng, âm thanh); bản dựng trống 5 hàng", () => {
   assert.deepStrictEqual(T.rowsOf(tracked()).map((r) => r.tid || r.k), ["text-1", "text-2", "cap", "overlay-1", "video", "fx", "audio-1", "audio-2"]);
-  assert.deepStrictEqual(T.rowsOf(null).map((r) => r.k), ["txt", "cap", "vid", "fx", "au"]);
+  assert.deepStrictEqual(T.rowsOf(null).map((r) => r.k), ["txt", "cap", "vid", "fx", "au", "au"]); // #154: Nhạc + Hiệu ứng âm thanh
   assert.strictEqual(T.rowsOf(tracked()).find((r) => r.tid === "audio-2").t.muted, true);
 });
 
@@ -274,6 +274,31 @@ test("peakBars: sóng âm thật theo đoạn in–out (lặp thì quấn vòng)
 
 test("#92 B-roll hiện trên hàng video chồng (chưa có track thì hàng B-roll), xoá → broll.remove", () => {
   const E = { ...edit(), broll: [{ t0: 1, t1: 2, src: "/m/b.mp4", in: 0 }] };
-  assert.deepStrictEqual(T.rowsOf(E).map((r) => r.name), ["Chữ", "Phụ đề", "B-roll", "Video", "Hiệu ứng", "Âm thanh"]);
+  assert.deepStrictEqual(T.rowsOf(E).map((r) => r.name), ["Chữ", "Phụ đề", "B-roll", "Video", "Hiệu ứng", "Nhạc", "Hiệu ứng âm thanh"]);
   assert.deepStrictEqual(T.manual(E, { track: "br", index: 0, remove: true }).op, { op: "broll.remove", index: 0 });
+});
+
+// ---------- #154: dòng con khi trùng giờ, track hiệu ứng, tên tiếng Việt ----------
+test("lanes: khối trùng giờ xếp dòng con như post_hf.lanes, không trùng thì một dòng", () => {
+  assert.deepStrictEqual(T.lanes([{ t0: 0, t1: 10 }, { t0: 2, t1: 4 }, { t0: 3, t1: 5 }, { t0: 4.5, t1: 6 }]), { lane: [0, 1, 2, 1], n: 3 });
+  assert.deepStrictEqual(T.lanes([{ t0: 0, t1: 2 }, { t0: 2, t1: 3 }]), { lane: [0, 0], n: 1 });
+  assert.deepStrictEqual(T.lanes([]), { lane: [], n: 1 });
+});
+
+test("rowsOf: track hiệu ứng từ edit.tracks (fx-1, fx-2); libName: tên tiếng Việt của khối / mục tiếng", () => {
+  const E = { ...tracked(), tracks: [...tracked().tracks, { id: "fx-1", kind: "fx", name: "Hiệu ứng" }, { id: "fx-2", kind: "fx", name: "Hiệu ứng 2" }] };
+  assert.deepStrictEqual(T.rowsOf(E).filter((r) => r.k === "fx").map((r) => r.tid), ["fx-1", "fx-2"]);
+  const lib = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "..", "flowfit", "skills", "post", "library.json"), "utf8")).items;
+  assert.strictEqual(T.libName(lib, "fx-film-grain", "fx"), "Grain phim");
+  assert.strictEqual(T.libName(lib, "cash-register-cha-ching", "au"), "Chime CTA");
+  assert.strictEqual(T.libName(lib, "khong-co", "fx"), "");
+});
+
+test("newTrackId / emptied: hàng mới đặt id như track.add; track phụ hết khối thì gọn, track đầu / mặc định giữ", () => {
+  const E = { tracks: [{ id: "fx-1", kind: "fx" }, { id: "fx-3", kind: "fx" }, { id: "text-1", kind: "text" }], fx: [{ track: "fx-1" }, { track: "fx-3" }], texts: [] };
+  assert.strictEqual(T.newTrackId(E, "fx"), "fx-4");
+  assert.strictEqual(T.newTrackId(E, "overlay"), "overlay-1");
+  assert.strictEqual(T.emptied(E, "fx", "fx-3", 1), true);
+  assert.strictEqual(T.emptied(E, "fx", "fx-3", 0), false);
+  assert.strictEqual(T.emptied(E, "fx", "fx-1", 0), false, "track đầu giữ lại");
 });

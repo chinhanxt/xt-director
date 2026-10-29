@@ -1,0 +1,10 @@
+{"id": "abcdef0123",
+ "clips": [{"src": "/tmp/a.mp4", "in": 0, "out": 3, "dur": 3}, {"src": "/tmp/b.mp4", "in": 0, "out": 3, "dur": 3}],
+ "joins": [{"type": "cut"}],
+ "captions": [{"t0": 0.2, "t1": 1.4, "text": "Đầm yếm len", "words": []}],
+ "caption_style": {"style": "K01"},
+ "texts": [{"t0": 0, "t1": 1.5, "text": "Ai dáng nhỏ coi nè", "pos": "top", "style": {"role": "hook", "preset": "H02"}},
+           {"t0": 2.0, "t1": 3.0, "text": "Chất len mềm", "pos": "center", "style": {"role": "label"}},
+           {"t0": 4.5, "t1": 5.8, "text": "Bấm giỏ hàng ngay", "pos": "bottom"}],
+ "fx": [{"t0": 1.0, "t1": 2.0, "block": "fx-circle"}, {"t0": 3.0, "t1": 4.0, "block": "fx-arrow"},
+        {"t0": 4.2, "t1": 5.0, "block": "fx-sale-badge"}]}

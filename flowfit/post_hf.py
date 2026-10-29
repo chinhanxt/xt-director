@@ -506,7 +506,8 @@ def text_parts(edit, warn: Callable[[str], None] = print) -> tuple[list[str], li
         inner_style = f' style="{"; ".join(css)}"' if css else ''
         band = 'hookband ' if role == 'hook' and pos == 'top' else ''
         markup.append(f'<div id="{tid}" class="clip txt {band}pos-{"center" if pos == "middle" else pos}" '
-                      f'data-start="{num(t.t0)}" data-duration="{num(max(t.t1 - t.t0, 0.05))}" data-track-index="3">'
+                      f'data-start="{num(t.t0)}" data-duration="{num(max(t.t1 - t.t0, 0.05))}" data-track-index="3"'
+                      f'{text_box_style(t, bool(band))}>'
                       f'<div id="{tid}-in" class="txt-in {cls}"{inner_style}>{body}</div></div>')
         if role == 'cta':
             js.append(f'tl.fromTo("{sel}", {{opacity: 0, scale: 0.9}}, {{opacity: 1, scale: 1, duration: 0.2, '
@@ -538,6 +539,19 @@ def text_parts(edit, warn: Callable[[str], None] = print) -> tuple[list[str], li
     return markup, js
 
 
+TEXT_W = {True: 930, False: 860}  # bề rộng khung chữ mặc định (px trên khung 1080): dải hook / chữ thường
+
+
+def text_box_style(t, band: bool) -> str:
+    """#154: chữ có khung đặt → tâm ở (x, y), co giãn theo bề rộng khung so với bề rộng mặc định, xoay; không có: ''."""
+    box = getattr(t, 'box', None)
+    if box is None:
+        return ''
+    base = TEXT_W[band]
+    return (f' style="left: {num(box.x * W)}px; top: {num(box.y * H)}px; bottom: auto; width: {base}px; '
+            f'transform: translate(-50%, -50%) rotate({num(box.rot)}deg) scale({num(box.w * W / base)})"')
+
+
 def is_price_card(t) -> bool:
     """Thẻ giá agent đặt theo recipe R-text-price-card (#92): chỉ vẽ khi đúng giá chinhan nhập (meta.price)."""
     return t.style.get('block') in ('custom:price-card', 'price-card')
@@ -559,18 +573,76 @@ def broll_layer(edit) -> list[str]:
             f'muted playsinline src="{broll_name(i, b.src)}"></video>' for i, b in enumerate(getattr(edit, 'broll', []))]
 
 
+LIBRARY = ROOT / 'skills' / 'post' / 'library.json'
+
+
+@functools.lru_cache(maxsize=1)
+def block_meta() -> dict[str, dict]:
+    """#154: khối hiệu ứng → {name, box, fullframe} từ library.json. box = chỗ khối tự vẽ trong khung (tâm + cỡ, tỉ lệ
+    0–1); fullframe = hiệu ứng phủ cả khung (grain, viền tối…), không đặt theo khung."""
+    items = json.loads(LIBRARY.read_text()).get('items', [])
+    return {it['block']: {'name': it.get('name', ''), 'box': it.get('box'), 'fullframe': bool(it.get('fullframe'))}
+            for it in items if it.get('tab') == 'hieu-ung' and it.get('block')}
+
+
+def lanes(items: list[tuple[int, float, float]]) -> dict[int, int]:
+    """#154: dòng con của các mục trùng giờ trên cùng một track (như PostTimeline.lanes): xếp theo (t0, index), mục
+    vào dòng đầu tiên đã trống tới t0. Trả {index: dòng}, dòng 0 trên cùng."""
+    ends: list[float] = []
+    out = {}
+    for i, t0, t1 in sorted(items, key=lambda x: (x[1], x[0])):
+        k = next((n for n, e in enumerate(ends) if e <= t0 + 1e-3), len(ends))
+        if k == len(ends):
+            ends.append(t1)
+        else:
+            ends[k] = t1
+        out[i] = k
+    return out
+
+
+def fx_order(edit) -> list[int]:
+    """Thứ tự vẽ các hiệu ứng (dưới trước, trên sau): track xếp trên và dòng trên vẽ đè (#154). Track hiệu ứng ẩn bỏ."""
+    tracks = [t.id for t in edit.tracks if t.kind == 'fx'] or ['']
+    hidden = {t.id for t in edit.tracks if t.kind == 'fx' and t.muted}
+    out = []
+    for tid in reversed(tracks):
+        if tid in hidden:
+            continue
+        mine = [(i, f.t0, f.t1) for i, f in enumerate(edit.fx) if (getattr(f, 'track', '') or tracks[0]) == tid]
+        lane = lanes(mine)
+        out += sorted((i for i, _, _ in mine), key=lambda i: (-lane[i], i))
+    return out
+
+
+def fx_box_style(f) -> str:
+    """Khối đặt theo khung (#154): cả lớp khối (vẽ cho khung 1080×1920) dời + co giãn + xoay sao cho chỗ khối tự vẽ
+    (box trong library.json) trùng khung đã đặt. Không có khung / hiệu ứng toàn khung: '' (HTML như cũ)."""
+    meta = block_meta().get(f.block) or {}
+    box, nat = getattr(f, 'box', None), meta.get('box')
+    if box is None or not nat or meta.get('fullframe'):
+        return ''
+    sx, sy = box.w / nat['w'], box.h / nat['h']
+    return (f'position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; '
+            f'transform-origin: {num(nat["x"] * 100)}% {num(nat["y"] * 100)}%; '
+            f'transform: translate({num((box.x - nat["x"]) * 100)}%, {num((box.y - nat["y"]) * 100)}%) '
+            f'rotate({num(box.rot)}deg) scale({num(sx)}, {num(sy)})')
+
+
 def fx_parts(edit, width: int, height: int, warn: Callable[[str], None]) -> tuple[list[str], set[str]]:
     have = installed_blocks()
     markup, used = [], set()
-    for i, f in enumerate(edit.fx):
+    for i in fx_order(edit):
+        f = edit.fx[i]
         if f.block not in have:
             warn(f'Hiệu ứng {f.block} chưa cài trong flowfit/hf, bỏ qua')
             continue
         used.add(f.block)
-        markup.append(f'<div id="fx-{i}" data-composition-id="{esc(f.block)}" '
-                      f'data-composition-src="compositions/{esc(f.block)}.html" data-start="{num(f.t0)}" '
-                      f'data-duration="{num(max(f.t1 - f.t0, 0.1))}" data-track-index="4" data-track-kind="graphics" '
-                      f'data-width="{width}" data-height="{height}" style="z-index: 4"></div>')
+        host = (f'<div id="fx-{i}" data-composition-id="{esc(f.block)}" '
+                f'data-composition-src="compositions/{esc(f.block)}.html" data-start="{num(f.t0)}" '
+                f'data-duration="{num(max(f.t1 - f.t0, 0.1))}" data-track-index="4" data-track-kind="graphics" '
+                f'data-width="{width}" data-height="{height}" style="z-index: 4"></div>')
+        style = fx_box_style(f)
+        markup.append(f'<div id="fxbox-{i}" class="fxbox" style="{style}">{host}</div>' if style else host)
     return markup, used
 
 
@@ -1011,6 +1083,8 @@ def overlay_parts(edit) -> tuple[list[str], list[str]]:
     for i, o in sorted(visible_overlays(edit), key=lambda p: (order.get(p[1].track, 0), p[0])):
         d = max(o.t1 - o.t0, 0.05)
         style = f'left: {num(o.x * 100)}%; top: {num(o.y * 100)}%; width: {num(o.w * 100)}%; opacity: {num(o.opacity)}'
+        if getattr(o, 'rot', 0):  # #154: lớp chồng xoay
+            style += f'; transform: translate(-50%, -50%) rotate({num(o.rot)}deg)'
         common = (f'id="ov-{i}" class="clip ovl" data-start="{num(o.t0)}" data-duration="{num(d)}" '
                   f'data-track-index="{2 + order.get(o.track, 0)}"')
         if o.kind == 'video':

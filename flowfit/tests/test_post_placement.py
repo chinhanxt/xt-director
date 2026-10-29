@@ -1,0 +1,270 @@
+"""#154: khung đặt {x, y, w, h, rot} cho hiệu ứng / chữ / lớp chồng, track hiệu ứng + dòng con trùng giờ, composition
+đặt theo khung (xem trước = bản xuất)."""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import post_edit  # noqa: E402
+import post_hf  # noqa: E402
+import post_render  # noqa: E402
+from test_post_edit import make_app, server  # noqa: E402,F401  (fixture server)
+from test_post_preview_audio import new_edit, ops, silent_clip  # noqa: E402
+from test_post_tracks import bad  # noqa: E402
+from test_post_agent import fakes  # noqa: E402,F401  (fixture: phân tích / agy giả)
+
+FIX = Path(__file__).resolve().parent / 'fixtures'
+needs_cli = pytest.mark.skipif(not post_hf.BIN.exists(), reason='chưa cài HyperFrames ghim riêng (cd flowfit/hf && npm ci)')
+
+
+@pytest.fixture
+def api(server):  # noqa: F811
+    post_render.SPANS.clear()
+    with TestClient(make_app(server)) as client:
+        yield client, server
+
+
+@pytest.fixture
+def clips(tmp_path):
+    paths = [tmp_path / 'a.mp4', tmp_path / 'b.mp4']
+    silent_clip(paths[0], 3.0, 'gray')
+    silent_clip(paths[1], 3.0, 'gray')
+    return paths
+
+
+# --- mô hình + ops ---
+
+def test_fx_update_box_is_saved_out_of_range_is_422_and_undo_restores(api, clips):
+    client, _ = api
+    eid = new_edit(client, clips)
+    e = ops(client, eid, {'op': 'fx.add', 't0': 0.5, 't1': 2.0, 'block': 'fx-circle'})
+    assert 'box' not in e['fx'][0] and e['fx'][0]['track'] == 'fx-1'
+    box = {'x': 0.3, 'y': 0.4, 'w': 0.3, 'h': 0.12, 'rot': 15}
+    e = ops(client, eid, {'op': 'fx.update', 'index': 0, 'box': box})
+    assert e['fx'][0]['box'] == box
+    for wrong in ({'x': 1.2, 'y': 0.4, 'w': 0.3, 'h': 0.1}, {'x': 0.3, 'y': -0.1, 'w': 0.3, 'h': 0.1},
+                  {'x': 0.3, 'y': 0.4, 'w': 0, 'h': 0.1}, {'x': 0.3, 'y': 0.4, 'w': 0.3, 'h': 0.1, 'rot': 400}):
+        r = client.post(f'/api/post/edits/{eid}/ops', json={'ops': [{'op': 'fx.update', 'index': 0, 'box': wrong}]})
+        assert r.status_code == 422, (wrong, r.text)
+    e = ops(client, eid, {'op': 'fx.update', 'index': 0, 'box': {**box, 'x': 0.6}}, {'op': 'undo'})
+    assert e['fx'][0]['box'] == box
+    e = ops(client, eid, {'op': 'text.add', 't0': 0, 't1': 1, 'text': 'Hook', 'pos': 'top'})
+    e = ops(client, eid, {'op': 'text.update', 'index': 0, 'box': {'x': 0.5, 'y': 0.12, 'w': 0.8, 'h': 0.08}})
+    assert e['texts'][0]['box']['y'] == 0.12
+
+
+def test_fx_tracks_add_move_and_remove(api, clips):
+    client, _ = api
+    eid = new_edit(client, clips)
+    e = ops(client, eid, {'op': 'track.add', 'kind': 'fx'},
+            {'op': 'fx.add', 't0': 0, 't1': 1, 'block': 'fx-circle', 'track': 'fx-2'},
+            {'op': 'fx.add', 't0': 0, 't1': 1, 'block': 'fx-arrow'})
+    assert [(t['id'], t['name']) for t in e['tracks'] if t['kind'] == 'fx'] == [('fx-1', 'Hiệu ứng'), ('fx-2', 'Hiệu ứng 2')]
+    assert [f['track'] for f in e['fx']] == ['fx-2', 'fx-1']
+    e = ops(client, eid, {'op': 'fx.update', 'index': 0, 'track': 'fx-1'})
+    assert e['fx'][0]['track'] == 'fx-1'
+    assert 'không phải track hiệu ứng' in bad(client, eid, {'op': 'fx.update', 'index': 0, 'track': 'audio-1'})
+    e = ops(client, eid, {'op': 'fx.update', 'index': 1, 'track': 'fx-2'}, {'op': 'track.remove', 'id': 'fx-2'})
+    assert [f['block'] for f in e['fx']] == ['fx-circle']
+
+
+def test_overlay_box_maps_to_center_width_and_rotation(api, clips, tmp_path):
+    client, _ = api
+    eid = new_edit(client, clips)
+    img = tmp_path / 'tui.png'
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=yellow:s=200x200', '-frames:v', '1',
+                    str(img)], check=True)
+    e = ops(client, eid, {'op': 'overlay.add', 'src': str(img), 't0': 0, 't1': 1},
+            {'op': 'overlay.update', 'index': 0, 'box': {'x': 0.25, 'y': 0.7, 'w': 0.3, 'h': 0.17, 'rot': -10}})
+    o = e['overlays'][0]
+    assert (o['x'], o['y'], o['w'], o['rot']) == (0.25, 0.7, 0.3, -10)
+    doc, _ = post_hf.composition(post_edit.Edit.model_validate(e), 3.0)
+    assert 'transform: translate(-50%, -50%) rotate(-10deg)' in doc
+
+
+def test_old_sound_routes_music_and_sfx_to_separate_tracks(api, clips):
+    """chinhan 29/10: chime CTA đè khối nhạc trên cùng track. Bản dựng mới: nhạc track Nhạc, SFX track Hiệu ứng âm thanh."""
+    client, _ = api
+    eid = new_edit(client, clips)
+    e = ops(client, eid, {'op': 'audio.set', 'music': 'music-calm-loop', 'chime': True},
+            {'op': 'audio.add', 'src': 'bell-ding', 't0': 1.0}, {'op': 'sfx.add', 'id': 'pop-1', 'at': 2.0})
+    assert {s['src']: s['track'] for s in e['sounds']} == {
+        'music-calm-loop': 'audio-1', 'cash-register-cha-ching': 'audio-2', 'bell-ding': 'audio-2', 'pop-1': 'audio-2'}
+
+
+def test_edit_of_143_without_fx_track_gets_one_after_video():
+    e = post_edit.Edit.model_validate({'id': '0123456789', 'tracks': [
+        {'id': 'text-1', 'kind': 'text'}, {'id': 'video', 'kind': 'video'}, {'id': 'audio-1', 'kind': 'audio'}],
+        'fx': [{'t0': 0, 't1': 1, 'block': 'fx-circle'}]})
+    assert [t.id for t in e.tracks] == ['text-1', 'video', 'fx-1', 'audio-1'] and e.fx[0].track == 'fx-1'
+    assert len(post_edit.Edit.model_validate(post_edit.dump(e)).tracks) == 4  # mở lại: không thêm lần hai
+
+
+# --- composition ---
+
+def test_edit_without_box_builds_the_same_html_as_before():
+    """Bản dựng cũ (không box, hiệu ứng không trùng giờ): index.html giống từng byte bản trước #154."""
+    e = post_edit.Edit.model_validate(json.loads((FIX / 'edit-no-box.json').read_text()))
+    doc, _ = post_hf.composition(e, 6.0, 0.5, warn=lambda m: None)
+    assert doc == (FIX / 'composition-no-box.html').read_text()
+
+
+def test_lanes_stack_overlapping_items_and_upper_lane_draws_on_top():
+    assert post_hf.lanes([(0, 0, 10), (1, 2, 4), (2, 3, 5), (3, 4.5, 6)]) == {0: 0, 1: 1, 2: 2, 3: 1}
+    e = post_edit.Edit.model_validate({'id': '0123456789', 'fx': [
+        {'t0': 0, 't1': 10, 'block': 'fx-film-grain'}, {'t0': 2, 't1': 4, 'block': 'fx-circle'},
+        {'t0': 3, 't1': 5, 'block': 'fx-arrow'}]})
+    assert post_hf.fx_order(e) == [2, 1, 0]  # dòng 2 vẽ trước (dưới), dòng 0 vẽ sau cùng (trên)
+    e.tracks.insert(3, post_edit.Track(id='fx-2', kind='fx', name='Hiệu ứng 2'))
+    e.fx[0].track = 'fx-2'  # track hiệu ứng thứ hai nằm dưới track đầu
+    assert post_hf.fx_order(e)[0] == 0
+    e.tracks[3].muted = True
+    assert 0 not in post_hf.fx_order(e)
+
+
+def test_fx_with_box_wraps_block_and_fullframe_ignores_box():
+    e = post_edit.Edit.model_validate({'id': '0123456789', 'fx': [
+        {'t0': 0, 't1': 2, 'block': 'fx-circle', 'box': {'x': 0.3, 'y': 0.4, 'w': 0.3, 'h': 0.111, 'rot': 0}},
+        {'t0': 0, 't1': 2, 'block': 'fx-vignette', 'box': {'x': 0.3, 'y': 0.4, 'w': 0.3, 'h': 0.1}}]})
+    doc, _ = post_hf.composition(e, 3.0)
+    assert '<div id="fxbox-0" class="fxbox"' in doc and 'id="fxbox-1"' not in doc
+    meta = post_hf.block_meta()
+    assert meta['fx-circle']['box'] and meta['fx-vignette']['fullframe'] and meta['fx-circle']['name'] == 'Vòng khoanh'
+    lib = json.loads(post_hf.LIBRARY.read_text())['items']
+    fx = [it for it in lib if it.get('tab') == 'hieu-ung']
+    assert all(bool(it.get('box')) != bool(it.get('fullframe')) for it in fx)  # mỗi hiệu ứng: có chỗ hoặc toàn khung
+
+
+def red_box(png: Path) -> tuple[float, float, float, float]:
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(png), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                         capture_output=True, check=True).stdout
+    img = np.frombuffer(raw, np.uint8).reshape(960, 540, 3).astype(int)
+    ys, xs = np.nonzero((img[..., 0] > 170) & (img[..., 1] < 110) & (img[..., 2] < 140))
+    assert len(xs) > 200, 'không thấy vòng khoanh đỏ'
+    return ((xs.min() + xs.max()) / 2 / 540, (ys.min() + ys.max()) / 2 / 960, (xs.max() - xs.min()) / 540,
+            (ys.max() - ys.min()) / 960)
+
+
+@pytest.mark.slow
+@needs_cli
+def test_draft_render_places_fx_circle_on_its_box(tmp_path, clips):
+    """fx-circle box (x 0.3, y 0.4, w 0.3): vòng đỏ trên khung render nháp đúng chỗ ±2%."""
+    nat = post_hf.block_meta()['fx-circle']['box']
+    box = {'x': 0.3, 'y': 0.4, 'w': 0.3, 'h': round(0.3 * nat['h'] / nat['w'], 4)}
+    e = post_edit.Edit.model_validate({'id': 'abcdef0123', 'clips': [{'src': str(clips[0]), 'in': 0, 'out': 3, 'dur': 3}],
+                                       'fx': [{'t0': 0.2, 't1': 2.8, 'block': 'fx-circle', 'box': box}]})
+    project = post_hf.build(e, clips[0], 3.0, tmp_path / 'hf', scale=post_hf.DRAFT_SCALE, warn=lambda m: None)
+    out = post_hf.render(project, tmp_path / 'nhap.mp4', True, lambda *a: None)
+    png = tmp_path / 'khung.png'
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', '1.5', '-i', str(out), '-frames:v', '1', str(png)], check=True)
+    x, y, w, h = red_box(png)
+    assert abs(x - 0.3) <= 0.02 and abs(y - 0.4) <= 0.02 and abs(w - 0.3) <= 0.02, (x, y, w, h)
+
+
+# --- agent đặt vị trí (skills/post/placement.md) ---
+
+import placement  # noqa: E402
+
+PRODUCT = (200, 300, 130, 160)  # x, y, w, h (px trên khung 360×640): "sản phẩm" cam trên nền xám, tự dựng
+TRUTH = {'x0': 200 / 360, 'y0': 300 / 640, 'x1': 330 / 360, 'y1': 460 / 640}
+
+
+def product_clip(path: Path, seconds: float = 4.0):
+    x, y, w, h = PRODUCT
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i',
+                    f'color=c=gray:s=360x640:r=24:d={seconds},drawbox=x={x}:y={y}:w={w}:h={h}:color=orange:t=fill',
+                    '-f', 'lavfi', '-i', f'sine=frequency=220:sample_rate=48000:duration={seconds}', '-shortest',
+                    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(path)], check=True)
+
+
+def iou(box: dict, b: dict) -> float:
+    a = {'x0': box['x'] - box['w'] / 2, 'x1': box['x'] + box['w'] / 2, 'y0': box['y'] - box['h'] / 2,
+         'y1': box['y'] + box['h'] / 2}
+    ix = max(0.0, min(a['x1'], b['x1']) - max(a['x0'], b['x0']))
+    iy = max(0.0, min(a['y1'], b['y1']) - max(a['y0'], b['y0']))
+    inter = ix * iy
+    area = lambda r: (r['x1'] - r['x0']) * (r['y1'] - r['y0'])  # noqa: E731
+    return inter / (area(a) + area(b) - inter)
+
+
+def test_sentences_are_parsed_into_object_asks_and_moves():
+    assert placement.object_ask('khoanh tròn vào sản phẩm') == ('fx-circle', 'sản phẩm')
+    assert placement.object_ask('khoanh vào cái bikini nha') == ('fx-circle', 'bikini')
+    assert placement.object_ask('mũi tên chỉ vào túi') == ('fx-arrow', 'túi')
+    assert placement.object_ask('khoanh to hơn') is None and placement.object_ask('thêm nhạc vui') is None
+    assert placement.moves('dời chữ lên góc trên phải') == ['top-right']
+    assert placement.moves('to hơn chút') == ['bigger'] and placement.moves('nhỏ lại') == ['smaller']
+    assert placement.moves('dời chữ lên trên') == ['up'] and placement.moves('thêm nhạc') == []
+    b = placement.nudge({'x': 0.5, 'y': 0.5, 'w': 0.3, 'h': 0.1, 'rot': 0}, ['top-right'])
+    assert b['y'] - b['h'] / 2 >= placement.SAFE['top'] - 1e-6 and b['x'] + b['w'] / 2 <= placement.SAFE['right'] + 1e-6
+    low = placement.nudge({'x': 0.5, 'y': 0.5, 'w': 0.3, 'h': 0.1, 'rot': 0}, ['bottom-right'])
+    assert low['x'] + low['w'] / 2 <= placement.SAFE['rail'] + 1e-6  # tránh cột nút TikTok bên phải
+    assert low['y'] + low['h'] / 2 <= placement.SAFE['bottom'] + 1e-6
+
+
+@pytest.fixture
+def agent_api(server, fakes, monkeypatch, tmp_path):  # noqa: F811
+    """Agent với 'model xem ảnh' giả: đọc đúng ảnh khung agent gửi, tìm vùng cam (thay model thật trong test)."""
+    import post_agent
+    seen = []
+
+    async def locate(image, thing, model):
+        raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(image), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                             capture_output=True, check=True).stdout
+        img = np.frombuffer(raw, np.uint8).reshape(640, 360, 3).astype(int)
+        ys, xs = np.nonzero((img[..., 0] > 200) & (img[..., 1] > 100) & (img[..., 1] < 200) & (img[..., 2] < 80))
+        seen.append(thing)
+        return {'x0': xs.min() / 360, 'y0': ys.min() / 640, 'x1': (xs.max() + 1) / 360, 'y1': (ys.max() + 1) / 640}
+
+    monkeypatch.setattr(post_agent, 'locate', locate)
+    monkeypatch.setattr(post_agent, 'PAUSE', 0.01)
+    a = tmp_path / 'sp.mp4'
+    product_clip(a)
+    with TestClient(make_app(server)) as client:
+        r = client.post('/api/post/edits', json={'clips': [{'src': str(a)}]})
+        yield client, server, r.json()['id'], seen
+
+
+def chat(client, server, eid, text, at=None, n=1):
+    from test_post_agent import wait_agent
+    body = {'text': text} if at is None else {'text': text, 'at': at}
+    assert client.post(f'/api/post/edits/{eid}/chat', json=body).status_code == 200
+    wait_agent(server, eid, n)
+    return client.get(f'/api/post/edits/{eid}').json()
+
+
+def test_agent_circles_the_product_from_the_frame_and_moves_text_up(agent_api):
+    client, server, eid, seen = agent_api
+    e = chat(client, server, eid, 'khoanh tròn vào sản phẩm', at=1.0)
+    assert seen == ['sản phẩm']
+    f = e['fx'][0]
+    assert f['block'] == 'fx-circle' and f['t0'] == 1.0 and iou(f['box'], TRUTH) >= 0.4, f
+    (op,) = ops_of(server, eid)
+    assert (op['op'], op['t0'], op['t1'], op['block'], op['box']) == ('fx.add', 1.0, 4.0, 'fx-circle', f['box'])
+    # hiệu ứng đã có: câu chỉ vị trí đổi box, không xem ảnh
+    e = chat(client, server, eid, 'vòng khoanh to hơn', at=1.5, n=2)
+    assert e['fx'][0]['box']['w'] > f['box']['w'] and seen == ['sản phẩm']
+    assert client.post(f'/api/post/edits/{eid}/ops', json={'ops': [
+        {'op': 'text.add', 't0': 0, 't1': 3, 'text': 'Ai dáng nhỏ coi nè', 'pos': 'center'}]}).is_success
+    e = chat(client, server, eid, 'dời chữ lên trên', at=0.5, n=3)
+    assert e['texts'][0]['box']['y'] < placement.TEXT_Y['center']
+
+
+def ops_of(server, eid) -> list[dict]:
+    evs = [json.loads(x) for x in (server.DATA / 'post' / eid / 'events.jsonl').read_text().splitlines()]
+    return [e['data']['op'] for e in evs if e['event'] == 'op' and e['data'].get('by') == 'agent']
+
+
+def test_only_clear_placement_sentences_skip_the_model():
+    for yes in ('dời chữ lên trên', 'vòng khoanh to hơn', 'tem sang góc trên phải', 'chữ hook nhỏ lại chút', 'dời chữ ra giữa'):
+        assert placement.only_placement(yes), yes
+    for no in ('nhạc nhỏ lại', 'to hơn', 'thêm chữ rồi dời lên trên', 'dời chữ lên trên và thêm nhạc', 'phụ đề to hơn'):
+        assert not placement.only_placement(no), no
+    assert placement.object_ask('khoanh vào túi rồi thêm nhạc') is None

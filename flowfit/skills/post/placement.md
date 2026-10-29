@@ -1,0 +1,50 @@
+---
+name: placement
+summary: Đặt vị trí / cỡ / độ xoay cho hiệu ứng, chữ, lớp chồng bằng `box`; khoanh / chỉ vật theo bbox từ model xem ảnh.
+---
+# ĐẶT VỊ TRÍ TRÊN KHUNG 9:16 (#154)
+
+## 1. Khung đặt `box`
+
+- `box = {"x", "y", "w", "h", "rot"}`: tâm (x, y) và cỡ (w, h) theo tỉ lệ khung 0–1 (0,0 = góc trên trái), `rot` độ xoay (−180..180).
+- Gửi bằng `fx.update` / `text.update` / `overlay.update` với `"box": {...}`, hoặc kèm `box` ngay trong `fx.add` / `text.add`.
+- Không ghi `box` = chỗ cũ (khối tự vẽ ở chỗ mặc định, chữ theo `pos`). Lớp chồng: `box` đổi `x`, `y`, `w`, `rot` (cao theo tỉ lệ ảnh).
+- Hiệu ứng toàn khung (`fullframe` trong `library.json`: grain, viền tối, vệt sáng lướt, flash, light leak, khung viền, thanh tiến trình, chia đôi, pháo giấy) không đặt `box`.
+- Hiệu ứng đặt được và chỗ mặc định (`box` trong `library.json`): vòng khoanh, mũi tên, tem giảm giá, đếm ngược, làm nổi chi tiết, lấp lánh.
+
+## 2. Vùng an toàn 9:16 (TikTok / Reels / Shorts)
+
+| Vùng | Giới hạn | Vì sao |
+|---|---|---|
+| Trên | y ≥ 0,08 | thanh trạng thái, tab Following / For You |
+| Dưới | y ≤ 0,80 | tên kênh, mô tả, thanh nhạc |
+| Phải (nửa dưới, y > 0,42) | x ≤ 0,86 | cột nút tim, bình luận, chia sẻ |
+| Trái | x ≥ 0,04 | mép |
+
+- Chữ hook: dải 20–34 % chiều cao (tâm y ≈ 0,27), rộng ≤ 0,86, giữa ngang. "Dời chữ lên trên" giảm `y` nhưng không vượt vùng trên.
+- CTA: trên dải phụ đề (tâm y ≈ 0,57–0,65), không chạm vùng dưới.
+- Nhãn / tem: góc trên phải (y ≈ 0,15–0,35) an toàn hơn góc dưới phải (cột nút).
+
+## 3. Khoanh / chỉ vào vật
+
+1. Lấy khung hình ở mốc đó (giữa hiệu ứng đã có, hoặc mốc đầu phát lúc chinhan nhắn).
+2. Hỏi model xem ảnh trả bbox sát vật `{x0, y0, x1, y1}` (tỉ lệ khung). Không thấy: báo, không đoán.
+3. Đặt `box` theo bbox:
+   - vòng khoanh / làm nổi: tâm bbox, rộng / cao lớn hơn vật 20 % (motion.md mục 2: elip lớn hơn vật 15–25 %);
+   - mũi tên: đầu mũi (góc trên phải của khối) chạm sát góc dưới trái của vật, thân từ vùng trống, giữ cỡ mặc định.
+4. Đã có hiệu ứng cùng loại đang hiện: `fx.update` box; chưa có: `fx.add` 3 s từ mốc đó kèm `box`.
+
+## 4. Câu chỉ vị trí (không cần xem ảnh)
+
+| Câu | Đổi |
+|---|---|
+| "góc trên phải / trái", "góc dưới phải / trái" | dời sát góc đó trong vùng an toàn |
+| "lên trên", "xuống dưới", "sang trái / phải" | dời 0,15 khung theo hướng đó |
+| "giữa" | x = y = 0,5 |
+| "to hơn" / "nhỏ lại" | w, h × 1,25 / ÷ 1,25 |
+
+Mục được nói tới: "chữ / hook / CTA" → chữ đang hiện (hook: chữ hook); "vòng / mũi tên / tem / hiệu ứng" → hiệu ứng đặt được đang hiện; "ảnh / lớp chồng" → lớp chồng. Không nói rõ → hiệu ứng đặt được đang hiện, rồi chữ.
+
+## 5. Trên khung xem trước (người và agent cùng thao tác)
+
+Bấm vào hiệu ứng / chữ / lớp chồng đang hiện → khung chọn có tay cầm (kéo = dời, góc = đổi cỡ giữ tỉ lệ, Shift = tự do, tay cầm tròn trên = xoay); thả tay gửi đúng một `*.update` với `box`. Delete xoá, mũi tên dịch 1 %, hoàn tác như mọi thao tác.

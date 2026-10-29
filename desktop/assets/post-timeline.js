@@ -47,14 +47,52 @@
   }
 
   // #143: hàng timeline theo edit.tracks: chữ → phụ đề → video chồng → video → hiệu ứng → âm thanh (như mockup CapCut)
-  const KIND_ROW = { text: "txt", overlay: "ov", video: "vid", audio: "au" };
-  const DEFAULT_TRACKS = [{ id: "text-1", kind: "text", name: "Chữ" }, { id: "video", kind: "video", name: "Video" }, { id: "audio-1", kind: "audio", name: "Âm thanh" }];
+  const KIND_ROW = { text: "txt", overlay: "ov", video: "vid", audio: "au", fx: "fx" };
+  // #154: như post_edit.default_tracks: hiệu ứng một track riêng, nhạc nền và hiệu ứng âm thanh hai track riêng
+  const DEFAULT_TRACKS = [{ id: "text-1", kind: "text", name: "Chữ" }, { id: "video", kind: "video", name: "Video" }, { id: "fx-1", kind: "fx", name: "Hiệu ứng" },
+    { id: "audio-1", kind: "audio", name: "Nhạc" }, { id: "audio-2", kind: "audio", name: "Hiệu ứng âm thanh" }];
   function rowsOf(edit) {
     const tracks = edit && edit.tracks && edit.tracks.length ? edit.tracks : DEFAULT_TRACKS;
     const of = (kind) => tracks.filter((t) => t.kind === kind).map((t) => ({ k: KIND_ROW[kind], tid: t.id, name: t.name || t.id, t }));
     const ov = of("overlay");
     if (!ov.length && edit && (edit.broll || []).length) ov.push({ k: "ov", name: "B-roll" }); // #92 B-roll phủ khung, chưa có track video chồng
-    return [...of("text"), { k: "cap", name: "Phụ đề" }, ...ov, ...of("video"), { k: "fx", name: "Hiệu ứng" }, ...of("audio")];
+    const fx = of("fx");
+    return [...of("text"), { k: "cap", name: "Phụ đề" }, ...ov, ...of("video"), ...(fx.length ? fx : [{ k: "fx", name: "Hiệu ứng" }]), ...of("audio")];
+  }
+
+  // #154: dòng con của các khối trùng giờ trên cùng một hàng (như CapCut), khớp post_hf.lanes: xếp theo (t0, thứ tự),
+  // khối vào dòng đầu tiên đã trống tới t0. items [{t0, t1}] → {lane: [số dòng của từng khối], n: số dòng}.
+  function lanes(items) {
+    const order = items.map((it, j) => j).sort((a, b) => items[a].t0 - items[b].t0 || a - b);
+    const ends = [];
+    const lane = new Array(items.length).fill(0);
+    for (const j of order) {
+      let k = ends.findIndex((e) => e <= items[j].t0 + EPS);
+      if (k < 0) k = ends.length;
+      ends[k] = items[j].t1;
+      lane[j] = k;
+    }
+    return { lane, n: Math.max(1, ends.length) };
+  }
+
+  // #154: kéo khối xuống hàng trống cuối nhóm → thêm track mới cùng loại rồi chuyển khối sang (như CapCut). id track mới
+  // đặt như post_edit track.add: <kind>-<số lớn nhất + 1>. Track cũ hết khối (không phải track đầu / mặc định) thì gọn đi.
+  const ROW_KIND = { txt: "text", fx: "fx", ov: "overlay", au: "audio" };
+  const KEEP_TRACKS = ["text-1", "fx-1", "audio-1", "audio-2", "overlay-1", "video"];
+  function newTrackId(edit, kind) {
+    const n = Math.max(0, ...((edit && edit.tracks) || []).filter((t) => t.kind === kind && /-\d+$/.test(t.id)).map((t) => Number(t.id.split("-").pop())));
+    return `${kind}-${n + 1}`;
+  }
+  function emptied(edit, k, tid, index) {
+    if (!tid || KEEP_TRACKS.includes(tid)) return false;
+    const key = { txt: "texts", fx: "fx", ov: "overlays", au: "sounds" }[k];
+    return !((edit && edit[key]) || []).some((it, i) => i !== index && it.track === tid);
+  }
+
+  // #154: tên tiếng Việt của khối hiệu ứng / mục tiếng từ library.json (thư viện đã tải), không có thì id thô
+  function libName(items, key, kind) {
+    const it = (items || []).find((x) => (kind === "fx" ? x.tab === "hieu-ung" && x.block === key : x.tab === "am-thanh" && x.preview === key));
+    return it ? it.name : "";
   }
 
   // Khối tiếng trên timeline: {i, tid, t0, t1, in, len, loop}. Nhạc lặp kéo tới hết video; whoosh bám chỗ nối (anchor
@@ -343,7 +381,7 @@
   };
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { FPS, layout, rowsOf, soundBlocks, peakBars, activeAt, intent, manual, cursorPlan, bez, ease, enqueue, waiting, fmt };
+    module.exports = { FPS, layout, rowsOf, lanes, libName, newTrackId, emptied, soundBlocks, peakBars, activeAt, intent, manual, cursorPlan, bez, ease, enqueue, waiting, fmt };
     return;
   }
 
@@ -455,12 +493,14 @@
     st.pps = (Math.max(w, 200) / Math.max(total(), 4)) * st.zoom;
   }
 
-  const block = (k, i, l, w, cls, inner, title) =>
-    `<div class="tc ${cls}${st.sel && st.sel.track === k && st.sel.index === i ? " sel" : ""}" data-k="${k}" data-i="${i}" style="left:${l.toFixed(1)}px;width:${Math.max(w, 6).toFixed(1)}px" title="${escHtml(title)}">${inner}<i class="eg l"></i><i class="eg r"></i></div>`;
+  const block = (k, i, l, w, cls, inner, title, lane) =>
+    `<div class="tc ${cls}${st.sel && st.sel.track === k && st.sel.index === i ? " sel" : ""}" data-k="${k}" data-i="${i}" style="left:${l.toFixed(1)}px;width:${Math.max(w, 6).toFixed(1)}px${lane == null ? "" : `;top:calc(${lane} * var(--lh) + 5px);bottom:auto;height:calc(var(--lh) - 10px)`}" title="${escHtml(title)}">${inner}<i class="eg l"></i><i class="eg r"></i></div>`;
+  const libItems = () => window.PostLibrary?.state?.lib?.items || [];
+  const fxName = (b) => libName(libItems(), b, "fx") || b;
   const rowKey = (r) => r.tid || r.k;
   const trackOf = (tid) => ((st.edit && st.edit.tracks) || []).find((t) => t.id === tid) || null;
   const dbTxt = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(Math.round(v * 10) / 10).toString().replace(".", ",")} dB`;
-  const soundName = (snd) => snd.name || String(snd.src || "").split("/").pop().replace(/^music-/, "").replace(/-/g, " ");
+  const soundName = (snd) => libName(libItems(), snd.src, "au") || snd.name || String(snd.src || "").split("/").pop().replace(/^music-/, "").replace(/-/g, " ");
 
   function paint() {
     const tracks = $("#paTlTracks");
@@ -478,14 +518,17 @@
     const rows = Object.fromEntries(list.map((r) => [rowKey(r), ""]));
     const firstOf = (k) => rowKey(list.find((r) => r.k === k) || { k });
     const into = (tid, k) => (tid && rows[tid] !== undefined ? tid : firstOf(k));
+    // #154: khối chữ / hiệu ứng / video chồng / tiếng gom theo hàng, trùng giờ thì xếp dòng con thay vì đè
+    const stack = {};
+    const put = (key, t0, t1, args) => (stack[key] || (stack[key] = [])).push({ t0, t1, args });
     if (E) {
-      (E.texts || []).forEach((it, i) => (rows[into(it.track, "txt")] += block("txt", i, x(it.t0), x(it.t1 - it.t0), "txt", `<span>${escHtml(it.text)}</span>`, `Chữ · ${fmt(it.t0)}–${fmt(it.t1)} · bấm đúp để sửa`)));
+      (E.texts || []).forEach((it, i) => put(into(it.track, "txt"), it.t0, it.t1, ["txt", i, x(it.t0), x(it.t1 - it.t0), "txt", `<span>${escHtml(it.text)}</span>`, `Chữ · ${fmt(it.t0)}–${fmt(it.t1)} · bấm đúp để sửa`]));
       (E.captions || []).forEach((it, i) => (rows.cap += block("cap", i, x(it.t0), x(it.t1 - it.t0), "cap", `<span>${escHtml(it.text.replace(/\n/g, " "))}</span>`, `${it.text} · ${fmt(it.t0)}–${fmt(it.t1)} · bấm đúp để sửa`)));
-      (E.fx || []).forEach((it, i) => (rows.fx += block("fx", i, x(it.t0), x(it.t1 - it.t0), "fx", `<span>${escHtml(it.block)}</span>`, `Hiệu ứng ${it.block}`)));
+      (E.fx || []).forEach((it, i) => put(into(it.track, "fx"), it.t0, it.t1, ["fx", i, x(it.t0), x(it.t1 - it.t0), "fx", `<span>${escHtml(fxName(it.block))}</span>`, `Hiệu ứng ${fxName(it.block)} · ${fmt(it.t0)}–${fmt(it.t1)}`]));
       (E.overlays || []).forEach((o, i) => {
         const url = clipUrl(o.src);
         const face = url ? (o.kind === "video" ? `<video src="${escHtml(url)}#t=${(o.in || 0).toFixed(2)}" muted preload="metadata"></video>` : `<img src="${escHtml(url)}" alt="" loading="lazy" />`) : "";
-        rows[into(o.track, "ov")] += block("ov", i, x(o.t0), x(o.t1 - o.t0), "ovl", `${face}<span>${escHtml(String(o.src).split("/").pop())}</span>`, `Video chồng · ${fmt(o.t0)}–${fmt(o.t1)}`);
+        put(into(o.track, "ov"), o.t0, o.t1, ["ov", i, x(o.t0), x(o.t1 - o.t0), "ovl", `${face}<span>${escHtml(String(o.src).split("/").pop())}</span>`, `Video chồng · ${fmt(o.t0)}–${fmt(o.t1)}`]);
       });
       layout(E).clips.forEach((c) => {
         const url = clipUrl(c.src);
@@ -504,9 +547,16 @@
         const vol = snd.volume_db || 0;
         const lab = `${ic(music ? "music" : snd.kind === "voice" ? "mic" : "audio-lines")}${escHtml(soundName(snd))}${vol ? ` · ${dbTxt(vol)}` : ""}`;
         const tip = `${music ? "Nhạc" : snd.kind === "voice" ? "Lồng tiếng" : "Hiệu ứng âm thanh"} ${soundName(snd)} · ${fmt(b.t0)}–${fmt(b.t1)} · ${dbTxt(vol)}${snd.anchor === "cuts" ? " · ở mỗi chỗ nối" : snd.anchor === "cta" ? " · sau câu thoại cuối" : ""}`;
-        rows[into(b.tid, "au")] += block("au", b.i, x(b.t0), x(b.len), `snd ${music ? "mus" : "sfx"}${snd.anchor ? " anchored" : ""}`, `<span class="lb">${lab}</span>${peakWave(snd.src, b, x(b.len))}`, tip);
+        put(into(b.tid, "au"), b.t0, b.t1, ["au", b.i, x(b.t0), x(b.len), `snd ${music ? "mus" : "sfx"}${snd.anchor ? " anchored" : ""}`, `<span class="lb">${lab}</span>${peakWave(snd.src, b, x(b.len))}`, tip]);
       });
     }
+    const height = {};
+    for (const [key, items] of Object.entries(stack)) {
+      const L = lanes(items);
+      if (L.n > 1) height[key] = L.n;
+      items.forEach((it, j) => (rows[key] += block(...it.args, L.n > 1 ? L.lane[j] : null)));
+    }
+    const tall = (r) => (height[rowKey(r)] ? ` style="height:calc(${height[rowKey(r)]} * var(--lh))"` : "");
     list.forEach((r) => rows[rowKey(r)] || (rows[rowKey(r)] = `<span class="tr-empty">${ic("plus")}${EMPTY[r.k]}</span>`));
     st.plan.forEach((p) => {
       const key = firstOf(p.track);
@@ -514,9 +564,9 @@
     });
     tracks.innerHTML =
       `<div class="ruler" data-k="ruler">${ruler}</div>` +
-      list.map((r) => `<div class="track${r.t && r.t.muted ? " off" : ""}${r.t && r.t.locked ? " locked" : ""}" data-track="${r.k}"${r.tid ? ` data-tid="${r.tid}"` : ""}>${rows[rowKey(r)]}</div>`).join("") +
+      list.map((r) => `<div class="track${r.t && r.t.muted ? " off" : ""}${r.t && r.t.locked ? " locked" : ""}" data-track="${r.k}"${r.tid ? ` data-tid="${r.tid}"` : ""}${tall(r)}>${rows[rowKey(r)]}</div>`).join("") +
       `<span class="playhead" id="paTlHead"></span><span class="snap hidden" id="paTlSnap"></span><span class="tip-agent hidden" id="paTlTip"></span>`;
-    paintLabels(list);
+    paintLabels(list, tall);
     paintProps();
     $("#btnTlUndo").disabled = !E || st.rev < 1;
     $("#btnTlRedo").disabled = !st.redo.length;
@@ -527,7 +577,7 @@
   }
 
   // Cột tên track (#143): tên, nút tắt tiếng / ẩn, khoá. Track Video chính, Phụ đề, Hiệu ứng không có nút.
-  function paintLabels(list) {
+  function paintLabels(list, tall = () => "") {
     const box = $("#paTlLabels");
     if (!box) return;
     const btns = (r) => {
@@ -537,7 +587,7 @@
       const mute = audio ? (t.muted ? ["volume-x", "Bật tiếng track"] : ["volume-2", "Tắt tiếng track"]) : t.muted ? ["eye-off", "Hiện track"] : ["eye", "Ẩn track"];
       return `<span class="tk-btns"><button class="tk-btn${t.muted ? " on" : ""}" type="button" data-act="mute" title="${mute[1]}">${ic(mute[0])}</button><button class="tk-btn${t.locked ? " on" : ""}" type="button" data-act="lock" title="${t.locked ? "Mở khoá track" : "Khoá track"}">${ic(t.locked ? "lock" : "lock-open")}</button></span>`;
     };
-    box.innerHTML = `<div class="rh"></div>` + list.map((r) => `<div data-track="${r.k}"${r.tid ? ` data-tid="${r.tid}"` : ""} class="${r.t && r.t.muted ? "off" : ""}" title="${escHtml(r.name)}">${ic(ROW_ICON[r.k])}<span class="nm">${escHtml(r.name)}</span>${btns(r)}</div>`).join("");
+    box.innerHTML = `<div class="rh"></div>` + list.map((r) => `<div data-track="${r.k}"${r.tid ? ` data-tid="${r.tid}"` : ""} class="${r.t && r.t.muted ? "off" : ""}" title="${escHtml(r.name)}"${tall(r)}>${ic(ROW_ICON[r.k])}<span class="nm">${escHtml(r.name)}</span>${btns(r)}</div>`).join("");
   }
 
   // Bảng thuộc tính nhỏ của khối đang chọn (#143): khối tiếng → âm lượng, mờ vào / ra, hạ khi có thoại (nhạc), lặp;
@@ -581,6 +631,7 @@
     if (tm) tm.innerHTML = `<b>${fmt(st.t)}</b> / ${fmt(total())}`;
     const tt = $("#paTlTotal");
     if (tt) tt.innerHTML = `<b>${fmt(st.t)}</b> / ${fmt(total())}`;
+    window.PostCanvas?.paint(); // #154: khung chọn trên xem trước theo mốc / bản dựng mới
   }
 
   function el(track, index) {
@@ -1065,12 +1116,25 @@
     target.classList.add("sel");
     $("#btnTlDel").disabled = false;
     paintProps();
+    window.PostCanvas?.paint();
     if (frozen || k === "br") return; // B-roll (#92): chọn để xoá, không kéo
+    let spare = null; // #154: hàng trống cuối nhóm cùng loại, thả vào = thêm hàng mới
+    const addSpare = () => {
+      if (spare || mode !== "move" || !ROW_KIND[k] || !row.dataset.tid) return;
+      const same = [...document.querySelectorAll(`#paTlTracks .track[data-track="${k}"]`)];
+      const labs = [...document.querySelectorAll(`#paTlLabels [data-track="${k}"]`)];
+      same.at(-1).insertAdjacentHTML("afterend", `<div class="track tr-new" data-track="${k}" data-tid="__new"><span class="tr-empty">${ic("plus")}Thả vào đây để thêm hàng mới</span></div>`);
+      labs.at(-1)?.insertAdjacentHTML("afterend", `<div class="tr-new" data-track="${k}">${ic("plus")}<span class="nm">Hàng mới</span></div>`);
+      spare = true;
+      window.lucide?.createIcons?.();
+    };
+    const dropSpare = () => document.querySelectorAll("#paTlTracks .tr-new, #paTlLabels .tr-new").forEach((n) => n.remove());
     const onMove = (ev) => {
       const dx = ev.clientX - x0;
-      const to = k === "au" || k === "txt" || k === "ov" ? rowAt(ev.clientX, ev.clientY, row.dataset.track) : null; // kéo sang track khác cùng loại
-      if (!moved && Math.abs(dx) < 3 && !(to && to !== row)) return;
+      const to = k === "au" || k === "txt" || k === "ov" || k === "fx" ? rowAt(ev.clientX, ev.clientY, row.dataset.track) : null; // kéo sang track khác cùng loại
+      if (!moved && Math.abs(dx) < 3 && Math.abs(ev.clientY - e.clientY) < 3 && !(to && to !== row)) return;
       moved = true;
+      addSpare();
       if (to && to !== target.parentElement && !to.classList.contains("locked")) to.appendChild(target);
       target.classList.add("dragging");
       if (mode === "r") {
@@ -1104,11 +1168,25 @@
       window.removeEventListener("pointerup", onUp);
       target.classList.remove("dragging");
       tip("");
+      const fresh = target.parentElement?.dataset.tid === "__new";
+      dropSpare();
       if (!moved) return;
+      if (ch && fresh) return moveRow(ch, row.dataset.tid, true) || paint();
+      if (ch && ch.tid && ROW_KIND[k] && emptied(st.edit, k, row.dataset.tid, i)) return moveRow(ch, row.dataset.tid, false) || paint();
       if (!ch || !submit(ch)) paint(); // agent bắt đầu diễn giữa lúc kéo: trả khối về chỗ cũ
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+  }
+
+  // #154: khối sang hàng mới (fresh: thêm track trước) và / hoặc gọn track cũ vừa hết khối. Gửi một lô op, false khi khoá.
+  function moveRow(ch, from, fresh) {
+    const kind = ROW_KIND[ch.track];
+    const tid = fresh ? newTrackId(st.edit, kind) : ch.tid;
+    const m = manual(st.edit, { ...ch, tid: undefined });
+    const ops = [...(fresh ? [{ op: "track.add", kind }] : []), { ...m.op, track: tid }];
+    if (emptied(st.edit, ch.track, from, ch.index)) ops.push({ op: "track.remove", id: from });
+    return submit(ops);
   }
 
   // hàng track cùng loại dưới con trỏ (kéo khối sang track khác)
@@ -1392,8 +1470,19 @@
   // thao tác lấy từ thư viện: gửi nối tiếp như sửa tay; agent còn op chờ diễn thì từ chối (false)
   const submitOps = (ops) => Array.isArray(ops) && ops.length > 0 && submit(ops);
 
+  // #154: chọn khối từ khung xem trước (post-canvas.js): timeline sáng đúng khối; null = bỏ chọn
+  function select(sel) {
+    st.sel = sel;
+    document.querySelectorAll("#paTlTracks .tc.sel").forEach((n) => n.classList.remove("sel"));
+    if (sel) el(sel.track, sel.index)?.classList.add("sel");
+    $("#btnTlDel").disabled = !sel;
+    paintProps();
+    window.PostCanvas?.paint();
+  }
+
   window.PostTimeline = {
     load, onOp, onAudio, setPlan, paint: refresh, seek, showFile, x, state: st, hasEdit: () => Boolean(st.edit),
+    select, change: (ch) => submit(ch), locked, removeSel, player, lanes,
     total, layout: () => layout(st.edit), timeAt, trackAt, tidAt, jointNear, hint, submitOps, fmt, snap: (t) => snapT(t, "", -1),
   };
   document.addEventListener("DOMContentLoaded", () => {
