@@ -1,0 +1,721 @@
+"""Khoe đồ nhanh (#214): bảng quyết định ảnh gốc, kiểm khớp mẫu, prompt chuyển động, clip Muse (Node giả), tự ghép,
+Thử lại sau khi ghép, nhận lại job sau khởi động. agy / công cụ ảnh / Node đều giả; một test ghép thật bằng ffmpeg."""
+import asyncio
+import base64
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import agy_session  # noqa: E402
+import image_gen  # noqa: E402
+import showcase as SC  # noqa: E402
+
+FFMPEG = shutil.which('ffmpeg') and shutil.which('ffprobe')
+
+
+def fenced(d) -> str:
+    return '```json\n' + json.dumps(d, ensure_ascii=False) + '\n```'
+
+
+def motion_prompt(k: int, extra: str = '') -> str:
+    return (f'Clip {k}. [0:00-0:02] Starting Pose: she stands exactly as in the image, phone in front of her face. '
+            '[0:02-0:05] Hand Actions: her free hand pinches the puff sleeve and lifts it slightly. '
+            'Body Movement: tiny weight shift from left to right hip, feet planted. '
+            'Dress Interaction: fingers trace the lace trim and the row of pearl buttons. '
+            'Camera Behavior: Static, locked-off, eye-level. No zoom, no pan. '
+            '[0:05-0:08] Ending Pose: back to the starting pose, centered in frame. ' + extra)
+
+
+def clips_reply(ks, bad: int | None = None) -> str:
+    return fenced({'clips': [{'k': k, 'title': f'Clip {k}', 'prompt': 'too short' if k == bad else motion_prompt(k)}
+                             for k in ks]})
+
+
+MASTER = fenced({'prompt': ('Edit the photo (ref-1). KEEP EXACTLY: the same woman, her white puff-sleeve lace blouse and '
+                            'beige pleated midi skirt, the same bedroom background and lighting, full body, vertical 9:16. '
+                            'CHANGE ONLY THE POSE: she holds a modern black smartphone with her right hand directly in front '
+                            'of her face so the phone completely hides her face, left arm relaxed. Both legs straight, '
+                            'feet shoulder-width apart. Do NOT lift a leg, cross the legs, walk, or add any text. '
+                            'Photorealistic smartphone photo, natural indoor light.'), 'summary_vi': 'Sửa tư thế'})
+
+
+class FakeAgy:
+    """Thay agy_session.ask_files: trả lần lượt câu trả lời theo loại lượt (check / master / motion)."""
+
+    def __init__(self):
+        self.replies = {'check': [], 'master': [MASTER], 'motion': []}
+        self.calls = []
+        self.delay = 0.0
+
+    def kind(self, prompt: str) -> str:
+        return 'check' if 'KIỂM ẢNH KHOE ĐỒ' in prompt else 'master' if 'Khung prompt đã chọn' in prompt else 'motion'
+
+    async def __call__(self, prompt, files, model, timeout=None, agent='viewer'):
+        kind = self.kind(prompt)
+        self.calls.append({'kind': kind, 'prompt': prompt, 'files': dict(files), 'model': model, 'agent': agent})
+        await asyncio.sleep(self.delay)
+        queue = self.replies[kind]
+        if not queue:
+            raise SC.AI.DirectorError('agy giả hết câu trả lời')
+        reply = queue.pop(0) if len(queue) > 1 else queue[0]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply(prompt) if callable(reply) else reply
+
+    def of(self, kind):
+        return [c for c in self.calls if c['kind'] == kind]
+
+
+class FakeNode:
+    """Node giả qua httpx.MockTransport: /admin/accounts, /admin/generate (async), /admin/generate/job, /admin/tasks,
+    /admin/status (media_dir), /admin/media/upload. `finish(k)` cho clip k xong (file mp4 có thật trong media)."""
+
+    def __init__(self, media: Path, accounts: int = 3):
+        self.media = media
+        self.accounts = [{'id': f'a{i}', 'status': 'live'} for i in range(accounts)] + [
+            {'id': 'x', 'status': 'die'}, {'id': 'y', 'status': 'active'}]  # chỉ tài khoản live được chia clip
+        self.per_account_max = 0
+        self.bodies, self.jobs, self.tasks, self.uploads = [], {}, [], []
+        self.running_max = 0
+        self.clip_src: Path | None = None
+        self.clip_sec = 8
+        self.times: list[float] = []
+
+    def running(self) -> int:
+        return sum(1 for j in self.jobs.values() if j['status'] == 'running')
+
+    def handler(self, req: httpx.Request) -> httpx.Response:
+        path = req.url.path
+        if path == '/admin/accounts':
+            return httpx.Response(200, json={'accounts': self.accounts})
+        if path == '/admin/status':
+            return httpx.Response(200, json={'ok': True, 'media_dir': str(self.media)})
+        if path == '/admin/generate' and req.method == 'POST':
+            body = json.loads(req.content)
+            self.bodies.append(body)
+            self.times.append(time.monotonic())
+            jid = f'job_{len(self.bodies)}'
+            self.jobs[jid] = {'status': 'running', 'row': body['rowId'], 'name': body['characterImage']['name'],
+                              'result': None, 'error': None}
+            self.jobs[jid]['account'] = body.get('accountId')
+            self.running_max = max(self.running_max, self.running())
+            self.per_account_max = max(self.per_account_max, max(
+                sum(1 for j in self.jobs.values() if j['status'] == 'running' and j['account'] == a) for a in
+                {j['account'] for j in self.jobs.values()}))
+            return httpx.Response(200, json={'ok': True, 'async': True, 'jobId': jid})
+        if path.startswith('/admin/generate/job/'):
+            j = self.jobs.get(path.rsplit('/', 1)[1])
+            if j is None:
+                return httpx.Response(404, json={'ok': False, 'error': 'Job not found'})
+            return httpx.Response(200, json={'ok': True, 'status': j['status'], 'progress': 50 if j['status'] == 'running' else 100,
+                                             'progress_text': 'Đang tạo', 'result': j['result'], 'error': j['error']})
+        if path == '/admin/tasks':
+            return httpx.Response(200, json={'tasks': self.tasks})
+        if path == '/admin/media/upload':
+            name = req.url.params['name']
+            (self.media / name).write_bytes(req.content)
+            self.uploads.append(name)
+            return httpx.Response(200, json={'ok': True, 'name': name, 'url': f'/v1/media/{name}'})
+        return httpx.Response(404)
+
+    def job_of(self, row: str) -> tuple[str, dict]:
+        return [(k, j) for k, j in self.jobs.items() if j['row'] == row][-1]
+
+    def finish(self, row: str, ok: bool = True, error: str = 'Muse hết lượt'):
+        jid, j = self.job_of(row)
+        if ok:
+            name = Path(j['name']).stem + '.mp4'  # Muse đặt tên video theo tên ảnh nhân vật
+            if self.clip_src:
+                shutil.copy(self.clip_src, self.media / name)
+            else:  # clip thật nhỏ, mỗi clip một màu (md5 khác nhau)
+                n = len([x for x in self.jobs.values() if x['status'] == 'done'])
+                tiny_clip(self.media / name, f'0x{(n * 2654435761) % 0xFFFFFF:06x}', self.clip_sec)
+            j.update(status='done', result={'ok': True, 'mode': 'video', 'filename': name,
+                                            'video': {'url': f'/v1/media/{name}', 'filename': name}, 'clips': []})
+        else:
+            j.update(status='error', error=error)
+
+
+class FakeEdits:
+    """Hàm bản dựng giả (post_edit.register): ghi lại clip, thao tác, render; render ra một file nhỏ."""
+
+    def __init__(self, data: Path):
+        self.data, self.created, self.ops, self.renders = data, [], [], []
+
+    def create_edit(self, clips, meta, analyze=True):
+        eid = f'{len(self.created) + 1:010x}'
+        self.created.append({'id': eid, 'clips': clips, 'meta': meta, 'analyze': analyze})
+        return {'id': eid, 'clips': [{'src': c['src'], 'dur': 8.0} for c in clips], 'audio': {'music': ''}, 'sounds': []}
+
+    def apply_ops(self, edit_id, ops, by='showcase', group=''):
+        self.ops.append((edit_id, ops))
+        return {'id': edit_id, 'audio': {'music': ''}, 'sounds': []}
+
+    def start_render(self, edit_id, quality='draft'):
+        self.renders.append((edit_id, quality))
+        out = self.data / 'post' / edit_id / 'render-r1'
+        out.mkdir(parents=True, exist_ok=True)
+        (out / 'hau_ky.mp4').write_bytes(b'final-' + edit_id.encode())
+        job = {'id': 'r1', 'status': 'queued', 'progress': 0}
+
+        async def run():
+            job.update(status='done', file=f'/files/post/{edit_id}/render-r1/hau_ky.mp4', progress=1.0)
+        return job, asyncio.get_running_loop().create_task(run())
+
+
+def tiny_clip(path: Path, color: str, sec: int):
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c={color}:s=32x56:r=8:d={sec}',
+                    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(path)], check=True)
+
+
+def png(path: Path, color: str = 'red'):
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c={color}:s=36x64', '-frames:v', '1',
+                    str(path)], check=True)
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    data = tmp_path / 'data'
+    (data / 'uploads').mkdir(parents=True)
+    media = tmp_path / 'media'
+    media.mkdir()
+    for name, color in (('dressed', 'red'), ('person', 'blue'), ('outfit', 'green'), ('bg', 'white')):
+        png(data / 'uploads' / f'{name}.png', color)
+    agy, node_ = FakeAgy(), FakeNode(media)
+    monkeypatch.setattr(agy_session, 'ask_files', agy)
+    monkeypatch.setattr(image_gen, 'MUSE_URL', 'http://node.test')
+    monkeypatch.setattr(image_gen, 'MUSE_TRANSPORT', httpx.MockTransport(node_.handler))
+    monkeypatch.setattr(SC, 'POLL', 0.01)
+    monkeypatch.setattr(SC, 'SUBMIT_GAP', 0)
+    monkeypatch.setattr(SC, 'SLOTS', SC.Slots())
+    drawn = []
+
+    async def fake_generate_one(prompt, refs, dest):  # công cụ ảnh giả (engine agy) qua image_gen.draw_one
+        drawn.append({'prompt': prompt, 'refs': list(refs)})
+        png(dest, 'yellow')
+        return 1.5
+    monkeypatch.setattr(image_gen, 'generate_one', fake_generate_one)
+    edits = FakeEdits(data)
+
+    def make(edits_impl=None):
+        router = SC.create_router(data, edits_impl or edits)
+        app = FastAPI()
+        app.include_router(router)
+        return router, httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://flowfit')
+    router, client = make()
+    return SimpleNamespace(data=data, media=media, agy=agy, node=node_, edits=edits, client=client, router=router,
+                           drawn=drawn, make=make)
+
+
+async def until(fn, timeout: float = 10):
+    for _ in range(int(timeout / 0.01)):
+        out = fn()
+        if out:
+            return out
+        await asyncio.sleep(0.01)
+    raise AssertionError('chờ quá lâu')
+
+
+def job_file(env, jid) -> dict:
+    return json.loads((env.data / 'showcase' / jid / 'job.json').read_text())
+
+
+async def new_job(env, **kw) -> dict:
+    body = {'inputs': {'dressed': '/files/uploads/dressed.png'}, **kw}
+    r = await env.client.post('/api/showcase/jobs', json=body)
+    assert r.status_code == 200, r.text
+    return r.json()['job']
+
+
+async def ready_job(env, n_total=40, clip_sec=8, **kw) -> dict:
+    """Job đã có ảnh gốc (dùng ảnh khác) + đủ prompt chuyển động."""
+    job = await new_job(env, total=n_total, clip_sec=clip_sec, **kw)
+    r = await env.client.put(f"/api/showcase/jobs/{job['id']}/master", json={'path': '/files/uploads/person.png'})
+    assert r.status_code == 200, r.text
+    for c in job['clips']:
+        r = await env.client.put(f"/api/showcase/jobs/{job['id']}/clips/{c['k']}", json={'prompt': motion_prompt(c['k'])})
+    return r.json()['job']
+
+
+# ─── (1) bảng quyết định ──────────────────────────────────────────────────────
+
+@pytest.mark.parametrize('inputs,bg,check,need,variant', [
+    ({'dressed': 'a'}, 'keep', {'ok': True}, False, None),
+    ({'dressed': 'a'}, 'keep', {'ok': False, 'reason': 'Ảnh chưa cầm điện thoại che mặt, cần tạo ảnh gốc'}, True, 'fix'),
+    ({'dressed': 'a'}, 'phong-ngu', {'ok': True}, True, 'scene'),
+    ({'person': 'p', 'outfits': ['o']}, 'keep', {'ok': None}, True, 'swap'),
+    ({'person': 'p', 'outfits': ['o']}, 'showroom', {'ok': True}, True, 'swap-scene'),
+])
+def test_decision_table_five_rows(inputs, bg, check, need, variant):
+    d = SC.decide({'inputs': inputs, 'background': {'id': bg}, 'check': check})
+    assert (d['need'], d['variant']) == (need, variant)
+    assert d['reason']
+
+
+def test_clip_count_and_skill_files():
+    assert SC.clip_count(40, 8) == 5 and SC.clip_count(10, 10) == 2 and SC.clip_count(80, 5) == 8
+    ids = [b['id'] for b in SC.backgrounds()]
+    assert ids == ['keep', 'phong-ngu', 'phong-thay-do', 'phong-khach', 'cua-go', 'tuong-tron', 'showroom', 'ref']
+    for name in ('variant-fix', 'variant-scene', 'variant-swap', 'variant-swap-scene', 'pose-phone', 'pose-camera',
+                 'pose-b', 'negative'):
+        assert SC.block(name)
+    assert 'store name' in SC.block('negative') and 'STORE_NAME' not in (SC.SKILLS / 'master.md').read_text()
+    for t in ('cam-may', 'tao-dang'):
+        rules = SC.motion_rules({'template': t})
+        assert 'Ending Pose' in rules and 'no zoom, no pan' in rules.lower() and 'silent video' in rules.lower()
+    assert 'face 100% hidden' in SC.motion_rules({'template': 'cam-may'})
+
+
+@pytest.mark.asyncio
+async def test_options_and_job_shape(env):
+    async with env.client:
+        o = (await env.client.get('/api/showcase/options')).json()
+        assert o['default_background'] == 'keep' and o['pick_background'] == 'phong-ngu'
+        assert [p['id'] for p in o['props']] == ['phone', 'camera']
+        assert {k: o['limits'][k] for k in ('clip_min', 'clip_max', 'clips_min', 'clips_max', 'total_min', 'total_max')} \
+            == {'clip_min': 5, 'clip_max': 10, 'clips_min': 2, 'clips_max': 8, 'total_min': 10, 'total_max': 80}
+        assert [j['id'] for j in o['joins']] == ['fade', 'fade-through', 'blur', 'flash', 'light-leak', 'cut']
+        assert [e['id'] for e in o['engines']] == ['agy', 'muse', 'aidancing', 'codex'] and o['default_engine'] == 'agy'
+        job = await new_job(env)
+        assert len(job['clips']) == 5 and job['clip_sec'] == 8 and job['join'] == 'fade' and job['status'] == 'draft'
+        assert job['clips'][0]['row'] == f"showcase-{job['id']}-1"
+        assert job_file(env, job['id'])['id'] == job['id']
+        r = await env.client.post('/api/showcase/jobs', json={'inputs': {'person': '/files/uploads/person.png'}})
+        assert r.status_code == 422
+        r = await env.client.post('/api/showcase/jobs', json={'inputs': {'dressed': '/files/uploads/none.png'}})
+        assert r.status_code == 400
+        listed = (await env.client.get('/api/showcase/jobs')).json()['jobs']
+        assert [j['id'] for j in listed] == [job['id']]
+        assert (await env.client.delete(f"/api/showcase/jobs/{job['id']}")).json() == {'ok': True}
+        assert (await env.client.get(f"/api/showcase/jobs/{job['id']}")).status_code == 404
+
+
+# ─── (2) kiểm khớp mẫu ────────────────────────────────────────────────────────
+
+GOOD_A = {'prop': 'phone', 'face_covered': True, 'full_body': True, 'standing': True, 'facing': 'front', 'background': 'phòng ngủ'}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('template,raw,ok,reason', [
+    ('cam-may', GOOD_A, True, 'khớp mẫu'),
+    ('cam-may', {**GOOD_A, 'prop': 'none', 'face_covered': False}, False, 'Ảnh chưa cầm điện thoại che mặt, cần tạo ảnh gốc'),
+    ('cam-may', {**GOOD_A, 'prop': 'camera'}, False, 'chưa cầm điện thoại'),
+    ('cam-may', {**GOOD_A, 'standing': False}, False, 'chưa đứng thẳng'),
+    ('tao-dang', {**GOOD_A, 'prop': 'none', 'face_covered': False}, True, 'khớp mẫu'),
+    ('tao-dang', {**GOOD_A, 'facing': 'side'}, False, 'chính diện'),
+    ('cam-may', 'error', False, 'Không kiểm được ảnh'),
+])
+async def test_check_match(env, template, raw, ok, reason):
+    env.agy.replies['check'] = [SC.AI.DirectorError('agy lỗi') if raw == 'error' else fenced(raw)]
+    async with env.client:
+        job = await new_job(env, template=template, prop=None if template == 'tao-dang' else 'phone')
+        r = await env.client.post(f"/api/showcase/jobs/{job['id']}/check")
+        assert r.json()['job']['check']['status'] == 'running'
+        done = await until(lambda: (j := job_file(env, job['id']))['check']['status'] == 'done' and j)
+    assert done['check']['ok'] is ok and reason in done['check']['reason']
+    call = env.agy.of('check')[0]
+    assert call['model'] == image_gen.DESCRIBE_MODEL and list(call['files']) == ['input.png']
+    if ok:  # khớp: bỏ qua tạo ảnh, ảnh vào là ảnh gốc
+        assert done['master']['status'] == 'skipped' and done['master']['path'] == '/files/uploads/dressed.png'
+    else:
+        assert done['decision'] == {'need': True, 'variant': 'fix', 'reason': done['check']['reason']}
+
+
+@pytest.mark.asyncio
+async def test_check_timeout_means_not_matching(env, monkeypatch):
+    monkeypatch.setattr(SC, 'CHECK_TIMEOUT', 0.05)
+    env.agy.delay = 1
+    env.agy.replies['check'] = [fenced(GOOD_A)]
+    async with env.client:
+        job = await new_job(env)
+        await env.client.post(f"/api/showcase/jobs/{job['id']}/check")
+        done = await until(lambda: (j := job_file(env, job['id']))['check']['status'] == 'done' and j)
+    assert done['check']['ok'] is False and done['decision']['need'] is True
+
+
+@pytest.mark.asyncio
+async def test_two_images_or_other_background_skip_agy_and_need_master(env):
+    async with env.client:
+        job = await new_job(env, inputs={'person': '/files/uploads/person.png', 'outfits': ['/files/uploads/outfit.png']})
+        r = (await env.client.post(f"/api/showcase/jobs/{job['id']}/check")).json()['job']
+        assert r['decision']['variant'] == 'swap' and env.agy.of('check') == []
+        job2 = await new_job(env, background={'id': 'ref', 'ref': '/files/uploads/bg.png'})
+        assert job2['decision']['variant'] == 'scene'
+
+
+@pytest.mark.asyncio
+async def test_master_prompt_written_by_ai_then_drawn_into_library(env):
+    async with env.client:
+        job = await new_job(env, inputs={'person': '/files/uploads/person.png', 'outfits': ['/files/uploads/outfit.png']},
+                            background={'id': 'phong-ngu'})
+        await env.client.post(f"/api/showcase/jobs/{job['id']}/master/prompt")
+        j = await until(lambda: (j := job_file(env, job['id']))['master']['prompt'] and j)
+        call = env.agy.of('master')[0]
+        assert call['model'] == image_gen.WRITER_MODEL and list(call['files']) == ['ref-1.png', 'ref-2.png']
+        assert 'OUTFIT SWAP' in call['prompt'] and 'sheer white curtains' in call['prompt']  # ghép đồ + phòng ngủ
+        assert '{' not in call['prompt'].split('Khung prompt đã chọn')[1].split('Trả duy nhất')[0]
+        r = await env.client.post(f"/api/showcase/jobs/{job['id']}/master", json={'prompt': 'Edited prompt 9:16'})
+        assert r.json()['job']['master']['status'] == 'drawing'
+        j = await until(lambda: (j := job_file(env, job['id']))['master']['status'] == 'done' and j)
+    assert env.drawn == [{'prompt': 'Edited prompt 9:16', 'refs': ['ref-1.png', 'ref-2.png']}]
+    lib = image_gen.Library(env.data)
+    entry = lib.get(j['master']['image'])
+    assert entry['file'] == j['master']['path'] and entry['aspect'] == '9:16' and entry['engine'] == 'agy'
+
+
+@pytest.mark.asyncio
+async def test_master_engine_error_is_reported(env, monkeypatch):
+    async def refuse(*a, **k):
+        raise image_gen.ImageError('refusal', 'Codex từ chối tạo ảnh này (bộ lọc nội dung).')
+    monkeypatch.setattr(image_gen, 'draw_one', refuse)
+    async with env.client:
+        job = await new_job(env)
+        await env.client.post(f"/api/showcase/jobs/{job['id']}/master", json={'prompt': 'x 9:16', 'engine': 'codex'})
+        j = await until(lambda: (j := job_file(env, job['id']))['master']['status'] == 'error' and j)
+    assert 'Codex' in j['master']['error'] and 'từ chối' in j['master']['error']
+
+
+# ─── (3) chuyển động ──────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_motion_one_call_returns_n_prompts(env):
+    env.agy.replies['motion'] = [clips_reply(range(1, 6))]
+    async with env.client:
+        job = await ready_job(env)
+        await env.client.post(f"/api/showcase/jobs/{job['id']}/motion")
+        j = await until(lambda: (j := job_file(env, job['id']))['motion']['status'] == 'done' and j)
+    assert len(env.agy.of('motion')) == 1
+    assert [c['title'] for c in j['clips']] == [f'Clip {k}' for k in range(1, 6)]
+    assert all('Ending Pose' in c['prompt'] for c in j['clips'])
+    assert list(env.agy.of('motion')[0]['files']) == ['master.png']
+
+
+@pytest.mark.asyncio
+async def test_motion_missing_clip_is_rewritten_once(env):
+    env.agy.replies['motion'] = [clips_reply(range(1, 5)), clips_reply(range(1, 6))]  # thiếu clip 5 → viết lại 1 lần
+    async with env.client:
+        job = await ready_job(env)
+        await env.client.post(f"/api/showcase/jobs/{job['id']}/motion")
+        j = await until(lambda: (j := job_file(env, job['id']))['motion']['status'] == 'done' and j)
+    calls = env.agy.of('motion')
+    assert len(calls) == 2 and 'LẦN TRƯỚC BẠN TRẢ SAI' in calls[1]['prompt']
+    assert j['clips'][4]['title'] == 'Clip 5'
+
+
+@pytest.mark.asyncio
+async def test_motion_falls_back_to_one_clip_each(env):
+    def per_clip(prompt):
+        k = int(prompt.split('viết prompt cho chỉ clip ')[1].split('.')[0].split()[0]) if 'chỉ clip' in prompt else None
+        return clips_reply([k]) if k else clips_reply(range(1, 6), bad=2)
+    env.agy.replies['motion'] = [per_clip]
+    async with env.client:
+        job = await ready_job(env)
+        await env.client.post(f"/api/showcase/jobs/{job['id']}/motion")
+        j = await until(lambda: (j := job_file(env, job['id']))['motion']['status'] == 'done' and j)
+        assert len(env.agy.of('motion')) == 2 + 5  # gộp 2 lần, rồi 5 lượt từng clip
+        await env.client.post(f"/api/showcase/jobs/{job['id']}/motion", json={'k': 3})  # Viết lại clip 3
+        await until(lambda: len(env.agy.of('motion')) == 8 and job_file(env, job['id'])['motion']['status'] == 'done')
+    assert all(c['prompt'] for c in j['clips'])
+
+
+# ─── (4) clip Muse ────────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_clips_send_right_body_parallel_by_accounts_and_retry(env):
+    async with env.client:
+        job = await ready_job(env)
+        jid = job['id']
+        r = await env.client.post(f'/api/showcase/jobs/{jid}/clips')
+        assert all(c['status'] == 'queued' for c in r.json()['job']['clips'])
+        await until(lambda: len(env.node.bodies) == 3)
+        await asyncio.sleep(0.1)
+        assert len(env.node.bodies) == 3 and env.node.running_max == 3  # 3 tài khoản live (1 die, 1 active)
+        assert [x['accountId'] for x in env.node.bodies] == ['a0', 'a1', 'a2']
+        master = (env.data / 'uploads' / 'person.png').read_bytes()
+        b = env.node.bodies[0]
+        assert b['mode'] == 'video' and b['duration'] == '8s' and b['aspectRatio'] == '9:16'
+        assert b['audioMode'] == 'off' and b['museStitch'] is False and b['async'] is True
+        assert b['rowId'] == f'showcase-{jid}-1' and base64.b64decode(b['characterImage']['b64']) == master
+        assert b['characterImage']['mime'] == 'image/png'
+        assert len({x['characterImage']['name'] for x in env.node.bodies}) == 3  # tên riêng: video không ghi đè nhau
+        assert b['prompt'].endswith('\nCamera Behavior: static, locked-off, eye-level, no zoom, no pan.\n'
+                                    'Audio: silent video, no music, no dialogue, no voice.\n'
+                                    'Use the attached image as the exact first frame: same person, same outfit, '
+                                    'same background, same framing. Static camera.')
+        assert 'face 100% hidden' in b['prompt'] and b['prompt'].startswith(motion_prompt(1).strip())
+        env.node.finish(f'showcase-{jid}-1')
+        env.node.finish(f'showcase-{jid}-2', ok=False)
+        await until(lambda: len(env.node.bodies) == 5)
+        assert env.node.running_max == 3 and env.node.per_account_max == 1
+        assert sorted(x['accountId'] for x in env.node.bodies[3:]) == ['a0', 'a1']  # tài khoản vừa rảnh
+        j = await until(lambda: (j := job_file(env, jid))['clips'][1]['status'] == 'error' and j)
+        assert 'Muse hết lượt' in j['clips'][1]['error'] and j['clips'][0]['status'] == 'done'
+        assert j['clips'][0]['file'] == f'khoe-do-{jid}-c1-t1.mp4'
+        await asyncio.sleep(0.1)
+        assert len(env.node.bodies) == 5  # không tự thử lại
+        r = await env.client.post(f'/api/showcase/jobs/{jid}/clips', json={'k': 2})  # Thử lại clip 2
+        assert r.json()['job']['clips'][1]['tries'] == 2
+        await asyncio.sleep(0.1)
+        assert len(env.node.bodies) == 5  # 3 chỗ đang bận (clip 3, 4, 5): clip 2 xếp hàng
+        env.node.finish(f'showcase-{jid}-3')
+        await until(lambda: len(env.node.bodies) == 6)
+        assert env.node.bodies[-1]['rowId'] == f'showcase-{jid}-2'
+        assert env.node.bodies[-1]['characterImage']['name'] == f'khoe-do-{jid}-c2-t2.png'
+        assert env.node.bodies[-1]['accountId'] == 'a2' and env.node.per_account_max == 1
+        env.node.finish(f'showcase-{jid}-4', ok=False, error='Không tải được file video từ Muse.ai: TypeError: Failed to fetch')
+        j = await until(lambda: (j := job_file(env, jid))['clips'][3]['status'] == 'error' and j)
+        assert j['clips'][3]['error'] == 'Muse tạo xong nhưng tải về lỗi, bấm Thử lại'
+        events = (env.data / 'showcase' / jid / 'events.jsonl').read_text()
+        rows = [json.loads(x) for x in events.splitlines()]
+        assert {r['event'] for r in rows} >= {'job', 'clip'} and all(r['data']['job']['id'] == jid for r in rows)
+        done = j['clips'][0]
+        assert (done['width'], done['height'], done['dur']) == (32, 56, 8.0) and done['md5']
+        await env.client.delete(f'/api/showcase/jobs/{jid}')
+
+
+@pytest.mark.asyncio
+async def test_clips_need_master_and_prompts(env):
+    async with env.client:
+        job = await new_job(env)
+        assert (await env.client.post(f"/api/showcase/jobs/{job['id']}/clips")).status_code == 422
+        await env.client.put(f"/api/showcase/jobs/{job['id']}/master", json={'path': '/files/uploads/person.png'})
+        r = await env.client.post(f"/api/showcase/jobs/{job['id']}/clips")
+        assert r.status_code == 422 and 'chưa có prompt' in r.json()['detail']
+
+
+# ─── (5) ghép · (6) Thử lại sau khi ghép ──────────────────────────────────────
+
+async def run_all(env, jid, n):
+    await env.client.post(f'/api/showcase/jobs/{jid}/clips')
+    for k in range(1, n + 1):
+        await until(lambda: any(j['row'] == f'showcase-{jid}-{k}' for j in env.node.jobs.values()))
+        env.node.finish(f'showcase-{jid}-{k}')
+
+
+@pytest.mark.asyncio
+async def test_all_clips_done_auto_assembles_then_retry_makes_new_edit(env):
+    async with env.client:
+        job = await ready_job(env, n_total=24, clip_sec=8)  # 3 clip
+        jid = job['id']
+        await run_all(env, jid, 3)
+        j = await until(lambda: (j := job_file(env, jid))['assemble']['status'] == 'done' and j)
+        [created] = env.edits.created
+        assert [c['src'] for c in created['clips']] == [str(env.media / f'khoe-do-{jid}-c{k}-t1.mp4') for k in (1, 2, 3)]
+        assert created['meta']['source'] == 'showcase' and created['meta']['job'] == jid and created['analyze'] is False
+        assert env.edits.ops == [(created['id'], [{'op': 'join.set', 'index': 0, 'type': 'fade', 'dur': 0.3},
+                                                  {'op': 'join.set', 'index': 1, 'type': 'fade', 'dur': 0.3}])]
+        assert env.edits.renders == [(created['id'], 'final')]
+        [name] = env.node.uploads
+        assert name.startswith('khoe-do-') and (env.media / name).read_bytes() == b'final-' + created['id'].encode()
+        a = j['assemble']
+        assert a['file'] == name and a['edit_id'] == created['id'] and a['export'].startswith('/files/post/')
+        assert [c['dur'] for c in j['clips']] == [8.0, 8.0, 8.0]
+        # (6) Thử lại clip 2 sau khi đã ghép: bản dựng mới + file mới, bản cũ giữ
+        await env.client.post(f'/api/showcase/jobs/{jid}/clips', json={'k': 2})
+        await until(lambda: len(env.node.bodies) == 4)
+        env.node.finish(f'showcase-{jid}-2')
+        j = await until(lambda: (j := job_file(env, jid))['assemble']['status'] == 'done'
+                        and len(env.edits.created) == 2 and j)
+        assert env.edits.created[1]['clips'][1]['src'].endswith(f'c2-t2.mp4')
+        assert j['assemble']['edit_id'] == env.edits.created[1]['id']
+        assert j['assemble']['history'][0]['edit_id'] == created['id'] and j['assemble']['history'][0]['file'] == name
+        assert len(env.node.uploads) == 2 and (env.media / name).exists()
+        r = await env.client.post(f'/api/showcase/jobs/{jid}/assemble')  # ghép lại bằng tay
+        assert r.status_code == 200
+        await until(lambda: len(env.edits.created) == 3 and job_file(env, jid)['assemble']['status'] == 'done')
+
+
+@pytest.mark.asyncio
+async def test_chosen_hf_join_used_everywhere_with_0_3(env):
+    async with env.client:
+        env.node.clip_sec = 10
+        job = await ready_job(env, n_total=20, clip_sec=10, join='blur')
+        await run_all(env, job['id'], 2)
+        await until(lambda: job_file(env, job['id'])['assemble']['status'] == 'done')
+    assert env.edits.ops[0][1] == [{'op': 'join.set', 'index': 0, 'type': 'blur', 'dur': 0.3}]
+
+
+def test_only_showcase_edit_is_exempt_from_no_three_in_a_row():
+    import post_edit
+    clips = [post_edit.Clip(src=f'/c{k}.mp4', out=8, dur=8) for k in range(5)]
+    joins = [post_edit.Join(type='cut') for _ in range(4)]
+    ops = [post_edit.JoinSet(op='join.set', index=i, type='fade', dur=0.3) for i in range(4)]
+    for source, ok in (('showcase', True), ('', False), ('agent', False)):
+        e = post_edit.Edit(id='0123456789', clips=clips, joins=joins, meta={'source': source} if source else {})
+        try:
+            for op in ops:
+                e = post_edit.apply(e, op)
+        except post_edit.OpError as exc:
+            assert not ok and 'lặp quá 2 lần' in str(exc)
+        else:
+            assert ok and [j.type for j in e.joins] == ['fade'] * 4 and all(j.dur == 0.3 for j in e.joins)
+
+
+# ─── (7) khởi động lại ────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_resume_follows_running_clips_and_marks_lost(env):
+    async with env.client:
+        job = await ready_job(env, n_total=24, clip_sec=8)
+    jid = job['id']
+    j = job_file(env, jid)
+    now = __import__('time').time()
+    j['clips'][0].update(status='running', muse_job='job_alive', started=now, tries=1)  # Node còn job
+    j['clips'][1].update(status='running', muse_job='job_gone', started=now, tries=1)  # Node mất job, task còn
+    j['clips'][2].update(status='running', muse_job='job_lost', started=now, tries=1)  # mất hẳn
+    j['master'].update(status='drawing')
+    (env.data / 'showcase' / jid / 'job.json').write_text(json.dumps(j))
+    env.node.jobs['job_alive'] = {'status': 'running', 'row': f'showcase-{jid}-1', 'name': 'a.png', 'result': None,
+                                  'error': None}
+    env.node.tasks = [{'row_id': f'showcase-{jid}-2', 'status': 'succeeded', 'created_at': now + 1,
+                       'result': {'video': {'url': '/v1/media/b.mp4', 'filename': 'b.mp4'}}},
+                      {'row_id': f'showcase-{jid}-3', 'status': 'succeeded', 'created_at': now - 1000,  # task cũ hơn lần chạy
+                       'result': {'video': {'filename': 'old.mp4'}}}]
+    tiny_clip(env.media / 'b.mp4', 'purple', 8)
+    router, client = env.make()  # FlowFit mới: router mới đọc lại từ đĩa
+    async with client:
+        await router.resume()
+        j = await until(lambda: (j := job_file(env, jid))['clips'][2]['status'] == 'error'
+                        and j['clips'][1]['status'] == 'done' and j)
+        assert j['clips'][1]['file'] == 'b.mp4' and j['clips'][2]['error'] == SC.LOST
+        assert j['clips'][0]['status'] == 'running' and j['master']['status'] == 'error'
+        env.node.finish(f'showcase-{jid}-1')
+        await until(lambda: job_file(env, jid)['clips'][0]['status'] == 'done')
+        r = (await client.get(f'/api/showcase/jobs/{jid}')).json()['job']
+        assert r['clips'][0]['file'] == 'a.mp4'
+
+
+def test_server_mounts_showcase(monkeypatch, tmp_path):
+    monkeypatch.setenv('KOL_DATA_DIR', str(tmp_path / 'data'))
+    monkeypatch.syspath_prepend(str(ROOT))
+    spec = importlib.util.spec_from_file_location('flowfit_server_showcase_test', ROOT / 'server.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    paths = {getattr(r, 'path', '') for r in module.app.routes} | {
+        getattr(x, 'path', '') for r in module.app.routes for x in getattr(getattr(r, 'original_router', None) or r, 'routes', [])}
+    assert {'/api/showcase/options', '/api/showcase/jobs/{jid}/stream', '/api/showcase/jobs/{jid}/clips/{k}'} <= paths
+    assert callable(module.post.edits.create_edit) and callable(module.post.edits.apply_ops)
+
+
+# ─── ghép thật bằng ffmpeg (5 clip 2 s) ───────────────────────────────────────
+
+def colour_clip(path: Path, color: str, audio: bool):
+    args = ['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c={color}:s=270x480:r=24:d=2']
+    if audio:
+        args += ['-f', 'lavfi', '-i', 'sine=f=440:d=2', '-shortest']
+    subprocess.run([*args, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', *(['-c:a', 'aac'] if audio else []), str(path)],
+                   check=True)
+
+
+@pytest.mark.skipif(not FFMPEG, reason='cần ffmpeg')
+@pytest.mark.asyncio
+async def test_real_assemble_fade_silent_1080x1920(env):
+    # 5 clip 2 s, 4 chỗ nối hòa tan 0,3 s (bản dựng showcase miễn luật không lặp 3 lần)
+    import post_render
+    real = post_render.create_router(env.data, lambda *a: (_ for _ in ()).throw(RuntimeError('không dùng')),
+                                     SC.probe, lambda p: '/files/' + str(Path(p).relative_to(env.data)),
+                                     lambda u: env.data / u.removeprefix('/files/')).edits
+    router, client = env.make(real)
+    async with client:
+        job = await ready_job(env, n_total=10, clip_sec=5)  # 2 clip theo số; sửa thành 5 clip 2 s bên dưới
+        jid = job['id']
+        j = job_file(env, jid)
+        names = []
+        for k, color in enumerate(('red', 'green', 'blue', 'yellow', 'white'), 1):
+            name = f'c{k}.mp4'
+            colour_clip(env.media / name, color, audio=k == 2)  # clip 2 có tiếng: phải bị tắt
+            names.append(name)
+        j['clips'] = [{**j['clips'][0], 'k': k, 'row': f'showcase-{jid}-{k}', 'status': 'done', 'file': n}
+                      for k, n in enumerate(names, 1)]
+        (env.data / 'showcase' / jid / 'job.json').write_text(json.dumps(j))
+        router2, client2 = env.make(real)
+        async with client2:
+            await router2.resume()
+            j = await until(lambda: (j := job_file(env, jid))['assemble']['status'] in ('done', 'error') and j, 180)
+    assert j['assemble']['status'] == 'done', j['assemble']
+    out = env.media / j['assemble']['file']
+    probe = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,width,height',
+                                       '-show_entries', 'format=duration', '-of', 'json', str(out)],
+                                      capture_output=True, text=True, check=True).stdout)
+    video = [s for s in probe['streams'] if s['codec_type'] == 'video'][0]
+    assert (video['width'], video['height']) == (1080, 1920)
+    assert abs(float(probe['format']['duration']) - (5 * 2 - 4 * 0.3)) < 0.25  # 8,8 s
+    if any(s['codec_type'] == 'audio' for s in probe['streams']):  # Hậu kỳ luôn có track tiếng: phải im lặng
+        vol = subprocess.run(['ffmpeg', '-v', 'info', '-i', str(out), '-af', 'volumedetect', '-f', 'null', '-'],
+                             capture_output=True, text=True).stderr
+        assert 'max_volume: -91' in vol or 'max_volume: -inf' in vol, vol[-300:]
+    receipt = env.data / j['assemble']['export'].removeprefix('/files/')
+    assert (receipt.parent / 'receipt.json').is_file()  # biên nhận Xuất: Đăng bài thấy video
+
+
+# ─── tùy chọn gửi kèm · kiểm file clip · giãn lượt gửi ────────────────────────
+
+@pytest.mark.asyncio
+async def test_options_sent_with_check_and_motion_update_job(env):
+    env.agy.replies['check'] = [fenced(GOOD_A)]
+    env.agy.replies['motion'] = [clips_reply(range(1, 4))]
+    async with env.client:
+        job = await new_job(env)
+        r = await env.client.post(f"/api/showcase/jobs/{job['id']}/check",
+                                  json={'template': 'tao-dang', 'total': 30, 'clip_sec': 10, 'join': 'cut'})
+        j = r.json()['job']
+        assert (j['template'], j['total'], j['clip_sec'], j['join'], len(j['clips'])) == ('tao-dang', 30, 10, 'cut', 3)
+        j = await until(lambda: (j := job_file(env, job['id']))['check']['status'] == 'done' and j)
+        assert j['master']['status'] == 'skipped'
+        r = await env.client.post(f"/api/showcase/jobs/{job['id']}/master/prompt",
+                                  json={'background': {'id': 'phong-khach'}})
+        j = r.json()['job']
+        assert j['background']['id'] == 'phong-khach' and j['decision']['variant'] == 'scene'
+        assert j['master']['status'] == 'writing' and j['check']['status'] == 'idle'
+        await until(lambda: job_file(env, job['id'])['master']['status'] == 'idle')
+        await env.client.put(f"/api/showcase/jobs/{job['id']}/master", json={'path': '/files/uploads/person.png'})
+        r = await env.client.post(f"/api/showcase/jobs/{job['id']}/motion", json={'clip_sec': 10, 'total': 30})
+        assert r.status_code == 200, r.text
+        await until(lambda: job_file(env, job['id'])['motion']['status'] == 'done')
+        bad = await env.client.post(f"/api/showcase/jobs/{job['id']}/check", json={'inputs': {'dressed': '/x.png'}})
+        assert bad.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_broken_or_duplicate_clip_file_is_an_error(env, monkeypatch):
+    async with env.client:
+        job = await ready_job(env, n_total=24, clip_sec=8)
+        jid = job['id']
+        await env.client.post(f'/api/showcase/jobs/{jid}/clips')
+        await until(lambda: len(env.node.bodies) == 3)
+        env.node.finish(f'showcase-{jid}-1')
+        await until(lambda: job_file(env, jid)['clips'][0]['status'] == 'done')
+        env.node.clip_src = env.media / f'khoe-do-{jid}-c1-t1.mp4'  # Muse trả file trùng hệt clip 1
+        env.node.finish(f'showcase-{jid}-2')
+        _, j3 = env.node.job_of(f'showcase-{jid}-3')
+        env.node.clip_src = None
+        (env.media / 'broken.mp4').write_bytes(b'\x00\x00\x00\x18ftypmp42' + b'\x17' * 4000)  # không giải mã được
+        j3.update(status='done', result={'video': {'filename': 'broken.mp4'}})
+        j = await until(lambda: (j := job_file(env, jid))['clips'][1]['status'] == 'error'
+                        and j['clips'][2]['status'] == 'error' and j)
+    assert j['clips'][1]['error'] == SC.BAD_FILE and 'trùng' in j['clips'][1]['error_detail']
+    assert j['clips'][2]['error'] == SC.BAD_FILE
+    assert j['assemble']['status'] == 'idle' and env.edits.created == []
+
+
+@pytest.mark.asyncio
+async def test_submissions_are_staggered(env, monkeypatch):
+    monkeypatch.setattr(SC, 'SUBMIT_GAP', 0.3)
+    async with env.client:
+        job = await ready_job(env, n_total=24, clip_sec=8)
+        await env.client.post(f"/api/showcase/jobs/{job['id']}/clips")
+        await until(lambda: len(env.node.bodies) == 3)
+        gaps = [b - a for a, b in zip(env.node.times, env.node.times[1:])]
+        assert all(g >= 0.28 for g in gaps), gaps
+        await env.client.delete(f"/api/showcase/jobs/{job['id']}")
