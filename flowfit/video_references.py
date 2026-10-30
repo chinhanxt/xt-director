@@ -139,8 +139,13 @@ async def command(*args, timeout=90):
         raise
 
 
+# #173 đo thật 30/10 (video mẫu tự dựng 30 s, 6 shot): flash-low AI 16,7 s / cả lượt 29,9 s; flash-medium 41,7 s / 55,7 s;
+# kết quả skill như nhau (6 shot, 119 BPM, chữ, flash) → mặc định flash-low, lỗi thì lượt 2 dùng model đầu của AGY_MODELS
+REFERENCE_MODEL = 'gemini-3.8-flash-low'
+
+
 def reference_model():
-    return os.environ.get('AGYXT_REFERENCE_MODEL') or os.environ.get('AGYXT_POST_MODEL') or AI.AGY_MODELS[0]
+    return os.environ.get('AGYXT_REFERENCE_MODEL') or REFERENCE_MODEL
 
 
 def watching():
@@ -415,7 +420,7 @@ class VideoReferences:
             return await AI.run_agy(prompt, files, model, timeout=timeout, receipt_path=folder / 'analyzer-process.json')
         started = time.perf_counter()
         data = await AI.ask_json(learn_prompt(evidence, measure, job['focus']), files, check_learned(evidence),
-                                 attempts=2, models=[model], runner=runner)
+                                 attempts=2, models=list(dict.fromkeys([model, AI.AGY_MODELS[0]])), runner=runner)
         job['learn_seconds'] = round(time.perf_counter() - started, 1)
         got = FastLearned.model_validate(data).model_dump()
         by_name = {f['file'][7:10]: f for f in evidence['frames']}
