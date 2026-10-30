@@ -602,6 +602,7 @@
     if (viewName === "accounts") {
       loadAccounts();
       loadAiAccounts();
+      window.CodexProfiles?.show(); // #205: hồ sơ Codex tạo ảnh
     }
     if (viewName === "api") loadAiModels();
     if (viewName === "post") {

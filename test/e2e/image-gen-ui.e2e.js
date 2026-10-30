@@ -50,6 +50,10 @@ function fakeFlowfit(dir) {
   const files = new Map(); // /files/... → đường dẫn file thật
   const lib = [];
   const jobs = new Map(); // id → { events, streams, body }
+  const cx = [
+    ["acc1", "dorothy@x.test", "plus", "ready"], ["acc 6", "huy@x.test", "plus", "ready"], ["acc mua", "mua@x.test", "plus", "ready"],
+    ["acc5", "ket@x.test", "plus", "resting"],
+  ].map(([label, email, plan, status], i) => ({ id: `p${i + 1}`, label, path: `/home/u/.codex_profiles/${label}`, email, plan, status, enabled: true, uses: 0, error: status === "resting" ? "Hồ sơ Codex hết lượt." : "", rest_until: status === "resting" ? Date.now() / 1000 + 3600 : null }));
   const kols = [{ id: "k1", name: "Linh", image: "/files/uploads/kol_linh.jpg", created: 0 }];
   files.set("/files/uploads/kol_linh.jpg", path.join(REF, "model.jpg"));
   let seq = 0;
@@ -133,6 +137,27 @@ function fakeFlowfit(dir) {
         return send(200, { image: `/files/uploads/${name}` });
       }
       if (url === "/api/images/templates") return send(200, TPL);
+      // #205: hồ sơ Codex (FlowFit codex_image.py), không token
+      if (url === "/api/images/codex/profiles" && req.method === "GET") {
+        const ready = cx.filter((p) => p.status === "ready").length;
+        return send(200, { profiles: cx, ready, total: cx.length });
+      }
+      const cxm = url.match(/^\/api\/images\/codex\/profiles\/(\w+)$/);
+      if (cxm && req.method === "PATCH") {
+        const p = cx.find((x) => x.id === cxm[1]);
+        calls.push({ kind: "codex-patch", id: cxm[1], body });
+        Object.assign(p, body, { status: body.enabled ? "ready" : "off" });
+        return send(200, p);
+      }
+      if (url === "/api/images/codex/login" && req.method === "POST") {
+        calls.push({ kind: "codex-login", body });
+        return send(200, { id: "lg1", label: body.label, status: "waiting", url: "https://auth.openai.com/codex/device", code: "AB12-CD34E" });
+      }
+      if (url === "/api/images/codex/login/lg1" && req.method === "DELETE") {
+        calls.push({ kind: "codex-login-cancel" });
+        return send(200, { id: "lg1", status: "cancelled" });
+      }
+      if (url === "/api/images/codex/login/lg1") return send(200, { id: "lg1", label: "acc7", status: "waiting", url: "https://auth.openai.com/codex/device", code: "AB12-CD34E" });
       if (url === "/api/images/warm" && req.method === "POST") {
         calls.push({ kind: "warm" }); // #142: mở tab Tạo ảnh thì mở sẵn phiên agy viết prompt
         return send(200, { ok: true });
@@ -219,7 +244,7 @@ function fakeFlowfit(dir) {
   const failImage = (jid, k, error, quote) => push(jid, "error", { i: k, error: `Ảnh ${k + 1}: ${error}`, kind: "refusal", quote });
   const failJob = (jid, error) => push(jid, "error", { error });
   const done = (jid) => push(jid, "done", { images: lib.filter((x) => x.job === jid).map((x) => x.id), failed: 0 });
-  return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, calls, lib, jobs, addLib, finishImage, failImage, failJob, done, opts, port: srv.address().port })));
+  return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, cx, calls, lib, jobs, addLib, finishImage, failImage, failJob, done, opts, port: srv.address().port })));
 }
 
 async function freePort() {
@@ -426,26 +451,26 @@ async function main() {
 
     await check("#156 nơi tạo AGY / Muse / AIDancing: có số tài khoản, AIDancing chỉ sáng ở Sửa ảnh / Đổi đồ, nhớ lựa chọn", async () => {
       const eng = () => ev(`return [...document.querySelectorAll('#igEngine [data-engine]')].map(b=>b.dataset.engine+(b.disabled?':mờ':'')+(b.classList.contains('is-active')?':chọn':''))`);
-      assert.deepStrictEqual(await eng(), ["agy:chọn", "muse", "aidancing"]);
+      assert.deepStrictEqual(await eng(), ["agy:chọn", "muse", "aidancing", "codex"]);
       assert.match(await ev(`return document.querySelector('#igEngine [data-engine="agy"]').textContent`), /^AGY\d+\/\d+$/);
       await ev(`document.querySelector('#igEngine [data-engine="aidancing"]').click()`);
       assert.strictEqual(await ev(`return localStorage.getItem('embong_img_engine')`), "aidancing");
       // đang chọn AIDancing mà đổi sang mẫu khác: tự về nơi tạo trước đó (AGY), nút AIDancing xám và không bấm được
       await pickTpl("sheet");
-      assert.deepStrictEqual(await eng(), ["agy:chọn", "muse", "aidancing:mờ"]);
+      assert.deepStrictEqual(await eng(), ["agy:chọn", "muse", "aidancing:mờ", "codex"]);
       assert.strictEqual(await ev(`return localStorage.getItem('embong_img_engine')`), "agy");
       assert.strictEqual(await ev(`return document.querySelector('#igEngine [data-engine="aidancing"]').title`), "Chỉ cho Đổi đồ / Sửa ảnh");
       const r = await rect('#igEngine [data-engine="aidancing"]');
       await send("Input.dispatchMouseEvent", { type: "mousePressed", x: r.x, y: r.y, button: "left", clickCount: 1 });
       await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: r.x, y: r.y, button: "left", clickCount: 1 });
       await sleep(100);
-      assert.deepStrictEqual(await eng(), ["agy:chọn", "muse", "aidancing:mờ"], "bấm nút xám không đổi nơi tạo");
+      assert.deepStrictEqual(await eng(), ["agy:chọn", "muse", "aidancing:mờ", "codex"], "bấm nút xám không đổi nơi tạo");
       // trước đó là Muse thì về Muse
       await pickTpl("edit");
       await ev(`document.querySelector('#igEngine [data-engine="muse"]').click()`);
       await ev(`document.querySelector('#igEngine [data-engine="aidancing"]').click()`);
       await pickTpl("look");
-      assert.deepStrictEqual(await eng(), ["agy", "muse:chọn", "aidancing:mờ"]);
+      assert.deepStrictEqual(await eng(), ["agy", "muse:chọn", "aidancing:mờ", "codex"]);
       await ev(`document.querySelector('#igEngine [data-engine="agy"]').click()`);
       assert.strictEqual(await ev(`return localStorage.getItem('embong_img_engine')`), "agy");
       await pickTpl("sheet");
@@ -675,6 +700,50 @@ async function main() {
       assert.strictEqual(f.b, "Tạo lại");
       await ev(`document.querySelector('#igEngine [data-engine="agy"]').click()`);
       await ev(`document.querySelector('#igNum [data-count="2"]').click()`);
+    });
+
+    await check("#205 nút Codex: số hồ sơ sẵn sàng / tổng, nhớ lựa chọn, job gửi engine codex", async () => {
+      assert.match(await ev(`return document.querySelector('#igEngine [data-engine="codex"]').textContent`), /^Codex3\/4$/);
+      await ev(`document.querySelector('#igRunLib [data-run-hide]')?.click(); document.querySelector('#igEngine [data-engine="codex"]').click()`);
+      assert.strictEqual(await ev(`return localStorage.getItem('embong_img_engine')`), "codex");
+      await waitFor(`!window.ImageGen.state.writing && window.ImageGen.state.promptText && !document.querySelector('#igGo').disabled`);
+      await ev(`document.querySelector('#igGo').click()`);
+      await waitFor(`document.querySelectorAll('#igRunLib .pc').length>=1`);
+      assert.strictEqual(calls("job").at(-1).body.engine, "codex");
+      const jid = [...fake.jobs.keys()].at(-1);
+      for (let k = 0; k < calls("job").at(-1).body.count; k++) fake.finishImage(jid, k, path.join(REF, "model.jpg"), [720, 1280], true);
+      fake.done(jid);
+      await waitFor(`/Vừa tạo/.test(document.querySelector('#igRunLib .run-hd')?.textContent||'')`);
+      await ev(`document.querySelector('#igEngine [data-engine="agy"]').click()`);
+    });
+
+    await check("#205 tab Tài khoản: mục Codex hiện hồ sơ (email / gói / trạng thái), tắt / bật, đăng nhập hiện link + mã, Huỷ", async () => {
+      await ev(`document.querySelector('.nav-item[data-view="accounts"]').click()`);
+      await waitFor(`!document.querySelector('#cxBlock').classList.contains('hidden') && document.querySelectorAll('#cxBody tr[data-cx-id]').length===4`);
+      await ev(`document.querySelector('#cxBlock').open=true`);
+      const rows = await ev(`return [...document.querySelectorAll('#cxBody tr[data-cx-id]')].map(r=>[...r.cells].slice(0,4).map(c=>c.textContent.trim()).join('|'))`);
+      assert.strictEqual(rows[0], "acc1|dorothy@x.test|Plus|Sẵn sàng");
+      assert.match(rows[3], /^acc5\|ket@x\.test\|Plus\|Hết lượt đến /);
+      assert.strictEqual(await ev(`return document.querySelector('#cxSumReady').textContent`), "3/4");
+      assert.ok(!(await ev(`return document.querySelector('#cxBlock').textContent`)).match(/token|eyJ/i));
+      await ev(`document.querySelector('#cxBody [data-cx-action="toggle"][data-id="p2"]').click()`);
+      await waitFor(`/Tắt/.test(document.querySelector('#cxBody tr[data-cx-id="p2"]').cells[3].textContent)`);
+      assert.deepStrictEqual(calls("codex-patch").at(-1).body, { enabled: false });
+      await ev(`document.querySelector('#cxBody [data-cx-action="toggle"][data-id="p2"]').click()`);
+      await waitFor(`/Sẵn sàng/.test(document.querySelector('#cxBody tr[data-cx-id="p2"]').cells[3].textContent)`);
+      assert.deepStrictEqual(calls("codex-patch").at(-1).body, { enabled: true });
+      await ev(`document.querySelector('#btnCxLogin').click()`);
+      await waitFor(`document.querySelector('#cxLabel')`);
+      await ev(`document.querySelector('#cxLabel').value='acc7'; document.querySelector('#cxLoginForm').requestSubmit()`);
+      await waitFor(`document.querySelector('#cxLoginCode')?.textContent==='AB12-CD34E'`);
+      assert.deepStrictEqual(calls("codex-login").at(-1).body, { label: "acc7" });
+      assert.strictEqual(await ev(`return document.querySelector('#cxLoginUrl').href`), "https://auth.openai.com/codex/device");
+      await shot("205-tai-khoan-codex.png");
+      await ev(`document.querySelector('#cxLoginCancel').click()`);
+      await waitFor(`document.querySelector('#cxForm').classList.contains('hidden')`);
+      assert.strictEqual(calls("codex-login-cancel").length, 1);
+      await ev(`document.querySelector('.nav-item[data-view="image"]').click()`);
+      await waitFor(`document.querySelector('#view-image').classList.contains('active')`);
     });
 
     await check("Lưu vào KOL và Xóa gọi đúng API; Dừng gọi DELETE /jobs/{id}", async () => {

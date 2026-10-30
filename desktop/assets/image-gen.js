@@ -31,6 +31,7 @@
     { k: "agy", nm: "AGY" },
     { k: "muse", nm: "Muse" },
     { k: "aidancing", nm: "AIDancing" },
+    { k: "codex", nm: "Codex" }, // #205: hồ sơ Codex (gói ChatGPT Plus), xoay vòng
   ];
   const engineBlocked = (engine, tpl) => (engine === "aidancing" && tpl && !tpl.aidancing ? "Chỉ cho Đổi đồ / Sửa ảnh" : "");
   const ASPECTS = ["16:9", "9:16", "1:1", "4:5"];
@@ -187,8 +188,9 @@
     sensitive: false,
     skipCheck: localStorage.getItem(SKIP_CHECK_KEY) === "1",
     engine: ENGINES.some((x) => x.k === localStorage.getItem(ENGINE_KEY)) ? localStorage.getItem(ENGINE_KEY) : "agy",
-    engineBack: ["agy", "muse"].includes(localStorage.getItem(ENGINE_BACK_KEY)) ? localStorage.getItem(ENGINE_BACK_KEY) : "agy",
+    engineBack: ["agy", "muse", "codex"].includes(localStorage.getItem(ENGINE_BACK_KEY)) ? localStorage.getItem(ENGINE_BACK_KEY) : "agy",
     muse: null, // { ready } tài khoản Muse sẵn sàng
+    codex: null, // #205: { ready, total } hồ sơ Codex sẵn sàng
     writeStage: "", // #152: tiến độ AI viết prompt (đang xem ảnh / đang viết)
     writeStarted: 0,
     writeStopped: false,
@@ -555,10 +557,10 @@
     $("#igRatio").innerHTML = ASPECTS.map((r) => `<button class="seg-btn ${r === a ? "is-active" : ""}" data-aspect="${r}">${r}</button>`).join("");
     $("#igNum").innerHTML = [1, 2, 3, 4].map((n) => `<button class="seg-btn ${n === st.count ? "is-active" : ""}" data-count="${n}">${n}</button>`).join("");
     const t = curTpl();
-    const cnt = { agy: st.agy ? `${st.agy.ready}/${st.agy.total}` : "", muse: st.muse ? String(st.muse.ready) : "", aidancing: "" };
+    const cnt = { agy: st.agy ? `${st.agy.ready}/${st.agy.total}` : "", muse: st.muse ? String(st.muse.ready) : "", aidancing: "", codex: st.codex ? `${st.codex.ready}/${st.codex.total}` : "" };
     $("#igEngine").innerHTML = ENGINES.map((x) => {
       const why = engineBlocked(x.k, t);
-      const title = why || { agy: "agy generate_image · số tài khoản sẵn sàng / tổng", muse: "Engine Muse của app (muse-image) · số tài khoản Muse sẵn sàng", aidancing: "Web miễn phí, đổi đồ nhanh (~50 giây)" }[x.k];
+      const title = why || { agy: "agy generate_image · số tài khoản sẵn sàng / tổng", muse: "Engine Muse của app (muse-image) · số tài khoản Muse sẵn sàng", aidancing: "Web miễn phí, đổi đồ nhanh (~50 giây)", codex: "Codex (gói ChatGPT Plus) · số hồ sơ sẵn sàng / tổng · thêm ở tab Tài khoản" }[x.k];
       return `<button class="seg-btn ${x.k === st.engine ? "is-active" : ""}" data-engine="${x.k}" ${why ? "disabled" : ""} title="${esc(title)}">${x.nm}${cnt[x.k] ? `<small>${cnt[x.k]}</small>` : ""}</button>`;
     }).join("");
     const go = $("#igGo");
@@ -1203,6 +1205,12 @@
       st.muse = { ready: ((await api("/admin/accounts")).accounts || []).filter((a) => !bad.includes(a.status)).length };
     } catch {
       st.muse = null;
+    }
+    try {
+      const cx = await api(`${API}/codex/profiles`);
+      st.codex = { ready: cx.ready || 0, total: cx.total || 0 };
+    } catch {
+      st.codex = null;
     }
     renderStats();
     renderOpts();

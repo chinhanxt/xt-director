@@ -39,6 +39,7 @@ from pydantic import BaseModel, Field
 
 import agy_session as S
 import aidancing as AD
+import codex_image as CX
 import director as AI
 from post_edit import Events
 
@@ -172,7 +173,7 @@ class DescribeIn(BaseModel):
 class JobIn(PromptIn):
     prompt: Optional[str] = Field(None, max_length=8000)
     skip_check: bool = False  # công tắc "Bỏ tự kiểm" (#152): không cho model xem lại ảnh sau khi tạo
-    engine: Literal['agy', 'muse', 'aidancing'] = 'agy'  # nơi tạo ảnh (#156); aidancing chỉ mẫu có `aidancing:`
+    engine: Literal['agy', 'muse', 'aidancing', 'codex'] = 'agy'  # nơi tạo ảnh (#156, #205 codex); aidancing chỉ mẫu có `aidancing:`
 
 
 class ToKolIn(BaseModel):
@@ -745,8 +746,9 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
         log.emit('error', {'job': jid, 'error': job['error']})
         return
     muse = body.engine == 'muse'
-    where = {'agy': 'agy', 'muse': 'Muse', 'aidancing': 'AIDancing'}[body.engine]
-    model = {'agy': IMAGE_MODEL, 'muse': MUSE_MODEL, 'aidancing': tpl.get('aidancing')}[body.engine]
+    where = {'agy': 'agy', 'muse': 'Muse', 'aidancing': 'AIDancing', 'codex': 'Codex'}[body.engine]
+    model = {'agy': IMAGE_MODEL, 'muse': MUSE_MODEL, 'aidancing': tpl.get('aidancing'), 'codex': 'codex'}[body.engine]
+    used: dict[Path, str] = {}  # ảnh tạm → hồ sơ Codex đã vẽ (#205)
 
     async def draw(prompt: str, refs: dict[str, Path], out: Path) -> float:
         if muse:
@@ -759,6 +761,16 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
             except AD.AidancingError as exc:
                 raise ImageError(exc.kind, str(exc), exc.quote) from exc
             to_png(raw, out)
+            return done['seconds']
+        if body.engine == 'codex':
+            try:
+                done = await CX.generate(CX.store_for(lib.dir.parent), prompt, refs, job['aspect'], out, to_png,
+                                         lambda p: log.emit('step', {'job': jid, 'phase': 'gen', 'profile': p['label'],
+                                                                     'text': f"Codex · hồ sơ {p['label']}"}))
+            except CX.CodexError as exc:
+                raise ImageError('quota' if exc.kind == 'quota' else exc.kind if exc.kind in ('refusal', 'timeout')
+                                 else 'tool', str(exc), exc.quote) from exc
+            used[out] = done['profile']
             return done['seconds']
         return await generate_one(prompt, refs, out)
 
@@ -773,6 +785,7 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
                 entry = lib.add(out, template=tpl['id'], prompt=prompt, summary_vi=job['summary_vi'],
                                 inputs=record, checks=[], **{'pass': None},
                                 aspect=job['aspect'], job=jid, engine=body.engine,
+                                **({'account': used.pop(out)} if out in used else {}),
                                 model=model, seconds=seconds, attempts=1,
                                 **({'check_skipped': True} if body.skip_check else {'check_pending': True}))
             job['images'].append(entry['id'])
@@ -816,6 +829,7 @@ def create_router(data: Path, add_kol: Callable[[Path, str], dict]) -> APIRouter
     """`add_kol(ảnh, tên)` chép ảnh vào thư viện KOL hiện có của server, trả KOL mới."""
     router = APIRouter(prefix='/api/images')
     lib = Library(data)
+    router.include_router(CX.create_router(data))  # /api/images/codex/* (#205)
     jobs_dir = lib.dir / 'jobs'
     jobs: dict[str, dict] = {}
     logs: dict[str, Events] = {}
