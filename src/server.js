@@ -1310,7 +1310,8 @@ Yêu cầu bắt buộc:
       let progress = job.status === "done" ? 100 : 0;
       let progressText = "";
       if (job.status === "running" && job.rowId) {
-        const activeTask = (this.store.listActiveTasks() || []).find(
+        // Store không có listActiveTasks (gọi là lỗi 500 lúc đang chạy): lấy các task đang chạy từ listTasks
+        const activeTask = (this.store.listTasks(200) || []).filter((t) => t.status === "running").find(
           (t) => t.row_id === job.rowId
         );
         if (activeTask) {
