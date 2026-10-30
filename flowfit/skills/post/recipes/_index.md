@@ -29,14 +29,17 @@ Thứ tự ưu tiên khi mâu thuẫn vẫn như `../_base.md`: tin nhắn mới
 | Video dài hơn khung chinhan chọn / "ngắn lại" | R-pace-fit-length |
 | Không thoại, nhạc là chính, nhiều clip ngắn | R-pace-music-cut |
 | Lookbook có một cú xoay váy đẹp nhất, không lời | R-pace-speed-ramp-twirl |
+| Dựng thô xong, kiểm mạch Hook → Giữa → CTA / video lộn xộn | R-structure-hook-cta |
 
 ### Giữ chân (hook, ngắt nhịp, CTA)
 | Tình huống | Recipe |
 |---|---|
+| Mọi video: kiểm 3 giây đầu (khung 0 động, lời ≤ 0,3 s, chữ trước 0,5 s) | R-hook-3s |
 | Mọi video: chữ hook ở khung 0 | R-hook-text |
 | Khoảnh khắc "wow" nằm ở giữa/cuối, mở đầu chậm | R-hook-result-first |
 | Lời nói tới chi tiết (chất vải, đường may, khoá, kết cấu kem) — người xem cần thấy | R-broll-detail |
 | Jump cut cần che và có hình chi tiết đúng lời | R-broll-detail |
+| Người nói > 6 s liền, cần kế hoạch chèn hình cho cả video | R-broll-plan |
 | Nửa sau có thứ đáng chờ (màu thứ hai, mặt trong) | R-retention-open-loop |
 | Khung cuối gần giống khung đầu, không CTA, muốn lặp liền | R-loop-seamless |
 | Sản phẩm đứng yên đẹp sau cú xoay, cần ngắt nhịp không zoom | R-fx-light-sweep |
@@ -55,6 +58,8 @@ Thứ tự ưu tiên khi mâu thuẫn vẫn như `../_base.md`: tin nhắn mới
 | Chinhan đưa giá/ưu đãi nguyên văn | R-text-price-card |
 | Beat tổng kết 2–3 ý đã có hình chứng minh | R-text-checklist |
 | Không có giá từ chinhan nhưng mẫu sale "cần giá" | không thẻ giá (R-text-price-card mục Không dùng khi) |
+| Chữ nhỏ / chìm / đọc không kịp trên điện thoại | R-text-mobile |
+| Phụ đề lệch tiếng, còn chữ đoạn đã cắt, sau khi đổi cắt / nối | R-caption-sync |
 
 ### Chuyển cảnh
 | Tình huống | Recipe |
@@ -97,9 +102,12 @@ Thứ tự ưu tiên khi mâu thuẫn vẫn như `../_base.md`: tin nhắn mới
 ### Chinhan nói → recipe
 | Chinhan nói | Recipe |
 |---|---|
-| "Chậm quá ở đầu" | R-cut-dead-air, rồi R-hook-text |
+| "Chậm quá ở đầu", "người ta lướt qua" | R-cut-dead-air, rồi R-hook-3s |
 | "Lê thê", "ngắn lại" | R-pace-fit-length |
-| "Nhàm", "đều đều" | R-retention-pattern-interrupt |
+| "Nhàm", "đều đều" | R-retention-pattern-interrupt, R-broll-plan |
+| "Lộn xộn", "không có điểm chốt" | R-structure-hook-cta |
+| "Chữ nhỏ", "khó đọc" | R-text-mobile |
+| "Phụ đề lệch" | R-caption-sync |
 | "Cho thấy chất vải" | R-broll-detail (không có hình → báo cần clip) |
 | "Chuyển cảnh giật" | R-cut-on-action, R-pace-rule-of-six |
 | "Màu sai", "váy không đúng màu" | R-color-product-true |
@@ -142,9 +150,9 @@ Clip có reframe / crop / màu / tốc độ / dừng hình / khử nháy đư�
 ## 4. Danh sách theo nhóm
 
 - **cut:** R-cut-dead-air · R-cut-silence-breath · R-cut-retake · R-cut-on-action · R-cut-jump-reframe · R-cut-j-cut · R-cut-l-cut · R-cut-match-shape
-- **pace:** R-pace-rule-of-six · R-pace-beat-length · R-pace-fit-length · R-pace-music-cut · R-pace-speed-ramp-twirl
-- **retention:** R-hook-text · R-hook-result-first · R-retention-pattern-interrupt · R-broll-detail · R-retention-open-loop · R-loop-seamless · R-fx-light-sweep · R-fx-spotlight · R-cta-gio-hang · R-cta-luu-lai · R-cta-binh-luan
-- **text:** R-text-keyword-caption · R-text-arrow-product · R-text-label-detail · R-text-freeze-label · R-text-price-card · R-text-checklist
+- **pace:** R-structure-hook-cta · R-pace-rule-of-six · R-pace-beat-length · R-pace-fit-length · R-pace-music-cut · R-pace-speed-ramp-twirl
+- **retention:** R-hook-3s · R-hook-text · R-hook-result-first · R-retention-pattern-interrupt · R-broll-detail · R-broll-plan · R-retention-open-loop · R-loop-seamless · R-fx-light-sweep · R-fx-spotlight · R-cta-gio-hang · R-cta-luu-lai · R-cta-binh-luan
+- **text:** R-text-mobile · R-caption-sync · R-text-keyword-caption · R-text-arrow-product · R-text-label-detail · R-text-freeze-label · R-text-price-card · R-text-checklist
 - **transition:** R-trans-chon-kieu · R-trans-split-before-after · R-trans-whip-change · R-trans-outfit-flash · R-trans-iris-reveal
 - **color:** R-color-wb-skin · R-color-product-true · R-color-contrast-soft · R-color-dark-clip · R-color-match-clips
 - **fix:** R-fix-deflicker · R-fix-bad-frames · R-fix-crop-foreign · R-fix-still-frame · R-fix-caption-cover
@@ -155,3 +163,5 @@ Clip có reframe / crop / màu / tốc độ / dừng hình / khử nháy đư�
 - Zoom vào–ra, punch-in theo nhịp, beat zoom, rung máy giả: chinhan không dùng. Thay bằng R-fx-light-sweep, R-text-keyword-caption, R-broll-detail, hoặc một lần R-cut-jump-reframe.
 - Trước/sau trên da, chữ công dụng mỹ phẩm, giá/ưu đãi tự nghĩ: luật trung thực.
 - Chữ bám vật đang di chuyển nhiều, chữ sau lưng người, làm mờ một vùng: cần `track.json`/mặt nạ (`PLAN-hau-ky.md` §5b).
+
+Nguồn tham khảo cho R-hook-3s, R-structure-hook-cta, R-text-mobile, R-caption-sync, R-broll-plan và phần bổ sung ở R-cut-j-cut, R-cut-l-cut, R-color-match-clips, `audio/nhac-duoi-thoai.md` (#176): OpenMontage (https://github.com/calesthio/OpenMontage, `skills/`, AGPLv3), viết lại bằng lời mình cho video bán hàng 9:16 tiếng Việt, không chép nguyên văn.

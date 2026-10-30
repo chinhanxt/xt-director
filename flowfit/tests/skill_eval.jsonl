@@ -103,3 +103,13 @@
 {"text": "mũi tên chỉ vào cái túi", "area": "hau-ky", "expect": ["post/placement"]}
 {"text": "dời chữ lên góc trên phải", "area": "hau-ky", "expect": ["post/placement"]}
 {"text": "vong khoanh to hon chut", "area": "hau-ky", "expect": ["post/placement"]}
+{"text": "3 giây đầu chán quá người ta lướt mất", "area": "hau-ky", "expect": ["post/recipes/R-hook-3s"]}
+{"text": "mo dau cho cuon hon de nguoi xem khong luot qua", "area": "hau-ky", "expect": ["post/recipes/R-hook-3s"]}
+{"text": "video lộn xộn quá, sắp lại cho có mở có chốt", "area": "hau-ky", "expect": ["post/recipes/R-structure-hook-cta"]}
+{"text": "chia bố cục hook giữa cta cho video 30 giây", "area": "hau-ky", "expect": ["post/recipes/R-structure-hook-cta"]}
+{"text": "chữ nhỏ quá xem trên điện thoại không đọc được", "area": "hau-ky", "expect": ["post/recipes/R-text-mobile"]}
+{"text": "chu bi chim vao nen kho doc lam", "area": "hau-ky", "expect": ["post/recipes/R-text-mobile"]}
+{"text": "phụ đề lệch tiếng, hiện trước khi nói", "area": "hau-ky", "expect": ["post/recipes/R-caption-sync"]}
+{"text": "sub chay tre hon loi noi", "area": "hau-ky", "expect": ["post/recipes/R-caption-sync"]}
+{"text": "toàn mặt người nói, chèn thêm cảnh minh hoạ cho đỡ chán", "area": "hau-ky", "expect": ["post/recipes/R-broll-plan"]}
+{"text": "cho mấy hình minh hoạ theo lời nói", "area": "hau-ky", "expect": ["post/recipes/R-broll-plan"]}
