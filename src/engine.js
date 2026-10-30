@@ -133,6 +133,20 @@ const JS_SCROLL_BOTTOM = `
 })()
 `;
 
+// Ảnh Muse vẽ xong chỉ tải khi cuộn tới (khung skeleton, chưa có <img>); cửa sổ Chrome của app rất nhỏ nên
+// ảnh không bao giờ tự tải. Chỉ dùng ở nhánh tạo ẢNH: cuộn các khung đính kèm còn skeleton vào tầm nhìn.
+const JS_WAKE_LAZY_IMAGES = `
+(() => {
+  let n = 0;
+  document.querySelectorAll('[data-testid^="hatch-chat-attachment-presentation-"]').forEach(a => {
+    if (a.querySelector('[data-slot="skeleton"]')) {
+      try { a.scrollIntoView({ block: 'center' }); n += 1; } catch (_) {}
+    }
+  });
+  return n;
+})()
+`;
+
 const JS_GET_ATTACHMENTS = `
 (() => {
   const list = [];
@@ -3193,6 +3207,7 @@ foreach ($p in $procs) {
           }
         }
 
+        if (expect !== "video") await cdp.evaluate(JS_WAKE_LAZY_IMAGES).catch(() => {});
         const atts = (await cdp.evaluate(JS_GET_ATTACHMENTS)) || [];
         const newMatchingAtts = [];
 
