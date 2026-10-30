@@ -268,6 +268,20 @@ async def test_sensitive_mode_uses_director_group_rules_and_rewrites_banned_word
 
 
 @pytest.mark.asyncio
+async def test_sensitive_mode_with_group_none_adds_no_catalog_rule(api):
+    """Tích 18+ mà ảnh không nhạy cảm (AI xếp "none"): không gắn câu cố định catalog / ban ngày vào prompt."""
+    module, client, respond, calls = api
+    good = json.loads(WRITER.removeprefix("```json\n").removesuffix("\n```"))
+    respond("writer", fenced({**good, "sensitive_group": "none"}))
+    async with client:
+        r = await client.post("/api/images/prompt", json={"inputs": FOUR_ROLES, "sensitive": True})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["sensitive_group"] == "none"
+    assert "adult woman in her mid-twenties" not in out["prompt"]
+
+
+@pytest.mark.asyncio
 async def test_jobs_rejects_missing_required_role_in_vietnamese(api):
     module, client, respond, calls = api
     async with client:
