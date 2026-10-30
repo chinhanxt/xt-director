@@ -788,6 +788,9 @@
     } catch (err) {
       st.opts = normOpts(null);
       st.optsError = `FlowFit chưa có Khoe đồ nhanh (${err.message}), đang dùng tùy chọn mặc định`;
+      // FlowFit còn đang bật cùng app: thử lại sau, có danh sách bối cảnh đầy đủ thì vẽ lại
+      clearTimeout(st.optsRetry);
+      st.optsRetry = setTimeout(loadOptions, 3000);
     }
     if (!st.opts.backgrounds.some((b) => b.id === st.set.bg)) st.set.bg = "keep";
     if (!st.opts.joins.some((b) => b.id === st.set.join)) st.set.join = st.opts.joins[0].id;
@@ -808,6 +811,7 @@
       loadHistory();
       return;
     }
+    if (!st.optsLoaded) loadOptions();
     if (st.job && !st.es && !st.poll) connect();
     loadHistory();
   }

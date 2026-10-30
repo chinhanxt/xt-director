@@ -31,6 +31,7 @@ function fakeFlowfit(dir) {
   const streams = new Map(); // id → [res]
   let seq = 0;
   let uploads = 0;
+  let optionsHits = 0;
   const OPTIONS = {
     templates: [{ id: "cam-may", name: "Cầm máy che mặt" }, { id: "tao-dang", name: "Tạo dáng từng góc" }],
     props: [{ id: "phone", name: "Điện thoại" }, { id: "camera", name: "Máy ảnh" }],
@@ -95,7 +96,8 @@ function fakeFlowfit(dir) {
       if (url === "/api/uploads" && req.method === "POST") return send(200, { image: `/files/uploads/u${++uploads}.png` });
       if (url.startsWith("/files/") && url.endsWith(".png")) return res.writeHead(200, { "Content-Type": "image/png" }), res.end(fs.readFileSync(png));
       if (url.startsWith("/files/") && url.endsWith(".mp4")) return res.writeHead(200, { "Content-Type": "video/mp4" }), res.end(fs.readFileSync(mp4));
-      if (url === "/api/showcase/options") return send(200, OPTIONS);
+      // lần đầu lỗi như FlowFit đang bật cùng app: UI phải tự tải lại, đủ danh sách bối cảnh
+      if (url === "/api/showcase/options") return ++optionsHits === 1 ? send(503, { error: { message: "Dịch vụ FlowFit chưa chạy" } }) : send(200, OPTIONS);
       if (url === "/api/showcase/jobs" && req.method === "GET") return send(200, { jobs: [...jobs.values()].reverse() });
       if (url === "/api/showcase/jobs" && req.method === "POST") {
         const id = `sc${++seq}`;
