@@ -105,6 +105,20 @@ async function main() {
   }
   const sample = path.join(dataDir, "video-mau.mp4");
   execFileSync(PY, [path.join(ROOT, "flowfit/tools/make_ref_sample.py"), sample]);
+  // #183 bản cũ (học trước #159 / #173): có analysis + khung, không measure / style_name / poster.jpg
+  const OLD = "0123456789ab";
+  const oldDir = path.join(dataDir, "flowfit", "references", OLD);
+  fs.mkdirSync(path.join(oldDir, "frames"), { recursive: true });
+  fs.copyFileSync(sample, path.join(oldDir, "source.mp4"));
+  execFileSync("ffmpeg", ["-y", "-v", "error", "-ss", "0.3", "-i", sample, "-frames:v", "1", path.join(oldDir, "frames/000.jpg")]);
+  fs.writeFileSync(path.join(oldDir, "job.json"), JSON.stringify({
+    id: OLD, status: "done", created: 1, error: "", start: 0, end: 10.5, focus: "", source_url: null,
+    preview: `/files/references/${OLD}/source.mp4`, model: "cu",
+    analysis: { frames: [{ time: 0.3, file: "frames/000.jpg", reason: "hook" }], observations: [], unknowns: [], transcript: { segments: [] },
+      style: { hook: "Mở bằng cận cảnh sản phẩm (0.0s, không chữ), ngay sau đó cắt sang toàn thân, kèm nhãn 'Áo thun trơn' ở góc trên. Tiếng bắt đầu khoảng 0.8s.",
+        pacing: "Cảnh ngắn, gần như một cú quay liền. Nhịp đều.", camera: "Khung dọc, cố định.",
+        type: "Hai lớp chữ. (1) Nhãn sản phẩm 'Áo thun trơn' ở góc trên trái, chữ trắng trên hộp đen. (2) Phụ đề dưới.", sound: "Có lời thuyết minh." } },
+  }));
   const store = new Store(dataDir);
   fs.mkdirSync(store.mediaDir, { recursive: true });
   const names = ["Clip 1.mp4", "Clip 2.mp4"];
@@ -178,14 +192,14 @@ async function main() {
     });
 
     let id = "";
+    const NEW = `.rf-card:not([data-ref="${OLD}"])`;
     await check("Video mẫu: tải file lên → thẻ có ảnh bìa < 2 s, có 4 bước Tải · Cắt khung · Nghe lời · AI học", async () => {
       await ev(`document.querySelector('.nav-item[data-view="ref"]').click()`);
-      await waitFor(`document.querySelector('#view-ref.active .rf-empty')`);
-      await shot("159-0-trong.png");
+      await waitFor(`document.querySelector('#view-ref.active .rf-card[data-ref="${OLD}"]')`);
       const { result } = await send("Runtime.evaluate", { expression: "document.querySelector('#rfFile')" });
       const t0 = Date.now();
       await send("DOM.setFileInputFiles", { objectId: result.objectId, files: [sample] });
-      const ms = await waitFor(`document.querySelector('.rf-card .rf-poster img')?.naturalWidth > 0`, 5000).catch(async (e) => {
+      const ms = await waitFor(`document.querySelector('${NEW} .rf-poster img')?.naturalWidth > 0`, 5000).catch(async (e) => {
         console.log("# debug busy:", await ev(`return window.RefView.state.busy`), JSON.stringify(await api("GET", "/flowfit/api/references")).slice(0, 300));
         await sleep(5000);
         console.log("# debug busy2:", await ev(`return window.RefView.state.busy`), JSON.stringify(await api("GET", "/flowfit/api/references")).slice(0, 300));
@@ -194,9 +208,9 @@ async function main() {
       });
       notes.push(`ảnh bìa hiện sau ${Date.now() - t0} ms`);
       assert.ok(Date.now() - t0 < 2000, `ảnh bìa ${Date.now() - t0} ms`);
-      const lbl = await ev(`return [...document.querySelectorAll('.rf-card .rf-steplbl span')].map(s=>s.textContent)`);
+      const lbl = await ev(`return [...document.querySelectorAll('${NEW} .rf-steplbl span')].map(s=>s.textContent)`);
       assert.deepStrictEqual(lbl, ["Tải", "Cắt khung", "Nghe lời", "AI học"]);
-      id = await ev(`return document.querySelector('.rf-card').dataset.ref`);
+      id = await ev(`return document.querySelector('${NEW}').dataset.ref`);
       await shot("159-1-dang-hoc.png");
       void ms;
     });
@@ -221,11 +235,11 @@ async function main() {
       assert.ok(moments.every((t) => j.analysis.frames.some((f) => f.time === t)), "khung bằng chứng đúng mốc từng mục");
       assert.ok(j.measure.ocr.some((x) => x.text === "Chất vải mát lạnh" && x.pos === "bottom"), "OCR đọc nhãn tiếng Việt");
       assert.ok(Math.abs(j.measure.shot_count - 6) <= 1 && Math.abs(j.measure.music.bpm - 120) <= 5 && j.measure.flashes.length === 1);
-      await waitFor(`document.querySelector('.rf-card .rf-badge.done')`, 5000);
+      await waitFor(`document.querySelector('${NEW} .rf-badge.done')`, 5000);
     });
 
     await check("trang kết quả: 7 mục có khung hình bằng chứng + dải timeline; Xem skill", async () => {
-      await ev(`document.querySelector('.rf-card').click()`);
+      await ev(`document.querySelector('${NEW}').click()`);
       await waitFor(`document.querySelectorAll('#rfDetail .rf-sec').length===7`, 5000);
       await waitFor(`[...document.querySelectorAll('#rfDetail img')].every(i=>i.complete && i.naturalWidth>0)`, 5000);
       const heads = await ev(`return [...document.querySelectorAll('#rfDetail .rf-sec h3')].map(h=>h.textContent.trim())`);
@@ -266,6 +280,45 @@ async function main() {
       assert.match(e.colors[e.texts.indexOf("hook")], /^#[EF][0-9A-F][CDE]/i, "màu hook vàng như mẫu");
       await sleep(800);
       await shot("159-6-ap-kieu.png");
+    });
+
+    await check("#183 bản cũ: thẻ có ảnh bìa + tên từ AI, nhãn Bản cũ; kết quả không có '?' / '0 s'; panel không tràn ngang", async () => {
+      await ev(`document.querySelector('.nav-item[data-view="ref"]').click()`);
+      const card = `.rf-card[data-ref="${OLD}"]`;
+      await waitFor(`document.querySelector('${card} .rf-poster img')?.naturalWidth > 0`, 8000);
+      assert.strictEqual(await ev(`return document.querySelector('${card} .rf-meta b').textContent`), "Áo thun trơn");
+      assert.match(await ev(`return document.querySelector('${card} .rf-meta').innerText`), /Bản cũ/);
+      await ev(`document.querySelector('${card}').click()`);
+      await waitFor(`document.querySelectorAll('#rfDetail .rf-sec').length===7 && document.querySelector('#rfDetail [data-relearn]')`, 5000);
+      const txt = await ev(`return document.querySelector('#rfDetail').innerText`);
+      assert.ok(!/\?\s*shot|\b0 s\b|0 lần cắt/.test(txt), txt);
+      assert.ok(await ev(`return document.querySelectorAll('#rfDetail .rf-sum').length >= 4`));
+      for (const w of [1440, 1600]) {
+        await send("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: false });
+        await sleep(300);
+        const o = await ev(`const d=document.querySelector('#rfDetail'), v=document.querySelector('#view-ref'), r=d.getBoundingClientRect();
+          return {d: d.scrollWidth - d.clientWidth, v: v.scrollWidth - v.clientWidth, right: r.right, vw: innerWidth}`);
+        assert.ok(o.d <= 0 && o.v <= 0 && o.right <= o.vw, `${w}px tràn ngang: ${JSON.stringify(o)}`);
+        notes.push(`panel ${w}px: scrollWidth-clientWidth ${o.d}, mép phải ${Math.round(o.right)}/${o.vw}`);
+        await shot(`183-ban-cu-${w}.png`);
+      }
+      await ev(`document.querySelector('#rfDetail .rf-more summary')?.click()`);
+      await shot("183-ban-cu-xem-them.png");
+    });
+
+    await check("#183 Học lại bản cũ (agy giả): dùng lại video, xong có số đo + skill, hết nhãn Bản cũ", async () => {
+      const t = Date.now();
+      await ev(`document.querySelector('#rfDetail [data-relearn]').click()`);
+      await waitFor(`document.querySelector('.rf-card[data-ref="${OLD}"] .rf-steps')`, 5000);
+      await shot("183-hoc-lai-dang-chay.png");
+      while (Date.now() - t < 180000 && !["done", "failed"].includes((await api("GET", `/flowfit/api/references/${OLD}`)).status)) await sleep(400);
+      const j = await api("GET", `/flowfit/api/references/${OLD}`);
+      assert.strictEqual(j.status, "done", j.error);
+      assert.ok(!j.legacy && j.measure.shot_count && j.style_id && j.name !== "Video mẫu");
+      notes.push(`Học lại bản cũ: ${Date.now() - t} ms, ${j.measure.shot_count} shot, tên "${j.name}"`);
+      await waitFor(`!document.querySelector('.rf-card[data-ref="${OLD}"] .rf-old') && document.querySelector('#rfDetail [data-use]')`, 8000);
+      await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+      await shot("183-hoc-lai-xong.png");
     });
 
     await check("Xóa video mẫu: thẻ và phong cách biến mất", async () => {

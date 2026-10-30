@@ -13,6 +13,7 @@
   const statusText = (job) =>
     job.status === "done" ? "Đã học" : job.status === "failed" ? "Lỗi" : job.status === "cancelled" ? "Đã hủy" : `${STEPS[stepOf(job)]}…`;
 
+  const nameOf = (j) => j.name || j.style_name || j.title || "Video mẫu";
   const fmt = (x, d = 1) => String(Math.round(x * 10 ** d) / 10 ** d).replace(".", ",");
 
   // khung hình bằng chứng gần mốc t nhất trong analysis.frames (#173: máy đã cắt khung đúng mốc từng mục, measure.moments)
@@ -20,6 +21,15 @@
     const fr = job.analysis?.frames || [];
     if (!fr.length) return job.poster || "";
     return fr.reduce((a, b) => (Math.abs(b.time - t) < Math.abs(a.time - t) ? b : a)).url;
+  }
+
+  // #183 tóm tắt 1 câu in đậm + phần còn lại (thu gọn "Xem thêm"); câu đầu quá dài thì cắt ở ranh giới từ
+  function brief(txt) {
+    const t = String(txt || "").replace(/\s+/g, " ").trim();
+    const m = t.match(/^(.{12,170}?)(?:([.!?…])\s|\s·\s)/);
+    if (m) return { sum: m[1] + (m[2] || ""), more: t.slice(m[0].length).trim() };
+    if (t.length <= 170) return { sum: t, more: "" };
+    return { sum: t.slice(0, t.lastIndexOf(" ", 150)) + "…", more: t };
   }
 
   // 7 mục trang kết quả: số đo máy (measure) + lời AI (analysis.style / skill)
@@ -40,10 +50,10 @@
     return [
       { k: "hook", nm: "Hook 3 s đầu", ic: "zap", t: at.hook ?? start + 0.3,
         txt: sk.formula?.hook || ai.hook || "",
-        tags: [`${m.hook?.cuts ?? 0} lần cắt`, m.hook?.text?.length ? "có chữ" : "không chữ", m.hook?.flash ? "có flash" : ""] },
+        tags: m.hook ? [`${m.hook.cuts ?? 0} lần cắt`, m.hook.text?.length ? "có chữ" : "không chữ", m.hook.flash ? "có flash" : ""] : [] },
       { k: "nhip", nm: "Nhịp cắt", ic: "scissors", t: at.nhip ?? cut,
         txt: sk.formula?.middle || ai.pacing || "",
-        tags: [`${m.shot_count ?? "?"} shot`, `trung bình ${fmt(m.avg_shot ?? 0)} s`, ...(m.shots || []).slice(0, 8).map((s) => `${fmt(s)} s`)] },
+        tags: m.shot_count ? [`${m.shot_count} shot`, m.avg_shot ? `trung bình ${fmt(m.avg_shot)} s` : "", ...(m.shots || []).slice(0, 8).map((s) => `${fmt(s)} s`)] : [] },
       { k: "chu", nm: "Chữ trên hình", ic: "type", t: at.chu ?? (text ? text.t + 0.1 : start + 0.3),
         txt: (sk.text_looks || []).map((x) => `${x.role}: ${x.pos}, ${x.size}, ${x.color}, font gần ${x.font}, ${x.anim}`).join(" · ") || ai.type || "",
         swatch: ocr[0]?.color,
@@ -61,14 +71,14 @@
                          m.color.accent ? `nhấn ${m.color.accent}` : ""] : [] },
       { k: "nhac", nm: "Nhạc · SFX", ic: "music", t: at.nhac ?? start + 1,
         txt: [looks.music, looks.sfx, ai.sound].filter(Boolean).join(" · "),
-        tags: [music.bpm ? `${fmt(music.bpm, 0)} BPM` : "không đo được nhịp",
+        tags: [music.bpm ? `${fmt(music.bpm, 0)} BPM` : m.music ? "không đo được nhịp" : "",
                music.cuts_on_beat ? `${Math.round((music.cuts_on_beat.ratio || 0) * 100)}% chỗ cắt đúng phách` : "",
                p.music ? `gần nhất: ${p.music.replace(/^nhac-/, "")}` : ""] },
-    ].map((s) => ({ ...s, tags: s.tags.filter(Boolean) }));
+    ].map((s) => ({ ...s, ...brief(s.txt), tags: s.tags.filter(Boolean) }));
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { STEPS, stepOf, statusText, sections, frameAt };
+    module.exports = { STEPS, stepOf, statusText, sections, frameAt, brief, nameOf };
     return;
   }
 
@@ -107,10 +117,13 @@
     const bars = STEPS.map((_, i) => `<i class="${i < now ? "ok" : i === now && !bad ? "now" : ""}"></i>`).join("");
     const lbl = STEPS.map((s, i) => `<span class="${i === now && !bad ? "now" : ""}">${s}</span>`).join("");
     const badge = j.status === "done" ? `<span class="rf-badge done">${ic("circle-check")}Đã học</span>` : bad ? `<span class="rf-badge failed">${ic("circle-alert")}${statusText(j)}</span>` : `<span class="rf-badge">${ic("loader-circle")}${statusText(j)}</span>`;
-    return `<div class="rf-card${st.open === j.id ? " on" : ""}" data-ref="${esc(j.id)}" title="${esc(j.title || "")}">` +
+    const m = j.measure;
+    const facts = j.legacy ? `<span class="rf-old">${ic("history")}Bản cũ</span>` :
+      m ? [m.shot_count ? `${m.shot_count} shot` : "", m.music?.bpm ? `${Math.round(m.music.bpm)} BPM` : m.music ? "không nhạc" : ""].filter(Boolean).join(" · ") : "";
+    return `<div class="rf-card${st.open === j.id ? " on" : ""}" data-ref="${esc(j.id)}" title="${esc(nameOf(j))}">` +
       `<div class="rf-poster">${j.poster ? `<img src="${file(j.poster)}" alt="" draggable="false" />` : `<span class="rf-ph">${ic("film")}</span>`}${badge}</div>` +
-      `<div class="rf-meta"><b>${esc(j.style_name || j.title || "Video mẫu")}</b>` +
-      (j.status === "done" ? `<small>${j.measure ? `${j.measure.shot_count} shot · ${j.measure.music?.bpm ? Math.round(j.measure.music.bpm) + " BPM" : "không nhạc"}` : ""}</small>` :
+      `<div class="rf-meta"><b>${esc(nameOf(j))}</b>` +
+      (j.status === "done" ? (facts ? `<small>${facts}</small>` : "") :
         `<div class="rf-steps">${bars}</div><div class="rf-steplbl">${lbl}</div>`) +
       (bad ? `<div class="rf-err">${esc(j.error)}</div><div class="rf-acts"><button class="btn sm" data-retry="${esc(j.id)}">${ic("rotate-ccw")}Thử lại</button><button class="btn sm btn-ghost" data-del="${esc(j.id)}" title="Xóa video mẫu">${ic("trash-2")}</button></div>` : "") +
       `</div></div>`;
@@ -139,11 +152,20 @@
     }
     const style = st.styles[j.id].style;
     const html =
-      `<div class="rf-dh"><h2>${esc(j.style_name || "Video mẫu")}<small>${esc(style?.description || "")}</small></h2><button class="icon-btn" data-close title="Đóng">${ic("x")}</button></div>` +
-      `<div class="rf-dacts"><button class="btn btn-primary" data-use="${esc(j.id)}">${ic("arrow-right")}Dùng trong Hậu kỳ</button><button class="btn" data-skill="${esc(j.id)}">${ic("file-text")}Xem skill</button><button class="btn btn-ghost" data-del="${esc(j.id)}">${ic("trash-2")}Xóa</button></div>` +
+      `<div class="rf-dh"><h2>${esc(nameOf(j))}${style?.description ? `<small>${esc(style.description)}</small>` : ""}</h2><button class="icon-btn" data-close title="Đóng">${ic("x")}</button></div>` +
+      (j.legacy
+        ? `<div class="rf-legacy">${ic("history")}<div><b>Bản cũ, chưa có số đo</b><span>Học lại để đo nhịp cắt, đọc chữ, màu, nhạc theo cách mới. Dùng lại video đã tải.</span></div></div>` +
+          `<div class="rf-dacts"><button class="btn btn-primary" data-relearn="${esc(j.id)}">${ic("rotate-cw")}Học lại</button><button class="btn btn-ghost" data-del="${esc(j.id)}">${ic("trash-2")}Xóa</button></div>`
+        : `<div class="rf-dacts"><button class="btn btn-primary" data-use="${esc(j.id)}">${ic("arrow-right")}Dùng trong Hậu kỳ</button><button class="btn" data-skill="${esc(j.id)}">${ic("file-text")}Xem skill</button><button class="btn btn-ghost" data-del="${esc(j.id)}">${ic("trash-2")}Xóa</button></div>`) +
       (j.timeline ? `<div><img class="rf-tl" src="${file(j.timeline)}" alt="Dải khung hình và sóng âm" /><div class="rf-tlnote">Dải khung hình + sóng âm: vạch đỏ = chỗ cắt, vạch vàng = phách nhạc.</div></div>` : "") +
       sections(j, style).map((s) =>
-        `<div class="rf-sec" data-sec="${s.k}"><img src="${file(frameAt(j, s.t))}" alt="" loading="lazy" /><div><h3>${ic(s.ic)}${esc(s.nm)}${[s.swatch, ...(s.palette || [])].filter(Boolean).map((c) => ` <span class="rf-sw" style="background:${esc(c)}"></span>`).join("")}</h3><p>${esc(s.txt)}</p><div class="rf-k">${s.tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div></div></div>`).join("");
+        `<div class="rf-sec" data-sec="${s.k}"><img src="${file(frameAt(j, s.t))}" alt="" loading="lazy" /><div class="rf-sb">` +
+        `<h3>${ic(s.ic)}${esc(s.nm)}${[s.swatch, ...(s.palette || [])].filter(Boolean).map((c) => `<span class="rf-sw" style="background:${esc(c)}"></span>`).join("")}</h3>` +
+        (s.sum ? `<p class="rf-sum">${esc(s.sum)}</p>` : "") +
+        (s.tags.length ? `<div class="rf-k">${s.tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : "") +
+        (!s.sum && !s.tags.length ? `<p class="rf-none">Chưa đo được${j.legacy ? ". Học lại để có số đo" : ""}</p>` : "") +
+        (s.more ? `<details class="rf-more"><summary><span class="o">Xem thêm</span><span class="c">Thu gọn</span></summary><p>${esc(s.more)}</p></details>` : "") +
+        `</div></div>`).join("");
     if (box.dataset.html !== html) (box.dataset.html = html), (box.innerHTML = html);
   }
 
@@ -204,13 +226,19 @@
     $("#rfAddUrl").addEventListener("click", byUrl);
     $("#rfUrl").addEventListener("keydown", (e) => e.key === "Enter" && byUrl());
     $("#view-ref").addEventListener("click", async (e) => {
-      const t = e.target.closest("[data-retry],[data-del],[data-use],[data-skill],[data-close],[data-close-modal],[data-ref]");
+      const t = e.target.closest("[data-retry],[data-relearn],[data-del],[data-use],[data-skill],[data-close],[data-close-modal],[data-ref]");
       if (!t) {
         if (e.target.id === "rfModal") $("#rfModal").classList.add("hidden");
         return;
       }
       try {
         if (t.dataset.retry) await call(`/${t.dataset.retry}/retry`, { method: "POST" }), load();
+        else if (t.dataset.relearn) {
+          t.disabled = true;
+          await call(`/${t.dataset.relearn}/relearn`, { method: "POST" });
+          delete st.styles[t.dataset.relearn];
+          load();
+        }
         else if (t.dataset.del) {
           if (!confirm("Xóa video mẫu này và phong cách đã học?")) return;
           await call(`/${t.dataset.del}`, { method: "DELETE" });

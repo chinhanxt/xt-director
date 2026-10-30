@@ -34,6 +34,20 @@ MIN_FREE = 128 * 1024 * 1024
 WATCH_MAX = 100 * 1024 * 1024
 KEEP = {'job.json', 'analyzer-process.json', 'source.mp4', 'poster.jpg'}  # lỗi / hủy sau khi đọc được video: giữ để Thử lại không tải lại
 log = logging.getLogger(__name__)
+QUOTED = re.compile(r"['‘\"“]([^'’\"”\n]{2,40})['’\"”]")
+
+
+def display_name(job):
+    """Tên thẻ (#183): tên phong cách AI đặt; bản cũ chưa có thì tên trong ngoặc AI nhắc (vd nhãn sản phẩm), chữ OCR,
+    tên file; cuối cùng mới "Video mẫu"."""
+    if job.get('style_name'):
+        return job['style_name']
+    style = (job.get('analysis') or {}).get('style') or {}
+    for key in ('type', 'hook'):
+        if found := QUOTED.search(style.get(key) or ''):
+            return found[1].strip()
+    ocr = (job.get('measure') or {}).get('ocr') or []
+    return (ocr[0]['text'][:40] if ocr else '') or job.get('title') or 'Video mẫu'
 
 
 class LearnedAnalysis(WatchedAnalysis):
@@ -158,6 +172,7 @@ class VideoReferences:
         self.root = data.resolve() / 'references'
         self.root.mkdir(parents=True, exist_ok=True)
         self.jobs, self.tasks, self.background = {}, {}, set()
+        self.no_poster = set()
         self.lock, self.upload_lock = asyncio.Lock(), asyncio.Lock()
         self.router = APIRouter(prefix='/api/references', tags=['references'])
         self.router.add_api_route('', self.list, methods=['GET'])
@@ -165,6 +180,7 @@ class VideoReferences:
         self.router.add_api_route('/{id}', self.get, methods=['GET'])
         self.router.add_api_route('/{id}/cancel', self.cancel, methods=['POST'])
         self.router.add_api_route('/{id}/retry', self.retry, methods=['POST'])
+        self.router.add_api_route('/{id}/relearn', self.relearn, methods=['POST'])
         self.router.add_api_route('/{id}', self.delete, methods=['DELETE'])
         self.router.add_api_route('/{id}/skill', self.skill, methods=['GET'])
         self.router.add_api_route('/styles/{style_id}/plan', self.plan, methods=['POST'])
@@ -191,6 +207,8 @@ class VideoReferences:
         folder = self.root / job['id']
         out['poster'] = base + 'poster.jpg' if (folder / 'poster.jpg').is_file() else None
         out['timeline'] = base + 'timeline.png' if job['status'] == 'done' and (folder / 'timeline.png').is_file() else None
+        out['name'] = display_name(job)
+        out['legacy'] = job['status'] == 'done' and not job.get('measure')
         if out.get('analysis'):
             out['analysis'] = {**out['analysis'], 'frames': [{**f, 'url': f'/files/references/{job["id"]}/{f["file"]}'}
                                                             for f in out['analysis']['frames']]}
@@ -201,7 +219,27 @@ class VideoReferences:
             raise HTTPException(404, 'Không tìm thấy video mẫu')
         return self.jobs[id]
 
+    def backfill_poster(self, job):
+        """#183 bản cũ chưa có poster.jpg: tạo bù từ source.mp4, không còn video thì chép khung hook đã trích."""
+        folder = self.root / job['id']
+        poster, source = folder / 'poster.jpg', folder / 'source.mp4'
+        if source.is_file() and not source.is_symlink() and style_measure.poster(source, poster):
+            return
+        frames = (job.get('analysis') or {}).get('frames') or []
+        pick = next((f for f in frames if f.get('reason') == 'hook'), frames[0] if frames else None)
+        frame = folder / pick['file'] if pick else None
+        if frame and frame.is_file() and not frame.is_symlink() and frame.resolve().is_relative_to(folder.resolve()):
+            shutil.copyfile(frame, poster)
+
     async def list(self):
+        for job in self.jobs.values():
+            if (job['status'] not in ACTIVE and job['id'] not in self.no_poster
+                    and not (self.root / job['id'] / 'poster.jpg').is_file()):
+                self.no_poster.add(job['id'])  # thử một lần mỗi phiên; lỗi thì thẻ giữ icon phim
+                try:
+                    await asyncio.to_thread(self.backfill_poster, job)
+                except OSError:
+                    log.exception('Không tạo bù được ảnh bìa video mẫu %s', job['id'])
         return [self.public(job) for job in sorted(self.jobs.values(), key=lambda x: x['created'], reverse=True)]
 
     async def get(self, id: str):
@@ -681,6 +719,20 @@ class VideoReferences:
         if not (folder / 'source.mp4').is_file():
             job['downloaded'] = False
         job.update(status='queued', error='', attempts=job.get('attempts', 1) + 1, analysis=None)
+        self.save(job)
+        self.tasks[id] = asyncio.create_task(self.execute(job))
+        return self.public(job)
+
+    async def relearn(self, id: str):
+        """#183 Học lại bản cũ (thiếu số đo #159 / #173): chạy đo + OCR + AI theo luồng mới trên source.mp4 đã có."""
+        job = self.lookup(id)
+        if job['status'] != 'done' or job.get('measure'):
+            raise HTTPException(409, 'Chỉ học lại video mẫu bản cũ đã học xong')
+        if not (self.root / id / 'source.mp4').is_file():
+            raise HTTPException(409, 'Không còn video gốc; nhập lại video mẫu')
+        job.update(title=job.get('title') or display_name(job), probed=True)
+        self.cleanup(job)
+        job.update(status='queued', error='', attempts=job.get('attempts', 1) + 1)
         self.save(job)
         self.tasks[id] = asyncio.create_task(self.execute(job))
         return self.public(job)

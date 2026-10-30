@@ -3,8 +3,8 @@
 .rf-add { display: flex; gap: 8px; align-items: center; }
 .rf-url { width: 340px; height: 34px; padding: 0 10px; border: 1px solid var(--outline); border-radius: var(--r-md, 8px); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
 .rf-url:focus { outline: none; border-color: var(--faint); }
-.rf { flex: 1; display: flex; gap: 14px; min-height: 0; }
-.rf-grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; align-content: start; overflow-y: auto; padding-bottom: 8px; }
+.rf { flex: 1; display: flex; gap: 14px; min-height: 0; min-width: 0; }
+.rf-grid { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; align-content: start; overflow-y: auto; padding-bottom: 8px; }
 .rf-empty { grid-column: 1 / -1; display: grid; place-items: center; gap: 6px; padding: 60px 0; color: var(--muted); text-align: center; }
 .rf-empty strong { color: var(--ink); font-weight: 600; }
 .rf-card { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-lg, 12px); overflow: hidden; cursor: pointer; display: flex; flex-direction: column; transition: border-color 120ms; }
@@ -20,6 +20,8 @@
 .rf-meta { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
 .rf-meta b { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rf-meta small { color: var(--muted); font-size: 11.5px; }
+.rf-old { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px 1px 5px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); font-size: 11px; font-weight: 550; }
+.rf-old svg { width: 12px; height: 12px; }
 .rf-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
 .rf-steps i { display: block; height: 4px; border-radius: 2px; background: var(--surface-3); }
 .rf-steps i.ok { background: var(--ink); }
@@ -30,22 +32,36 @@
 .rf-err { font-size: 11.5px; color: var(--danger); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .rf-acts { display: flex; gap: 6px; }
 
-.rf-detail { width: 460px; flex: none; overflow-y: auto; gap: 14px; }
+.rf-detail { width: clamp(340px, 36%, 500px); flex: none; min-width: 0; overflow-x: hidden; overflow-y: auto; gap: 14px; }
 .rf-detail.hidden, .rf-modal.hidden { display: none; }
 .rf-dh { display: flex; align-items: flex-start; gap: 10px; }
-.rf-dh h2 { margin: 0; font-size: 17px; font-weight: 650; flex: 1; }
-.rf-dh small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; margin-top: 2px; }
+.rf-dh h2 { margin: 0; font-size: 17px; font-weight: 650; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rf-dh small { display: block; color: var(--muted); font-size: 12.5px; font-weight: 400; line-height: 1.45; margin-top: 4px; }
+.rf-legacy { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-md, 8px); background: var(--surface-2); font-size: 12.5px; line-height: 1.45; }
+.rf-legacy > svg { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--muted); }
+.rf-legacy b { display: block; font-weight: 600; }
+.rf-legacy span { color: var(--muted); }
 .rf-dacts { display: flex; gap: 8px; flex-wrap: wrap; }
 .rf-tl { width: 100%; border-radius: 8px; border: 1px solid var(--outline); display: block; }
 .rf-tlnote { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
-.rf-sec { display: grid; grid-template-columns: 76px 1fr; gap: 10px; padding-top: 12px; border-top: 1px solid var(--outline); }
-.rf-sec img { width: 76px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 6px; background: var(--surface-2); }
-.rf-sec h3 { margin: 0 0 4px; font-size: 13px; font-weight: 650; display: flex; align-items: center; gap: 6px; }
+.rf-sec { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: start; padding-top: 14px; border-top: 1px solid var(--outline); }
+.rf-sec img { width: 64px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 6px; background: var(--surface-2); display: block; }
+.rf-sb { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rf-sec h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; display: flex; align-items: center; gap: 6px; }
 .rf-sec h3 svg { width: 14px; height: 14px; }
-.rf-sec p { margin: 0; font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
-.rf-sec .rf-k { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.rf-sec .rf-k span { font-size: 11.5px; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); }
-.rf-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; border: 1px solid var(--outline); }
+.rf-sum { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); line-height: 1.45; overflow-wrap: anywhere; }
+.rf-sec .rf-k { display: flex; flex-wrap: wrap; gap: 4px; }
+.rf-sec .rf-k span { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rf-none { margin: 0; font-size: 12.5px; color: var(--faint); }
+.rf-more summary { list-style: none; cursor: pointer; font-size: 12px; color: var(--muted); width: max-content; }
+.rf-more summary::-webkit-details-marker { display: none; }
+.rf-more summary:hover { color: var(--ink); }
+.rf-more[open] summary { margin-bottom: 4px; }
+.rf-more summary .c, .rf-more[open] summary .o { display: none; }
+.rf-more[open] summary .c { display: inline; }
+.rf-more p { margin: 0; font-size: 12.5px; color: var(--ink-2); line-height: 1.55; overflow-wrap: anywhere; }
+.rf-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--outline); }
+.rf-sw:first-of-type { margin-left: 2px; }
 
 .rf-modal { position: absolute; inset: 0; background: color-mix(in srgb, var(--ink) 30%, transparent); display: grid; place-items: center; z-index: 30; }
 .rf-modal .card { width: min(760px, 92%); max-height: 86%; overflow: hidden; }

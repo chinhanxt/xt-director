@@ -300,3 +300,59 @@ def test_generated_skill_passes_skill_lint_and_skill_select_picks_it(measured, s
     assert style_skill.select('dựng theo mẫu nhịp gõ chữ vàng')['id'] == 'mau-abcdef012345'
     pick = skill_router.library_pick('dung theo mau nhip go chu vang cho video nay', two_clips())
     assert pick and pick['use'][0]['item'] == 'mau-abcdef012345' and pick['rule'] in ('aliases', 'video-mau')
+
+
+def legacy_job(root, sample=None, id='0123456789ab'):
+    """Bản cũ (trước #159 / #173): có analysis (khung + lời AI), không measure / style_name / poster.jpg."""
+    import subprocess
+    folder = root / 'references' / id
+    (folder / 'frames').mkdir(parents=True)
+    src = sample or root / 'tmp.mp4'
+    if not sample:
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=green:s=160x284:d=1', str(src)], check=True)
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(src), '-frames:v', '1', str(folder / 'frames/000.jpg')], check=True)
+    if sample:
+        (folder / 'source.mp4').write_bytes(sample.read_bytes())
+    style = {'hook': 'Mở bằng cận cảnh, kèm nhãn tên sản phẩm \'Áo thun trơn\' ở góc trên.', 'pacing': 'đều',
+             'camera': 'đứng', 'type': "Nhãn 'Áo thun trơn' trắng nền đen.", 'sound': 'lời'}
+    write_json(folder / 'job.json', {
+        'id': id, 'status': 'done', 'created': 1.0, 'error': '', 'start': 0, 'end': make_ref_sample.total(), 'focus': '',
+        'source_url': None, 'preview': f'/files/references/{id}/source.mp4', 'model': 'cu',
+        'analysis': {'frames': [{'time': 0.3, 'file': 'frames/000.jpg', 'reason': 'hook'}], 'style': style,
+                     'observations': [], 'unknowns': [], 'transcript': {'segments': []}}})
+    return folder
+
+
+@pytest.mark.asyncio
+async def test_legacy_reference_gets_poster_name_and_relearns_without_download(sample, tmp_path, monkeypatch):
+    # #183 bản cũ: mở tab tạo bù poster.jpg từ source.mp4, tên lấy từ lời AI, nhãn "Bản cũ"; Học lại chạy luồng mới
+    folder = legacy_job(tmp_path / 'data', sample)
+    monkeypatch.setenv('FLOWFIT_AGY_SESSION', '0')
+
+    async def run_agy(prompt, files, model, **_kwargs):
+        return learned_reply(prompt)
+    monkeypatch.setattr(refs.AI, 'run_agy', run_agy)
+    service = refs.VideoReferences(tmp_path / 'data')
+    async with client(service) as browser:
+        job = (await browser.get('/api/references')).json()[0]
+        assert job['poster'].endswith('/poster.jpg') and (folder / 'poster.jpg').stat().st_size > 0
+        assert job['name'] == 'Áo thun trơn' and job['legacy'] is True
+        got = await browser.post(f'/api/references/{job["id"]}/relearn')
+        assert got.status_code == 200, got.text
+        await service.tasks[job['id']]
+        job = (await browser.get('/api/references/' + job['id'])).json()
+        assert job['status'] == 'done', job['error']
+        assert job['legacy'] is False and job['measure']['shot_count'] and job['name'] == 'Mẫu test'
+        assert job['poster'] and job['timeline']
+        again = await browser.post(f'/api/references/{job["id"]}/relearn')
+        assert again.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_legacy_without_video_takes_poster_from_hook_frame(tmp_path):
+    folder = legacy_job(tmp_path / 'data')
+    service = refs.VideoReferences(tmp_path / 'data')
+    async with client(service) as browser:
+        job = (await browser.get('/api/references')).json()[0]
+        assert job['poster'] and (folder / 'poster.jpg').read_bytes() == (folder / 'frames/000.jpg').read_bytes()
+        assert (await browser.post(f'/api/references/{job["id"]}/relearn')).status_code == 409

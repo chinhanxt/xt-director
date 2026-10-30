@@ -58,3 +58,22 @@ test("icon tab Video mẫu đều có trong bảng ICONS", () => {
   const used = new Set([...src.matchAll(/ic\("([^"]+)"\)|ic: "([^"]+)"/g)].map((m) => m[1] || m[2]));
   for (const name of used) assert.ok(ui.includes(`"${name}":`), name);
 });
+
+test("#183 bản cũ thiếu số đo: không hiện '?' / '0 s' / '0 lần cắt'; tên lấy từ server, không 'Video mẫu'", () => {
+  const old = { id: "0123456789ab", status: "done", name: "Váy cổ yếm", legacy: true,
+    analysis: { frames, style: { hook: "Mở bằng cận cảnh (0.0s, không chữ). Sau đó cắt sang toàn thân.", pacing: "Cảnh ngắn 8s.", type: "Hai lớp chữ." } } };
+  const s = R.sections(old, null);
+  const tags = s.flatMap((x) => x.tags).join(" | ");
+  assert.ok(!/\?|\b0 s\b|0 lần cắt|không đo được/.test(tags), tags);
+  assert.strictEqual(R.nameOf(old), "Váy cổ yếm");
+  assert.strictEqual(R.nameOf({ title: "clip-1" }), "clip-1");
+});
+
+test("#183 mỗi mục: 1 câu tóm tắt + phần còn lại thu gọn", () => {
+  assert.deepStrictEqual(R.brief("Mở bằng cận cảnh (0.0s, không chữ). Sau đó cắt sang toàn thân."),
+    { sum: "Mở bằng cận cảnh (0.0s, không chữ).", more: "Sau đó cắt sang toàn thân." });
+  assert.deepStrictEqual(R.brief("hook: top, to · nhãn: bottom"), { sum: "hook: top, to", more: "nhãn: bottom" });
+  assert.deepStrictEqual(R.brief("Ngắn"), { sum: "Ngắn", more: "" });
+  const long = R.brief("chữ ".repeat(80));
+  assert.ok(long.sum.length <= 152 && long.sum.endsWith("…") && long.more);
+});
