@@ -1,6 +1,8 @@
 // #205: mục "Codex (tạo ảnh)" ở tab Tài khoản. Hồ sơ Codex = thư mục CODEX_HOME; API FlowFit /api/images/codex/*.
 // App chỉ hiện nhãn, email, gói, trạng thái (không bao giờ có token). Thêm: đăng nhập ChatGPT (link + mã thiết bị)
 // hoặc đường dẫn thư mục có sẵn. Bật / tắt, xoá khỏi app (không xoá thư mục).
+// #211: thanh quota 5h / tuần mỗi hồ sơ (FlowFit đọc qua codex app-server, cache 60 s; nút làm mới đọc lại ngay)
+// + ô "Model Codex (tạo ảnh)" ở API & Cài đặt (lưu trong FlowFit codex_settings.json, trống = mặc định Codex).
 (function () {
   const API = "/flowfit/api/images/codex";
   const $ = (s) => document.querySelector(s);
@@ -32,12 +34,40 @@
     return `<span class="badge badge-fail" title="${err}">Lỗi</span>`;
   }
 
+  // "1h 7m" / "5d 11h" / "12m" tới lúc làm mới
+  function until(sec, now = Date.now() / 1000) {
+    const d = Math.max(0, Math.round(sec - now));
+    if (d < 60) return "sắp làm mới";
+    const day = Math.floor(d / 86400), h = Math.floor((d % 86400) / 3600), m = Math.floor((d % 3600) / 60);
+    return `làm mới sau ${day ? `${day}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`}`;
+  }
+
+  const level = (left) => (left > 50 ? "hi" : left >= 20 ? "mid" : "low");
+
+  function bar(w) {
+    if (!w) return "";
+    const left = Math.round(w.left);
+    return `<div class="cxq ${level(w.left)}" data-cx-quota title="${esc(w.label)}: còn ${left}%">
+      <span class="cxq-l">${esc(w.label)}</span>
+      <span class="cxq-bar"><i style="width:${Math.max(0, Math.min(100, w.left))}%"></i></span>
+      <span class="cxq-v">${left}%</span>
+      <span class="cxq-r">${w.resets_at ? esc(until(w.resets_at)) : ""}</span>
+    </div>`;
+  }
+
+  function quota(q) {
+    if (!q) return `<span class="muted">—</span>`;
+    if (q.error) return `<span class="badge badge-${q.error === "Cần đăng nhập lại" ? "fail" : "idle"}" title="${esc(q.error)}">${esc(q.error === "Cần đăng nhập lại" ? q.error : "Chưa đọc được")}</span>`;
+    return bar(q.primary) + bar(q.secondary) || `<span class="muted">—</span>`;
+  }
+
   function row(p) {
     const id = esc(p.id);
     return `<tr data-cx-id="${id}" title="${esc(p.path)}${p.error ? `\n${esc(p.error)}` : ""}">
       <td><strong>${esc(p.label)}</strong></td>
       <td>${esc(p.email || "—")}</td>
       <td>${esc(PLAN[p.plan] || p.plan || "—")}</td>
+      <td class="cxq-cell">${quota(p.quota)}</td>
       <td>${badge(p)}${p.uses ? ` <span class="muted">${p.uses} ảnh</span>` : ""}</td>
       <td>
         <div class="menu-wrap">
@@ -81,15 +111,15 @@
     box.classList.toggle("hidden", !box.innerHTML);
   }
 
-  async function load() {
+  async function load(refresh) {
     const block = $("#cxBlock");
     if (!block) return;
     try {
-      const d = await api(`${API}/profiles`);
+      const d = await api(`${API}/profiles${refresh ? "?refresh=1" : ""}`);
       $("#cxSumReady").textContent = `${d.ready || 0}/${d.total || 0}`;
       $("#cxBody").innerHTML = (d.profiles || []).length
         ? d.profiles.map(row).join("")
-        : `<tr><td colspan="5" class="muted" style="text-align:center;padding:18px">Chưa có hồ sơ Codex · bấm Thêm tài khoản Codex</td></tr>`;
+        : `<tr><td colspan="6" class="muted" style="text-align:center;padding:18px">Chưa có hồ sơ Codex · bấm Thêm tài khoản Codex</td></tr>`;
       block.classList.remove("hidden");
     } catch {
       block.classList.add("hidden"); // FlowFit chưa chạy
@@ -139,6 +169,11 @@
       if (!stop) return;
       e.preventDefault();
       block.open = true;
+      if (stop.id === "btnCxRefresh") {
+        stop.disabled = true;
+        load(true).finally(() => (stop.disabled = false));
+        return;
+      }
       if (st.login?.status !== "waiting") st.form = stop.id === "btnCxLogin" ? "login" : "path";
       renderForm();
       ($("#cxLabel") || $("#cxPath"))?.focus();
@@ -183,10 +218,51 @@
     });
   }
 
+  // ─── API & Cài đặt: Model Codex (tạo ảnh) ───
+  async function loadModels() {
+    const sel = $("#setCodexModel");
+    if (!sel) return;
+    try {
+      const d = await api(`${API}/models`);
+      const cur = sel.dataset.dirty ? sel.value : d.model || "";
+      sel.innerHTML = `<option value="">Mặc định của Codex</option>`;
+      for (const m of d.models || []) sel.add(new Option(`${m.name}${m.default ? " (mặc định)" : ""}`, m.id));
+      if (cur && ![...sel.options].some((o) => o.value === cur)) sel.add(new Option(cur, cur));
+      sel.value = cur;
+      sel.title = (d.models || []).length ? "Danh sách lấy từ Codex (model/list)" : "Chưa đọc được danh sách model (cần một hồ sơ Codex đã đăng nhập)";
+    } catch {
+      sel.title = "FlowFit chưa chạy";
+    }
+  }
+
+  function bindSettings() {
+    const sel = $("#setCodexModel");
+    if (!sel || sel.dataset.bound) return;
+    sel.dataset.bound = "1";
+    sel.addEventListener("change", () => (sel.dataset.dirty = "1"));
+    sel.addEventListener("focus", () => sel.options.length <= 1 && loadModels());
+    $("#btnSaveSettings")?.addEventListener("click", async () => {
+      if (!sel.dataset.dirty) return;
+      try {
+        await api(`${API}/settings`, { method: "PUT", body: { model: sel.value } });
+        delete sel.dataset.dirty;
+      } catch (err) {
+        toast(`Chưa lưu được model Codex: ${err.message}`, true);
+      }
+    });
+    loadModels();
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindSettings);
+  else bindSettings();
+
   window.CodexProfiles = {
     show() {
       bind();
       load();
     },
+    loadModels,
+    until,
+    level,
   };
 })();

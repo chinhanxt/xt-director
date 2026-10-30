@@ -1971,3 +1971,17 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 /* Thư viện / KOL: thẻ ngoài khung nhìn không dựng / vẽ; thẻ đang mở menu thì vẽ đủ để menu không bị cắt */
 #mediaGalleryGrid .media-item, #kolGrid .kol-card { content-visibility: auto; contain-intrinsic-size: auto 180px auto 330px; }
 #mediaGalleryGrid .media-item:has(.menu-wrap.open), #kolGrid .kol-card:has(.menu-wrap.open, input) { content-visibility: visible; }
+
+/* #211: thanh quota hồ sơ Codex (tab Tài khoản) — xanh > 50, vàng 20–50, đỏ < 20 */
+.cxq-cell { min-width: 300px; }
+.cxq { display: grid; grid-template-columns: 70px 80px 36px auto; align-items: center; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cxq + .cxq { margin-top: 4px; }
+.cxq-l { color: var(--ink-2); }
+.cxq-bar { height: 5px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.cxq-bar i { display: block; height: 100%; border-radius: inherit; }
+.cxq.hi .cxq-bar i { background: var(--ok); }
+.cxq.mid .cxq-bar i { background: var(--warn); }
+.cxq.low .cxq-bar i { background: var(--danger); }
+.cxq-v { text-align: right; font-weight: 600; color: var(--ink); }
+.cxq.low .cxq-v { color: var(--danger); }
+.cxq-r { color: var(--muted); }
