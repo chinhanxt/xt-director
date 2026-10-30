@@ -626,7 +626,7 @@
       const t = r.t;
       const audio = r.k === "au";
       const mute = audio ? (t.muted ? ["volume-x", "Bật tiếng track"] : ["volume-2", "Tắt tiếng track"]) : t.muted ? ["eye-off", "Hiện track"] : ["eye", "Ẩn track"];
-      return `<span class="tk-btns"><button class="tk-btn${t.muted ? " on" : ""}" type="button" data-act="mute" title="${mute[1]}">${ic(mute[0])}</button><button class="tk-btn${t.locked ? " on" : ""}" type="button" data-act="lock" title="${t.locked ? "Mở khoá track" : "Khoá track"}">${ic(t.locked ? "lock" : "lock-open")}</button></span>`;
+      return `<span class="tk-btns"><button class="tk-btn${t.muted ? " on" : ""}" type="button" data-act="mute" title="${mute[1]}">${ic(mute[0])}</button><button class="tk-btn${t.locked ? " on" : ""}" type="button" data-act="lock" title="${t.locked ? "Mở khoá track" : "Khoá track"}">${ic(t.locked ? "lock" : "lock-open")}</button><button class="tk-btn tk-del" type="button" data-act="remove" title="Xoá track">${ic("trash-2")}</button></span>`;
     };
     box.innerHTML = `<div class="rh"></div>` + list.map((r) => `<div data-track="${r.k}"${r.tid ? ` data-tid="${r.tid}"` : ""} class="${r.t && r.t.muted ? "off" : ""}" title="${escHtml(r.name)}"${tall(r)}>${ic(ROW_ICON[r.k])}<span class="nm">${escHtml(r.name)}</span>${btns(r)}</div>`).join("");
   }
@@ -1314,6 +1314,15 @@
   function trackCmd(tid, act) {
     const t = trackOf(tid);
     if (!t) return;
+    if (act === "remove") {
+      // Xoá track: track có khối thì hỏi 1 lần (xoá luôn các khối trong track); Hoàn tác được như mọi thao tác.
+      const E = st.edit;
+      const n = ["texts", "sounds", "overlays", "fx"].reduce((a, k) => a + (E[k] || []).filter((x) => x.track === tid).length, 0);
+      if (n && !confirm(`Xoá track "${t.name || tid}" cùng ${n} khối trong đó?`)) return;
+      if (st.sel && st.sel.tid === tid) st.sel = null;
+      submit([{ op: "track.remove", id: tid }]);
+      return;
+    }
     submit([{ op: "track.set", id: tid, [act === "mute" ? "muted" : "locked"]: !(act === "mute" ? t.muted : t.locked) }]);
   }
 
