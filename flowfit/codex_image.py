@@ -10,6 +10,13 @@
 - Chọn hồ sơ: bật, có `auth.json`, không đang nghỉ, chưa bận; ưu tiên dùng lâu nhất chưa dùng. Hết lượt: đánh dấu nghỉ
   tới giờ reset Codex báo (không đọc được thì REST_DEFAULT giây), thử hồ sơ khác. Không có công cụ ảnh / lỗi: ghi lỗi,
   thử hồ sơ khác. Từ chối nội dung: dừng (hồ sơ khác cũng từ chối cùng prompt). Không đổi prompt.
+- Quota (#211): `CODEX_HOME=<hồ sơ> codex app-server` (JSON-RPC theo dòng, như công cụ codex-profile): `initialize` →
+  `initialized` → `account/rateLimits/read` → `rateLimits.primary` / `secondary` (`usedPercent`, `windowDurationMins`,
+  `resetsAt`). Đọc song song, cache QUOTA_TTL giây, mỗi hồ sơ tối đa QUOTA_TIMEOUT giây. Hết 5h / tuần: nghỉ tới
+  `resetsAt`. Chọn hồ sơ: còn nhiều quota 5h đi trước (theo bậc 10%), cùng bậc thì xoay vòng. Đo thật 30/10 (acc mua,
+  Plus): 2,75 s, 5h còn 99%, tuần còn 100%.
+- Model (#211): `<data>/codex_settings.json` `{model}`; có model thì `codex exec -m <model>`, trống = mặc định Codex.
+  Danh sách lấy bằng `model/list` của app-server (cache MODELS_TTL).
 - Thêm hồ sơ bằng đăng nhập: `CODEX_HOME=<gốc>/<nhãn> codex login --device-auth`, app hiện link + mã cho chinhan tự đăng
   nhập trên trình duyệt; có `auth.json` thì thêm vào danh sách (và vào `<gốc>/profiles.json` của công cụ codex-profile).
 """
@@ -38,6 +45,11 @@ LOGIN_TIMEOUT = int(os.environ.get('FLOWFIT_CODEX_LOGIN_TIMEOUT', '900'))  # mã
 REST_DEFAULT = int(os.environ.get('FLOWFIT_CODEX_REST', '3600'))
 PROFILES_ROOT = Path(os.environ.get('FLOWFIT_CODEX_PROFILES_ROOT', str(Path.home() / '.codex_profiles')))
 WAIT_POLL = 0.3
+QUOTA_TTL = 60
+QUOTA_TIMEOUT = float(os.environ.get('FLOWFIT_CODEX_QUOTA_TIMEOUT', '8'))
+MODELS_TTL = 600
+WINDOW_LABEL = {300: 'Quota 5h', 1440: 'Quota Ngày', 10080: 'Quota Tuần'}
+TOKEN_ERR = re.compile(r'token_revoked|token_expired|refresh_token_reused|invalidated oauth|\b401\b|unauthori[sz]ed', re.I)
 
 QUOTA_TEXT = re.compile(r'usage limit|rate.?limit|quota|\b429\b|too many requests|limit reached|try again (at|in)', re.I)
 UNSUPPORTED_TEXT = re.compile(
@@ -164,7 +176,7 @@ async def _kill(proc):
 
 
 async def run_once(home: Path, prompt: str, refs: dict[str, Path], aspect: str, dest: Path,
-                   to_png: Callable[[Path, Path], None]) -> float:
+                   to_png: Callable[[Path, Path], None], model: str = '') -> float:
     """Một lượt `codex exec` với CODEX_HOME = `home`. Ảnh mới nhất của thread ghi ra `dest` (PNG). Trả số giây."""
     started = time.time()
     with tempfile.TemporaryDirectory(prefix='kolimg_codex_') as tmp:
@@ -172,6 +184,8 @@ async def run_once(home: Path, prompt: str, refs: dict[str, Path], aspect: str, 
         for name, src in refs.items():
             shutil.copy(src, work / name)
         args = [codex_bin(), 'exec', '--skip-git-repo-check', '-C', str(work), '-s', 'workspace-write', '--json']
+        if model:
+            args += ['-m', model]
         for name in refs:
             args += ['-i', str(work / name)]
         env = {**os.environ, 'CODEX_HOME': str(home)}
@@ -215,12 +229,157 @@ async def run_once(home: Path, prompt: str, refs: dict[str, Path], aspect: str, 
     return round(time.time() - started, 1)
 
 
+# ─── app-server: quota, model ─────────────────────────────────────────────────
+
+async def app_server(home: Path, method: str, params: Optional[dict] = None, timeout: Optional[float] = None) -> dict:
+    """Một yêu cầu JSON-RPC tới `codex app-server` (stdio). Trả `result`; lỗi JSON-RPC: CodexError (auth nếu lỗi token)."""
+    timeout = QUOTA_TIMEOUT if timeout is None else timeout
+    proc = await asyncio.create_subprocess_exec(codex_bin(), 'app-server', env={**os.environ, 'CODEX_HOME': str(home)},
+                                                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                                stderr=asyncio.subprocess.DEVNULL, start_new_session=True)
+
+    def send(obj: dict):
+        proc.stdin.write((json.dumps(obj) + '\n').encode())
+
+    async def reply(rid: int) -> dict:
+        async for raw in proc.stdout:
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(msg, dict) and msg.get('id') == rid:
+                return msg
+        raise CodexError('tool', 'Codex app-server dừng mà không trả lời.')
+
+    async def talk() -> dict:
+        send({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+              'params': {'clientInfo': {'name': 'em-bong-studio', 'version': '1.0'}}})
+        await proc.stdin.drain()
+        await reply(1)
+        send({'jsonrpc': '2.0', 'method': 'initialized', 'params': {}})
+        send({'jsonrpc': '2.0', 'id': 2, 'method': method, 'params': params or {}})
+        await proc.stdin.drain()
+        return await reply(2)
+
+    try:
+        msg = await asyncio.wait_for(talk(), timeout)
+    except asyncio.TimeoutError:
+        raise CodexError('timeout', f'Codex app-server quá {timeout:g} giây chưa trả lời.')
+    except (BrokenPipeError, ConnectionResetError):
+        raise CodexError('tool', 'Codex app-server dừng mà không trả lời.')
+    finally:
+        await _kill(proc)
+    if 'error' in msg:
+        text = str((msg.get('error') or {}).get('message') or '')
+        if TOKEN_ERR.search(text):
+            raise CodexError('auth', 'Cần đăng nhập lại', quote_of(text))
+        raise CodexError('tool', f'Codex app-server lỗi: {quote_of(text)}', quote_of(text))
+    return msg.get('result') or {}
+
+
+def quota_window(w, fallback: str) -> Optional[dict]:
+    if not isinstance(w, dict) or w.get('usedPercent') is None:
+        return None
+    left = max(0.0, min(100.0, 100.0 - float(w['usedPercent'])))
+    reset = w.get('resetsAt')
+    return {'label': WINDOW_LABEL.get(w.get('windowDurationMins'), fallback), 'left': round(left, 1),
+            'resets_at': reset if isinstance(reset, (int, float)) else None}
+
+
+def parse_quota(result: dict) -> dict:
+    """`account/rateLimits/read` → {plan, primary, secondary?}. Free chỉ có primary."""
+    rl = result.get('rateLimits') or {}
+    q = {'plan': str(rl.get('planType') or result.get('planType') or ''), 'primary': quota_window(rl.get('primary'), 'Quota')}
+    second = quota_window(rl.get('secondary'), 'Quota Phụ')
+    if second:
+        q['secondary'] = second
+    return q
+
+
+async def read_quota(home: Path) -> dict:
+    """Quota một hồ sơ. Không lỗi ra ngoài: {error} ('Cần đăng nhập lại' khi token hỏng)."""
+    if not (home / 'auth.json').exists():
+        return {'error': 'Chưa đăng nhập'}
+    try:
+        return {**parse_quota(await app_server(home, 'account/rateLimits/read')), 'read_at': time.time()}
+    except CodexError as exc:
+        return {'error': 'Cần đăng nhập lại' if exc.kind == 'auth' else f'Không đọc được quota: {exc}'}
+    except OSError as exc:
+        return {'error': f'Không chạy được codex: {exc}'}
+
+
+def quota_out_until(q: Optional[dict], now: float) -> Optional[float]:
+    """Hết 5h hoặc tuần (còn 0%): nghỉ tới lúc reset muộn nhất trong các cửa sổ đã hết."""
+    ends = [w['resets_at'] for w in (q or {}).values() if isinstance(w, dict) and w.get('left', 1) <= 0
+            and w.get('resets_at') and w['resets_at'] > now]
+    return max(ends) if ends else None
+
+
 # ─── Hồ sơ ────────────────────────────────────────────────────────────────────
 
 class Store:
     def __init__(self, data: Path):
         self.file = data / 'codex_profiles.json'
+        self.settings_file = data / 'codex_settings.json'
         self.busy: set[str] = set()
+        self.quota: dict[str, tuple[float, dict]] = {}  # id hồ sơ → (lúc đọc, quota)
+        self.models: tuple[float, list[dict]] = (0, [])
+        self.quota_lock = asyncio.Lock()
+
+    def settings(self) -> dict:
+        try:
+            d = json.loads(self.settings_file.read_text())
+        except (FileNotFoundError, ValueError):
+            d = {}
+        return {'model': str(d.get('model') or '') if isinstance(d, dict) else ''}
+
+    def save_settings(self, **fields) -> dict:
+        d = {**self.settings(), **fields}
+        self.settings_file.parent.mkdir(parents=True, exist_ok=True)
+        self.settings_file.write_text(json.dumps(d, ensure_ascii=False))
+        return d
+
+    async def refresh_quotas(self, force: bool = False):
+        """Đọc quota song song các hồ sơ đã bật (cache QUOTA_TTL). Hết 5h / tuần: đánh dấu nghỉ tới reset."""
+        async with self.quota_lock:  # nhiều lượt gọi cùng lúc: chỉ một lần đọc
+            await self._refresh_quotas(force)
+
+    async def _refresh_quotas(self, force: bool):
+        now = time.time()
+        todo = [p for p in self.load() if p.get('enabled', True)
+                and (force or now - self.quota.get(p['id'], (0, None))[0] > QUOTA_TTL)]
+        if not todo:
+            return
+        got = await asyncio.gather(*(read_quota(Path(p['path'])) for p in todo))
+        now = time.time()
+        for p, q in zip(todo, got):
+            self.quota[p['id']] = (now, q)
+            until = quota_out_until(q, now)
+            if until and (p.get('rest_until') or 0) < until:
+                with contextlib.suppress(HTTPException):
+                    self.update(p['id'], rest_until=until, error='Hồ sơ Codex hết quota (đọc từ Codex).')
+
+    def left_5h(self, pid: str) -> float:
+        q = self.quota.get(pid, (0, {}))[1] or {}
+        return float((q.get('primary') or {}).get('left', 50))  # chưa đọc được: xếp giữa
+
+    async def list_models(self) -> list[dict]:
+        """Model Codex từ `model/list` (hồ sơ đã đăng nhập đầu tiên đọc được), cache MODELS_TTL."""
+        if self.models[1] and time.time() - self.models[0] < MODELS_TTL:
+            return self.models[1]
+        for p in self.load():
+            if not (Path(p['path']) / 'auth.json').exists():
+                continue
+            try:
+                res = await app_server(Path(p['path']), 'model/list', {})
+            except (CodexError, OSError):
+                continue
+            models = [{'id': str(m.get('model') or m.get('id')), 'name': str(m.get('displayName') or m.get('model') or m.get('id')),
+                       'default': bool(m.get('isDefault'))} for m in res.get('data') or [] if m.get('model') or m.get('id')]
+            if models:
+                self.models = (time.time(), models)
+                return models
+        return []
 
     def load(self) -> list[dict]:
         try:
@@ -273,17 +432,18 @@ class Store:
                   else 'resting' if resting else 'error' if p.get('error') else 'ready')
         return {**{k: p.get(k) for k in ('id', 'path', 'label', 'enabled', 'error', 'uses', 'last_used')},
                 'rest_until': p['rest_until'] if resting else None, 'email': info['email'], 'plan': info['plan'],
-                'status': status, 'busy': p['id'] in self.busy}
+                'status': status, 'busy': p['id'] in self.busy, 'quota': self.quota.get(p['id'], (0, None))[1]}
 
     def listing(self) -> dict:
         views = [self.view(p) for p in self.load()]
         return {'profiles': views, 'ready': sum(v['status'] in ('ready', 'error') for v in views), 'total': len(views)}
 
     def candidates(self, exclude: set[str]) -> list[dict]:
-        """Hồ sơ dùng được (bật, đã đăng nhập, không nghỉ), chưa thử trong lượt này; lỗi lần trước xếp cuối, rồi lâu chưa dùng."""
+        """Hồ sơ dùng được (bật, đã đăng nhập, không nghỉ), chưa thử trong lượt này; lỗi lần trước xếp cuối, rồi còn
+        nhiều quota 5h hơn (bậc 10%), rồi lâu chưa dùng (xoay vòng)."""
         views = [self.view(p) for p in self.load() if p['id'] not in exclude]
         ok = [v for v in views if v['status'] in ('ready', 'error')]
-        return sorted(ok, key=lambda v: (v['status'] == 'error', v.get('last_used') or 0))
+        return sorted(ok, key=lambda v: (v['status'] == 'error', -(self.left_5h(v['id']) // 10), v.get('last_used') or 0))
 
     async def acquire(self, exclude: set[str]) -> Optional[dict]:
         while True:
@@ -314,6 +474,8 @@ async def generate(store: Store, prompt: str, refs: dict[str, Path], aspect: str
     tried: set[str] = set()
     reasons: list[str] = []
     kinds: list[str] = []
+    await store.refresh_quotas()
+    model = store.settings()['model']
     while True:
         prof = await store.acquire(tried)
         if prof is None:
@@ -325,10 +487,11 @@ async def generate(store: Store, prompt: str, refs: dict[str, Path], aspect: str
         tried.add(prof['id'])
         on_profile(prof)
         try:
-            seconds = await run_once(Path(prof['path']), prompt, refs, aspect, dest, to_png)
+            seconds = await run_once(Path(prof['path']), prompt, refs, aspect, dest, to_png, model)
         except CodexError as exc:
             if exc.kind == 'quota':
                 store.update(prof['id'], rest_until=exc.reset or time.time() + REST_DEFAULT, error=str(exc))
+                store.quota.pop(prof['id'], None)  # lần sau đọc lại quota thật
             else:
                 store.update(prof['id'], error=str(exc))
             if exc.kind in ('refusal', 'timeout'):
@@ -458,6 +621,10 @@ class ProfilePatch(BaseModel):
     label: Optional[str] = Field(None, max_length=40)
 
 
+class SettingsIn(BaseModel):
+    model: str = Field('', max_length=80, pattern=r'^[\w.:/-]*$')
+
+
 class LoginIn(BaseModel):
     label: str = Field(..., max_length=40)
 
@@ -468,8 +635,21 @@ def create_router(data: Path) -> APIRouter:
     logins = Logins(store)
 
     @router.get('/profiles')
-    async def profiles():
+    async def profiles(refresh: bool = False):
+        await store.refresh_quotas(force=refresh)
         return store.listing()
+
+    @router.get('/models')
+    async def models():
+        return {'models': await store.list_models(), 'model': store.settings()['model']}
+
+    @router.get('/settings')
+    async def get_settings():
+        return store.settings()
+
+    @router.put('/settings')
+    async def put_settings(body: SettingsIn):
+        return store.save_settings(model=body.model.strip())
 
     @router.post('/profiles')
     async def add_profile(body: ProfileIn):

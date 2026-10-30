@@ -17,11 +17,36 @@ ACCESS = "eyJhbGciOiJub25lIn0.eyJzZWNyZXQiOiJ4In0.SECRETSIG"
 
 # codex giả. exec: ghi calls.jsonl (CODEX_HOME, -i, stdin); chế độ theo file <CODEX_HOME>/mode:
 # ok (mặc định) = ảnh vào generated_images/<thread>/, quota = sự kiện error hết lượt, noimg = chỉ trả lời chữ.
+# app-server (#211): JSON-RPC theo dòng; <CODEX_HOME>/rl.json = rateLimits trả về, "hang" = không trả lời,
+# "revoked" = lỗi token; model/list trả 2 model. Mặc định Plus còn 100%.
 # login --device-auth: in link + mã, chờ file <CODEX_HOME>/go rồi ghi auth.json giả (không đăng nhập thật).
 FAKE_CODEX = f"""#!{sys.executable}
 import json, os, shutil, sys, time, uuid
 home = os.environ["CODEX_HOME"]
 args = sys.argv[1:]
+if args[:1] == ["app-server"]:
+    rl_file = os.path.join(home, "rl.json")
+    rl = open(rl_file).read().strip() if os.path.exists(rl_file) else ""
+    for line in sys.stdin:
+        msg = json.loads(line)
+        if "id" not in msg:
+            continue
+        if msg["method"] == "initialize":
+            out = {{"result": {{"userAgent": "fake"}}}}
+        elif rl == "hang":
+            time.sleep(60)
+        elif rl == "revoked":
+            out = {{"error": {{"code": -32603, "message": "unexpected status 401 Unauthorized: token_revoked {SECRET_TOKEN}"}}}}
+        elif msg["method"] == "model/list":
+            out = {{"result": {{"data": [{{"id": "gpt-6.1-sol", "model": "gpt-6.1-sol", "displayName": "GPT-6.1-Sol", "isDefault": True}},
+                                        {{"id": "gpt-6-luna", "model": "gpt-6-luna", "displayName": "GPT-6-Luna", "isDefault": False}}]}}}}
+        else:
+            limits = json.loads(rl) if rl else {{"primary": {{"usedPercent": 0, "windowDurationMins": 300, "resetsAt": 4102444800}},
+                                                   "secondary": {{"usedPercent": 0, "windowDurationMins": 10080, "resetsAt": 4102444800}},
+                                                   "planType": "plus"}}
+            out = {{"result": {{"rateLimits": limits}}}}
+        print(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], **out}}), flush=True)
+    sys.exit(0)
 if args[:1] == ["login"]:
     print("Follow these steps to sign in with ChatGPT using device code authorization:", flush=True)
     print("   \\x1b[94mhttps://auth.openai.com/codex/device\\x1b[0m", flush=True)
@@ -35,7 +60,7 @@ if args[:1] == ["login"]:
 prompt = sys.stdin.read()
 refs = [args[i + 1] for i, a in enumerate(args) if a == "-i"]
 with open(os.environ["FAKE_CODEX_CALLS"], "a") as f:
-    f.write(json.dumps({{"home": home, "refs": [os.path.basename(r) for r in refs],
+    f.write(json.dumps({{"home": home, "args": args, "refs": [os.path.basename(r) for r in refs],
                         "ref_bytes": [open(r, "rb").read().hex() for r in refs], "prompt": prompt}}) + "\\n")
 mode = open(os.path.join(home, "mode")).read().strip() if os.path.exists(os.path.join(home, "mode")) else "ok"
 tid = str(uuid.uuid4())
@@ -82,11 +107,13 @@ def codex(api, tmp_path, monkeypatch):
     monkeypatch.setattr(cx, "PROFILES_ROOT", root)
     monkeypatch.setattr(cx, "_stores", {})
 
-    def profile(name: str, email: str, plan: str = "plus", mode: str = "ok") -> Path:
+    def profile(name: str, email: str, plan: str = "plus", mode: str = "ok", rl=None) -> Path:
         home = root / name
         home.mkdir(parents=True, exist_ok=True)
         (home / "auth.json").write_text(auth_json(email, plan))
         (home / "mode").write_text(mode)
+        if rl is not None:
+            (home / "rl.json").write_text(rl if isinstance(rl, str) else json.dumps(rl))
         return home
 
     def codex_calls() -> list[dict]:
@@ -302,3 +329,90 @@ async def test_login_timeout_fails(codex, monkeypatch):
                 break
             await asyncio.sleep(0.05)
     assert st["status"] == "failed" and "chưa đăng nhập xong" in st["error"]
+
+
+def win(used: float, mins: int, reset: float) -> dict:
+    return {"usedPercent": used, "windowDurationMins": mins, "resetsAt": int(reset)}
+
+
+@pytest.mark.asyncio
+async def test_quota_reads_primary_secondary_reset_and_token_error(codex):
+    module, client, profile, codex_calls, cx = codex
+    soon, later = time.time() + 3600, time.time() + 5 * 86400
+    async with client:
+        await add(client, profile("plus1", "a@x.com", rl={"primary": win(25, 300, soon), "secondary": win(4, 10080, later),
+                                                          "planType": "plus"}))
+        await add(client, profile("free1", "f@x.com", "free", rl={"primary": win(10, 10080, later), "planType": "free"}))
+        await add(client, profile("dead", "d@x.com", rl="revoked"))
+        r = await client.get("/api/images/codex/profiles")
+    rows = {p["label"]: p for p in r.json()["profiles"]}
+    q = rows["plus1"]["quota"]
+    assert q["plan"] == "plus"
+    assert q["primary"] == {"label": "Quota 5h", "left": 75.0, "resets_at": int(soon)}
+    assert q["secondary"] == {"label": "Quota Tuần", "left": 96.0, "resets_at": int(later)}
+    f = rows["free1"]["quota"]
+    assert f["plan"] == "free" and f["primary"]["label"] == "Quota Tuần" and "secondary" not in f
+    assert rows["dead"]["quota"] == {"error": "Cần đăng nhập lại"}
+    no_secret(r.text)
+
+
+@pytest.mark.asyncio
+async def test_quota_timeout_does_not_hang_listing_and_is_cached(codex, monkeypatch):
+    module, client, profile, codex_calls, cx = codex
+    monkeypatch.setattr(cx, "QUOTA_TIMEOUT", 0.8)
+    async with client:
+        await add(client, profile("slow", "s@x.com", rl="hang"))
+        await add(client, profile("ok", "o@x.com"))
+        t0 = time.time()
+        r = await client.get("/api/images/codex/profiles")
+        took = time.time() - t0
+        t1 = time.time()
+        await client.get("/api/images/codex/profiles")  # cache: không đọc lại
+        cached = time.time() - t1
+    rows = {p["label"]: p for p in r.json()["profiles"]}
+    assert took < 4, took
+    assert cached < 0.5, cached
+    assert "Không đọc được quota" in rows["slow"]["quota"]["error"]
+    assert rows["ok"]["quota"]["primary"]["left"] == 100.0
+
+
+@pytest.mark.asyncio
+async def test_quota_empty_5h_rests_until_reset_and_more_quota_draws_first(codex):
+    module, client, profile, codex_calls, cx = codex
+    soon, later = time.time() + 3600, time.time() + 5 * 86400
+    out = profile("out", "o@x.com", rl={"primary": win(100, 300, soon), "secondary": win(50, 10080, later)})
+    low = profile("low", "l@x.com", rl={"primary": win(80, 300, soon), "secondary": win(10, 10080, later)})
+    high = profile("high", "h@x.com", rl={"primary": win(5, 300, soon), "secondary": win(10, 10080, later)})
+    async with client:
+        for h in (out, low, high):
+            await add(client, h)
+        r = await client.post("/api/images/jobs", json={"template": "look", "inputs": LOOK, "prompt": "x",
+                                                        "engine": "codex", "skip_check": True})
+        events = await wait_job(module, r.json()["job"]["id"])
+        listing = (await client.get("/api/images/codex/profiles")).json()
+    assert events[-1]["event"] == "done", events
+    assert [c["home"] for c in codex_calls()] == [str(high.resolve())]
+    rows = {p["label"]: p for p in listing["profiles"]}
+    assert rows["out"]["status"] == "resting" and abs(rows["out"]["rest_until"] - int(soon)) < 2
+
+
+@pytest.mark.asyncio
+async def test_model_setting_adds_m_flag_and_default_omits_it(codex):
+    module, client, profile, codex_calls, cx = codex
+    async with client:
+        await add(client, profile("acc1", "a@x.com"))
+        models = (await client.get("/api/images/codex/models")).json()
+        job = {"template": "look", "inputs": LOOK, "prompt": "x", "engine": "codex", "skip_check": True}
+        await wait_job(module, (await client.post("/api/images/jobs", json=job)).json()["job"]["id"])
+        put = await client.put("/api/images/codex/settings", json={"model": "gpt-6-luna"})
+        bad = await client.put("/api/images/codex/settings", json={"model": "x; rm -rf"})
+        await wait_job(module, (await client.post("/api/images/jobs", json=job)).json()["job"]["id"])
+        back = await client.put("/api/images/codex/settings", json={"model": ""})
+        await wait_job(module, (await client.post("/api/images/jobs", json=job)).json()["job"]["id"])
+        got = (await client.get("/api/images/codex/settings")).json()
+    assert [m["id"] for m in models["models"]] == ["gpt-6.1-sol", "gpt-6-luna"] and models["models"][0]["default"]
+    assert put.json() == {"model": "gpt-6-luna"} and bad.status_code == 422 and back.json() == {"model": ""}
+    first, second, third = [c["args"] for c in codex_calls()]
+    assert "-m" not in first and "-m" not in third
+    assert second[second.index("-m") + 1] == "gpt-6-luna"
+    assert got == {"model": ""}

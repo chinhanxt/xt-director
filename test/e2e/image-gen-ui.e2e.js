@@ -54,6 +54,10 @@ function fakeFlowfit(dir) {
     ["acc1", "dorothy@x.test", "plus", "ready"], ["acc 6", "huy@x.test", "plus", "ready"], ["acc mua", "mua@x.test", "plus", "ready"],
     ["acc5", "ket@x.test", "plus", "resting"],
   ].map(([label, email, plan, status], i) => ({ id: `p${i + 1}`, label, path: `/home/u/.codex_profiles/${label}`, email, plan, status, enabled: true, uses: 0, error: status === "resting" ? "Hồ sơ Codex hết lượt." : "", rest_until: status === "resting" ? Date.now() / 1000 + 3600 : null }));
+  // #211: quota giả (75% / 96%, 35%, 10%, 0%)
+  const qw = (label, left, secs) => ({ label, left, resets_at: Date.now() / 1000 + secs });
+  [[75, 96], [35, 60], [10, 40], [0, 50]].forEach(([a, b], i) => (cx[i].quota = { plan: "plus", primary: qw("Quota 5h", a, 4020), secondary: qw("Quota Tuần", b, 5 * 86400 + 11 * 3600 + 30) }));
+  const cxSettings = { model: "" };
   const kols = [{ id: "k1", name: "Linh", image: "/files/uploads/kol_linh.jpg", created: 0 }];
   files.set("/files/uploads/kol_linh.jpg", path.join(REF, "model.jpg"));
   let seq = 0;
@@ -138,7 +142,14 @@ function fakeFlowfit(dir) {
       }
       if (url === "/api/images/templates") return send(200, TPL);
       // #205: hồ sơ Codex (FlowFit codex_image.py), không token
+      if (url === "/api/images/codex/models") return send(200, { models: [{ id: "gpt-6.1-sol", name: "GPT-6.1-Sol", default: true }, { id: "gpt-6-luna", name: "GPT-6-Luna", default: false }], model: cxSettings.model });
+      if (url === "/api/images/codex/settings" && req.method === "PUT") {
+        calls.push({ kind: "codex-settings", body });
+        cxSettings.model = body.model;
+        return send(200, cxSettings);
+      }
       if (url === "/api/images/codex/profiles" && req.method === "GET") {
+        if (req.url.includes("refresh=1")) calls.push({ kind: "codex-refresh" });
         const ready = cx.filter((p) => p.status === "ready").length;
         return send(200, { profiles: cx, ready, total: cx.length });
       }
@@ -721,16 +732,16 @@ async function main() {
       await ev(`document.querySelector('.nav-item[data-view="accounts"]').click()`);
       await waitFor(`!document.querySelector('#cxBlock').classList.contains('hidden') && document.querySelectorAll('#cxBody tr[data-cx-id]').length===4`);
       await ev(`document.querySelector('#cxBlock').open=true`);
-      const rows = await ev(`return [...document.querySelectorAll('#cxBody tr[data-cx-id]')].map(r=>[...r.cells].slice(0,4).map(c=>c.textContent.trim()).join('|'))`);
+      const rows = await ev(`return [...document.querySelectorAll('#cxBody tr[data-cx-id]')].map(r=>[0,1,2,4].map(k=>r.cells[k].textContent.trim()).join('|'))`);
       assert.strictEqual(rows[0], "acc1|dorothy@x.test|Plus|Sẵn sàng");
       assert.match(rows[3], /^acc5\|ket@x\.test\|Plus\|Hết lượt đến /);
       assert.strictEqual(await ev(`return document.querySelector('#cxSumReady').textContent`), "3/4");
       assert.ok(!(await ev(`return document.querySelector('#cxBlock').textContent`)).match(/token|eyJ/i));
       await ev(`document.querySelector('#cxBody [data-cx-action="toggle"][data-id="p2"]').click()`);
-      await waitFor(`/Tắt/.test(document.querySelector('#cxBody tr[data-cx-id="p2"]').cells[3].textContent)`);
+      await waitFor(`/Tắt/.test(document.querySelector('#cxBody tr[data-cx-id="p2"]').cells[4].textContent)`);
       assert.deepStrictEqual(calls("codex-patch").at(-1).body, { enabled: false });
       await ev(`document.querySelector('#cxBody [data-cx-action="toggle"][data-id="p2"]').click()`);
-      await waitFor(`/Sẵn sàng/.test(document.querySelector('#cxBody tr[data-cx-id="p2"]').cells[3].textContent)`);
+      await waitFor(`/Sẵn sàng/.test(document.querySelector('#cxBody tr[data-cx-id="p2"]').cells[4].textContent)`);
       assert.deepStrictEqual(calls("codex-patch").at(-1).body, { enabled: true });
       await ev(`document.querySelector('#btnCxLogin').click()`);
       await waitFor(`document.querySelector('#cxLabel')`);
@@ -742,6 +753,34 @@ async function main() {
       await ev(`document.querySelector('#cxLoginCancel').click()`);
       await waitFor(`document.querySelector('#cxForm').classList.contains('hidden')`);
       assert.strictEqual(calls("codex-login-cancel").length, 1);
+      await ev(`document.querySelector('.nav-item[data-view="image"]').click()`);
+      await waitFor(`document.querySelector('#view-image').classList.contains('active')`);
+    });
+
+    await check("#211 Codex: thanh quota 5h / tuần theo màu, làm mới, chọn Model Codex ở API & Cài đặt", async () => {
+      await ev(`document.querySelector('.nav-item[data-view="accounts"]').click()`);
+      await waitFor(`document.querySelectorAll('#cxBody [data-cx-quota]').length===8`);
+      await ev(`document.querySelector('#cxBlock').open=true`);
+      const bars = await ev(`return [...document.querySelectorAll('#cxBody tr[data-cx-id]')].map(r=>[...r.querySelectorAll('.cxq')].map(q=>q.className.replace('cxq ','')+':'+q.textContent.replace(/\\s+/g,' ').trim()))`);
+      assert.match(bars[0][0], /^hi:Quota 5h 75% làm mới sau 1h [0-7]m$/);
+      assert.match(bars[0][1], /^hi:Quota Tuần 96% làm mới sau 5d 1[01]h$/);
+      assert.match(bars[1][0], /^mid:Quota 5h 35%/);
+      assert.match(bars[2][0], /^low:Quota 5h 10%/);
+      assert.match(bars[3][0], /^low:Quota 5h 0%/);
+      await shot("211-codex-quota.png");
+      await ev(`document.querySelector('#btnCxRefresh').click()`);
+      const t = Date.now();
+      while (!calls("codex-refresh").length && Date.now() - t < 5000) await sleep(50);
+      assert.strictEqual(calls("codex-refresh").length, 1);
+      await ev(`document.querySelector('.nav-item[data-view="api"]').click()`);
+      await ev(`window.CodexProfiles.loadModels()`);
+      await waitFor(`document.querySelector('#setCodexModel').options.length===3`);
+      assert.deepStrictEqual(await ev(`return [...document.querySelector('#setCodexModel').options].map(o=>o.value+'='+o.textContent)`), ["=Mặc định của Codex", "gpt-6.1-sol=GPT-6.1-Sol (mặc định)", "gpt-6-luna=GPT-6-Luna"]);
+      await ev(`const s=document.querySelector('#setCodexModel'); s.value='gpt-6-luna'; s.dispatchEvent(new Event('change')); document.querySelector('#btnSaveSettings').click()`);
+      const t2 = Date.now();
+      while (!calls("codex-settings").length && Date.now() - t2 < 5000) await sleep(50);
+      assert.deepStrictEqual(calls("codex-settings").at(-1).body, { model: "gpt-6-luna" });
+      await shot("211-cai-dat-model-codex.png");
       await ev(`document.querySelector('.nav-item[data-view="image"]').click()`);
       await waitFor(`document.querySelector('#view-image').classList.contains('active')`);
     });

@@ -569,6 +569,7 @@
               <span class="tb-sep"></span>
               <span class="sum-stat" title="Hồ sơ bật, đã đăng nhập, không nghỉ hết lượt">Sẵn sàng <strong id="cxSumReady">0/0</strong></span>
               <span class="grow"></span>
+              <button class="icon-btn sm" data-stop id="btnCxRefresh" title="Đọc lại quota Codex ngay"><i data-lucide="refresh-cw"></i></button>
               <button class="icon-btn sm" data-stop id="btnCxPath" title="Thêm hồ sơ có sẵn bằng đường dẫn thư mục"><i data-lucide="folder-open"></i></button>
               <button class="btn btn-primary sm" data-stop id="btnCxLogin" title="Đăng nhập ChatGPT để thêm hồ sơ Codex mới"><i data-lucide="plus"></i><span>Thêm tài khoản Codex</span></button>
               <i data-lucide="chevron-down" class="chev"></i>
@@ -581,6 +582,7 @@
                     <th>Nhãn</th>
                     <th>Email</th>
                     <th>Gói</th>
+                    <th>Quota</th>
                     <th>Trạng thái</th>
                     <th style="width: 50px"></th>
                   </tr>
@@ -1323,6 +1325,10 @@
               <label class="field">
                 <span class="field-label" title="Dùng cho đạo diễn, QC, trợ lý. Danh sách lấy từ Antigravity">Model mặc định</span>
                 <select id="setAiModel" class="select"><option value="">Chưa chọn</option></select>
+              </label>
+              <label class="field">
+                <span class="field-label" title="Model cho nơi tạo Codex ở tab Tạo ảnh (codex exec -m). Danh sách lấy từ Codex">Model Codex (tạo ảnh)</span>
+                <select id="setCodexModel" class="select"><option value="">Mặc định của Codex</option></select>
               </label>
               <div class="field">
                 <span class="field-label" title="Dịch vụ Python: đạo diễn, QC, âm thanh. Tự bật / tắt theo app">FlowFit</span>
