@@ -507,9 +507,9 @@ Trả về DUY NHẤT một khối ```json (`use` áp trước, rồi tới `ops
 {{"say": "câu nói ngắn tiếng Việt, mỗi bước một câu", "use": [ ...mục thư viện... ], "ops": [ ...thao tác thô... ]}}"""
 
 
-def suppress_all(fn, *args):
+def suppress_all(fn, *args, **kw):
     try:
-        fn(*args)
+        fn(*args, **kw)
     except Exception:  # noqa: BLE001 — chỉ là nạp sẵn: thiếu model thì tin chat tự bỏ qua tầng nghĩa
         pass
 
