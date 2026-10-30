@@ -11,11 +11,26 @@ const DEFAULT_UPSTREAM = "https://daily-cloudcode-pa.googleapis.com";
 const MAX_ATTEMPTS = 4;
 const QUOTA_COOLDOWN_MS = 5 * 60 * 1000;
 const ERROR_COOLDOWN_MS = 60 * 1000;
+// Hết giờ chờ header từ upstream (#204): quá giờ thì huỷ, tài khoản nghỉ ngắn, thử tài khoản kế.
+// Chỉ tính tới header đầu; luồng đang chảy không bị cắt. generateContent (không stream) trả header khi xong.
+const HEADER_TIMEOUTS = { short: 10 * 1000, stream: 25 * 1000, generate: 120 * 1000 };
+const TIMEOUT_COOLDOWN_MS = 30 * 1000;
+const TOKEN_REFRESH_EVERY_MS = 60 * 1000;
+const TOKEN_FRESH_MS = 5 * 60 * 1000; // refresh nền khi token còn dưới 5 phút
+const SLOW_RATIO = 0.5; // trung bình (thời gian tới header / hạn) trên ngưỡng này thì xếp sau
+const SLOW_TTL_MS = 10 * 60 * 1000; // dấu "chậm" hết hiệu lực sau 10 phút không đo lại
+const LOG_SIZE = 200;
 const GROUPS = ["gemini", "claude"];
 const HOP_BY_HOP = new Set([
   "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
   "te", "trailers", "transfer-encoding", "upgrade", "host", "authorization", "content-length",
 ]);
+
+function requestKind(url) {
+  if (/:streamGenerateContent\b/.test(url)) return "stream";
+  if (/:generateContent\b/.test(url)) return "generate";
+  return "short";
+}
 
 function modelGroup(body) {
   let model = "";
@@ -33,7 +48,10 @@ function retryAfterMs(headers, body) {
 }
 
 class AiProxy {
-  constructor({ accounts, upstream = DEFAULT_UPSTREAM, port = DEFAULT_PORT, host = "127.0.0.1", now = Date.now } = {}) {
+  constructor({
+    accounts, upstream = DEFAULT_UPSTREAM, port = DEFAULT_PORT, host = "127.0.0.1", now = Date.now,
+    timeouts = {}, refreshEveryMs = TOKEN_REFRESH_EVERY_MS,
+  } = {}) {
     this.accounts = accounts;
     this.upstream = upstream;
     this.port = port;
@@ -41,6 +59,34 @@ class AiProxy {
     this.now = now;
     this.server = null;
     this.cooldown = new Map(); // `${id}:${group}` -> hết nghỉ lúc (ms)
+    this.timeouts = { ...HEADER_TIMEOUTS, ...timeouts };
+    this.refreshEveryMs = refreshEveryMs;
+    this.refreshTimer = null;
+    this.speed = new Map(); // `${id}:${group}` -> { ratio: trung bình trượt thời gian tới header / hạn, at }
+    this.log = []; // các lượt gần nhất cho /admin/ai/proxy/stats
+  }
+
+  _slow(id, group) {
+    const s = this.speed.get(`${id}:${group}`);
+    return Boolean(s && s.ratio > SLOW_RATIO && this.now() - s.at < SLOW_TTL_MS);
+  }
+
+  _measure(id, group, ratio) {
+    const key = `${id}:${group}`;
+    const prev = this.speed.get(key);
+    this.speed.set(key, { ratio: prev ? (prev.ratio + ratio) / 2 : ratio, at: this.now() });
+  }
+
+  // Refresh access token nền cho mọi tài khoản LIVE còn dưới 5 phút, để lượt agy không phải chờ.
+  async refreshTokens() {
+    const live = this.accounts.list().filter((a) => a.status === "LIVE");
+    await Promise.all(live.map((a) => this.accounts.accessToken(a.id, { minValidMs: TOKEN_FRESH_MS }).catch(() => {})));
+  }
+
+  stats() {
+    const latency = {};
+    for (const [key, v] of this.speed) latency[key] = { ratio: Math.round(v.ratio * 100) / 100, at: v.at };
+    return { recent: this.log.slice(), latency };
   }
 
   _cooling(id, group) {
@@ -65,7 +111,7 @@ class AiProxy {
     return this.accounts.list()
       .filter((a) => a.status === "LIVE" && !/license/i.test(a.lastError || ""))
       .filter((a) => !skip.has(a.id) && !this._cooling(a.id, group) && !this._exhausted(a, group))
-      .sort((a, b) => (a.lastUsedAt || 0) - (b.lastUsedAt || 0));
+      .sort((a, b) => (this._slow(a.id, group) - this._slow(b.id, group)) || ((a.lastUsedAt || 0) - (b.lastUsedAt || 0)));
   }
 
   status() {
@@ -85,6 +131,11 @@ class AiProxy {
       });
       this.port = srv.address().port;
       this.server = srv;
+      this.refreshTokens();
+      if (this.refreshEveryMs > 0) {
+        this.refreshTimer = setInterval(() => this.refreshTokens(), this.refreshEveryMs);
+        this.refreshTimer.unref();
+      }
     }
     return `http://${this.host}:${this.port}`;
   }
@@ -93,6 +144,8 @@ class AiProxy {
     const srv = this.server;
     if (!srv) return;
     this.server = null;
+    clearInterval(this.refreshTimer);
+    this.refreshTimer = null;
     await new Promise((resolve) => {
       srv.close(() => resolve());
       if (srv.closeAllConnections) srv.closeAllConnections();
@@ -106,8 +159,8 @@ class AiProxy {
     res.end(body);
   }
 
-  // Gửi một lần lên upstream; resolve khi có header phản hồi.
-  _send(req, body, token) {
+  // Gửi một lần lên upstream; resolve khi có header phản hồi, quá timeoutMs thì huỷ (err.timeout).
+  _send(req, body, token, timeoutMs) {
     // Chỉ lấy path + query của client; host luôn là upstream đã cấu hình (token không lọt ra host lạ).
     const { pathname, search } = new URL(req.url, "http://proxy.invalid");
     const url = new URL(this.upstream.replace(/\/+$/, "") + pathname + search);
@@ -117,8 +170,13 @@ class AiProxy {
     if (body.length || !["GET", "HEAD"].includes(req.method)) headers["content-length"] = body.length;
     const lib = url.protocol === "https:" ? https : http;
     return new Promise((resolve, reject) => {
-      const up = lib.request(url, { method: req.method, headers }, resolve);
-      up.on("error", reject);
+      const timer = setTimeout(() => {
+        const err = new Error(`upstream không trả header sau ${timeoutMs} ms`);
+        err.timeout = true;
+        up.destroy(err);
+      }, timeoutMs);
+      const up = lib.request(url, { method: req.method, headers }, (r) => { clearTimeout(timer); resolve(r); });
+      up.on("error", (err) => { clearTimeout(timer); reject(err); });
       up.end(body);
     });
   }
@@ -128,32 +186,53 @@ class AiProxy {
     for await (const c of req) chunks.push(c);
     const body = Buffer.concat(chunks);
     const group = modelGroup(body);
+    const timeoutMs = this.timeouts[requestKind(req.url)];
     const tried = new Set();
+    const entry = { at: Date.now(), path: new URL(req.url, "http://proxy.invalid").pathname, group, status: null, ms: null, attempts: [] };
+    this.log.push(entry);
+    if (this.log.length > LOG_SIZE) this.log.shift();
+    const done = (status) => { entry.status = status; entry.ms = Date.now() - entry.at; };
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       const acc = this._ready(group, tried)[0];
       if (!acc) break;
       tried.add(acc.id);
       const last = attempt === MAX_ATTEMPTS || !this._ready(group, tried).length;
+      const step = { id: acc.id, email: acc.email, result: null, tokenMs: 0, headerMs: 0 };
+      entry.attempts.push(step);
 
       let token;
+      const t0 = Date.now();
       try {
         token = await this.accounts.accessToken(acc.id);
-      } catch (_err) {
-        // Refresh hỏng: accessToken đã đánh DIE. Lỗi mạng tới Google: nghỉ 60 giây.
+      } catch (err) {
+        // Refresh hỏng: accessToken đã đánh DIE. Lỗi mạng / treo tới Google: nghỉ 60 giây.
+        step.tokenMs = Date.now() - t0;
+        step.result = "token-error";
         this._rest(acc.id, GROUPS, ERROR_COOLDOWN_MS);
         continue;
       }
+      step.tokenMs = Date.now() - t0;
       this.accounts.markUsed(acc.id);
 
       let up;
+      const t1 = Date.now();
       try {
-        up = await this._send(req, body, token);
+        up = await this._send(req, body, token, timeoutMs);
       } catch (err) {
-        this._rest(acc.id, GROUPS, ERROR_COOLDOWN_MS);
-        if (last) return this._fail(res, 502, `Upstream lỗi mạng: ${err.message}`);
+        step.headerMs = Date.now() - t1;
+        step.result = err.timeout ? "timeout" : "net-error";
+        if (err.timeout) this._measure(acc.id, group, 1);
+        this._rest(acc.id, GROUPS, err.timeout ? TIMEOUT_COOLDOWN_MS : ERROR_COOLDOWN_MS);
+        if (last) {
+          done(err.timeout ? 504 : 502);
+          return this._fail(res, err.timeout ? 504 : 502, `Upstream ${err.timeout ? "quá giờ" : "lỗi mạng"}: ${err.message}`);
+        }
         continue;
       }
+      step.headerMs = Date.now() - t1;
+      step.result = up.statusCode;
+      this._measure(acc.id, group, Math.min(1, step.headerMs / timeoutMs));
 
       // 429: đọc hết body (nhỏ) để lấy retryDelay, kể cả ở lần thử cuối rồi trả nguyên body cho client.
       let quotaBody = null;
@@ -175,14 +254,16 @@ class AiProxy {
       for (const [k, v] of Object.entries(up.headers)) {
         if (!HOP_BY_HOP.has(k) || k === "content-length") headers[k] = v;
       }
+      done(up.statusCode);
       res.writeHead(up.statusCode, up.statusMessage, headers);
       if (quotaBody) return res.end(quotaBody);
       // pipeline: upstream đứt thì hủy res (agy nhận lỗi, không treo); agy ngắt thì hủy upstream.
       pipeline(up, res, () => {});
       return;
     }
+    done(503);
     this._fail(res, 503, `Không còn tài khoản AI sẵn sàng cho nhóm ${group}`);
   }
 }
 
-module.exports = { AiProxy, modelGroup, retryAfterMs, DEFAULT_PORT, DEFAULT_UPSTREAM };
+module.exports = { AiProxy, modelGroup, requestKind, HEADER_TIMEOUTS, retryAfterMs, DEFAULT_PORT, DEFAULT_UPSTREAM };
