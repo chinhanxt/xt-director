@@ -37,6 +37,7 @@ from script_templates import create_router as script_router
 from flow_import import create_router as flow_import_router
 from post_render import create_router as post_router
 import image_gen
+import showcase
 from image_gen import create_router as image_router
 from post_agent import warm_all as post_agent_warm
 from skill_select import create_router as skills_router
@@ -404,6 +405,7 @@ async def lifespan(app):
     await publishing.recover()
     publishing.start_scheduler()
     tasks = [asyncio.create_task(worker()), asyncio.create_task(flow_import.watch()), asyncio.create_task(watch_parent())]
+    await showcase_router.resume()  # #214: job Khoe đồ dở dang (clip Muse đang chạy, ghép dở)
     if 'PYTEST_CURRENT_TEST' not in os.environ:
         tasks.append(asyncio.create_task(post_agent_warm()))  # nạp sẵn phiên agy + model nhúng ngay khi app mở
     yield
@@ -427,7 +429,10 @@ app.include_router(publishing.router)
 app.include_router(script_router(DATA))
 flow_import = flow_import_router(db, save_db, OUT, rel, new_id, now, log, step_assemble, absf=absf)
 app.include_router(flow_import)
-app.include_router(post_router(DATA, assemble, probe_duration, rel, absf))
+post = post_router(DATA, assemble, probe_duration, rel, absf)
+app.include_router(post)
+showcase_router = showcase.create_router(DATA, post.edits)  # #214 Khoe đồ nhanh: ghép bằng hàm bản dựng của Hậu kỳ
+app.include_router(showcase_router)
 app.include_router(image_router(DATA, lambda src, name: kol_from_image(src, name)))
 app.include_router(skills_router())  # #161 trang Quản lý skill
 app.mount("/files", StaticFiles(directory=DATA), name="files")

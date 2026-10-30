@@ -621,6 +621,35 @@ async def generate_muse(prompt: str, refs: dict[str, Path], aspect: str, dest: P
     return round(time.time() - started, 1)
 
 
+ENGINES = ('agy', 'muse', 'aidancing', 'codex')
+
+
+async def draw_one(engine: str, prompt: str, refs: dict[str, Path], aspect: str, dest: Path, *, data: Path | None = None,
+                   aidancing: str | None = None, people: list[Path] | None = None,
+                   on_profile: Callable[[dict], None] = lambda p: None) -> dict:
+    """Vẽ một ảnh bằng một trong 4 nơi tạo, ghi PNG vào `dest` (#214: tab Tạo ảnh và Khoe đồ nhanh dùng chung).
+    `refs` = ref-1, ref-2… theo thứ tự; AIDancing nhận `aidancing` (EDIT_IMAGE | OUTFIT_SWAP) + ảnh `people`
+    (người trước, đồ sau); Codex cần `data` (kho hồ sơ). Trả {seconds, profile?}. Không có ảnh: ImageError."""
+    if engine == 'muse':
+        return {'seconds': await generate_muse(prompt, refs, aspect, dest)}
+    if engine == 'aidancing':
+        raw = dest.with_name('aidancing.img')
+        try:
+            done = await AD.generate(aidancing, prompt, list(people or []), raw)
+        except AD.AidancingError as exc:
+            raise ImageError(exc.kind, str(exc), exc.quote) from exc
+        to_png(raw, dest)
+        return {'seconds': done['seconds']}
+    if engine == 'codex':
+        try:
+            done = await CX.generate(CX.store_for(data), prompt, refs, aspect, dest, to_png, on_profile)
+        except CX.CodexError as exc:
+            raise ImageError('quota' if exc.kind == 'quota' else exc.kind if exc.kind in ('refusal', 'timeout')
+                             else 'tool', str(exc), exc.quote) from exc
+        return {'seconds': done['seconds'], 'profile': done['profile']}
+    return {'seconds': await generate_one(prompt, refs, dest)}
+
+
 CHECK_SPEC = """{
   "checks": [{"n": 0, "role": "chung", "ok": true, "note": "..."}, {"n": 1, "role": "char", "ok": true, "note": "..."}],
   "pass": true,
@@ -745,34 +774,19 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
         job.update(status='failed', error=f'agy lỗi khi viết prompt: {exc}')
         log.emit('error', {'job': jid, 'error': job['error']})
         return
-    muse = body.engine == 'muse'
     where = {'agy': 'agy', 'muse': 'Muse', 'aidancing': 'AIDancing', 'codex': 'Codex'}[body.engine]
     model = {'agy': IMAGE_MODEL, 'muse': MUSE_MODEL, 'aidancing': tpl.get('aidancing'), 'codex': 'codex'}[body.engine]
     used: dict[Path, str] = {}  # ảnh tạm → hồ sơ Codex đã vẽ (#205)
+    people_first = sorted(inputs, key=lambda i: ROLES.index(i['role']))  # AIDancing: image1 người, image2 đồ
 
     async def draw(prompt: str, refs: dict[str, Path], out: Path) -> float:
-        if muse:
-            return await generate_muse(prompt, refs, job['aspect'], out)
-        if body.engine == 'aidancing':
-            raw = out.with_name('aidancing.img')
-            try:
-                people_first = sorted(inputs, key=lambda i: ROLES.index(i['role']))  # image1 người, image2 đồ
-                done = await AD.generate(tpl['aidancing'], prompt, [i['path'] for i in people_first], raw)
-            except AD.AidancingError as exc:
-                raise ImageError(exc.kind, str(exc), exc.quote) from exc
-            to_png(raw, out)
-            return done['seconds']
-        if body.engine == 'codex':
-            try:
-                done = await CX.generate(CX.store_for(lib.dir.parent), prompt, refs, job['aspect'], out, to_png,
-                                         lambda p: log.emit('step', {'job': jid, 'phase': 'gen', 'profile': p['label'],
+        done = await draw_one(body.engine, prompt, refs, job['aspect'], out, data=lib.dir.parent,
+                              aidancing=tpl.get('aidancing'), people=[i['path'] for i in people_first],
+                              on_profile=lambda p: log.emit('step', {'job': jid, 'phase': 'gen', 'profile': p['label'],
                                                                      'text': f"Codex · hồ sơ {p['label']}"}))
-            except CX.CodexError as exc:
-                raise ImageError('quota' if exc.kind == 'quota' else exc.kind if exc.kind in ('refusal', 'timeout')
-                                 else 'tool', str(exc), exc.quote) from exc
+        if 'profile' in done:
             used[out] = done['profile']
-            return done['seconds']
-        return await generate_one(prompt, refs, out)
+        return done['seconds']
 
     async def one(k: int):
         async with slots():
