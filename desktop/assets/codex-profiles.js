@@ -2,7 +2,7 @@
 // App chỉ hiện nhãn, email, gói, trạng thái (không bao giờ có token). Thêm: đăng nhập ChatGPT (link + mã thiết bị)
 // hoặc đường dẫn thư mục có sẵn. Bật / tắt, xoá khỏi app (không xoá thư mục).
 // #211: thanh quota 5h / tuần mỗi hồ sơ (FlowFit đọc qua codex app-server, cache 60 s; nút làm mới đọc lại ngay)
-// + ô "Model Codex (tạo ảnh)" ở API & Cài đặt (lưu trong FlowFit codex_settings.json, trống = mặc định Codex).
+// + ô "Model Codex (tạo ảnh)" và "Effort Codex (tạo ảnh)" ở API & Cài đặt (lưu trong FlowFit codex_settings.json, trống = mặc định).
 (function () {
   const API = "/flowfit/api/images/codex";
   const $ = (s) => document.querySelector(s);
@@ -218,18 +218,36 @@
     });
   }
 
-  // ─── API & Cài đặt: Model Codex (tạo ảnh) ───
+  // ─── API & Cài đặt: Model + Effort Codex (tạo ảnh) ───
+  let codexModels = [];
+
+  function fillEfforts(cur) {
+    const eff = $("#setCodexEffort");
+    const sel = $("#setCodexModel");
+    if (!eff || !sel) return;
+    const m = codexModels.find((x) => x.id === sel.value) || codexModels.find((x) => x.default);
+    const list = m?.efforts || [];
+    eff.innerHTML = `<option value="">Mặc định của model${m?.default_effort ? ` (${m.default_effort})` : ""}</option>`;
+    for (const e of list) eff.add(new Option(e, e));
+    if (cur && !list.includes(cur)) eff.add(new Option(cur, cur));
+    eff.value = cur || "";
+  }
+
   async function loadModels() {
     const sel = $("#setCodexModel");
+    const eff = $("#setCodexEffort");
     if (!sel) return;
     try {
       const d = await api(`${API}/models`);
+      codexModels = d.models || [];
       const cur = sel.dataset.dirty ? sel.value : d.model || "";
+      const curEff = eff?.dataset.dirty ? eff.value : d.effort || "";
       sel.innerHTML = `<option value="">Mặc định của Codex</option>`;
-      for (const m of d.models || []) sel.add(new Option(`${m.name}${m.default ? " (mặc định)" : ""}`, m.id));
+      for (const m of codexModels) sel.add(new Option(`${m.name}${m.default ? " (mặc định)" : ""}`, m.id));
       if (cur && ![...sel.options].some((o) => o.value === cur)) sel.add(new Option(cur, cur));
       sel.value = cur;
-      sel.title = (d.models || []).length ? "Danh sách lấy từ Codex (model/list)" : "Chưa đọc được danh sách model (cần một hồ sơ Codex đã đăng nhập)";
+      fillEfforts(curEff);
+      sel.title = codexModels.length ? "Danh sách lấy từ Codex (model/list)" : "Chưa đọc được danh sách model (cần một hồ sơ Codex đã đăng nhập)";
     } catch {
       sel.title = "FlowFit chưa chạy";
     }
@@ -237,15 +255,23 @@
 
   function bindSettings() {
     const sel = $("#setCodexModel");
+    const eff = $("#setCodexEffort");
     if (!sel || sel.dataset.bound) return;
     sel.dataset.bound = "1";
-    sel.addEventListener("change", () => (sel.dataset.dirty = "1"));
+    sel.addEventListener("change", () => {
+      sel.dataset.dirty = "1";
+      const keep = eff?.value || "";
+      fillEfforts(keep);
+      if (eff && eff.value !== keep) eff.dataset.dirty = "1";
+    });
+    eff?.addEventListener("change", () => (eff.dataset.dirty = "1"));
     sel.addEventListener("focus", () => sel.options.length <= 1 && loadModels());
     $("#btnSaveSettings")?.addEventListener("click", async () => {
-      if (!sel.dataset.dirty) return;
+      if (!sel.dataset.dirty && !eff?.dataset.dirty) return;
       try {
-        await api(`${API}/settings`, { method: "PUT", body: { model: sel.value } });
+        await api(`${API}/settings`, { method: "PUT", body: { model: sel.value, effort: eff?.value || "" } });
         delete sel.dataset.dirty;
+        if (eff) delete eff.dataset.dirty;
       } catch (err) {
         toast(`Chưa lưu được model Codex: ${err.message}`, true);
       }

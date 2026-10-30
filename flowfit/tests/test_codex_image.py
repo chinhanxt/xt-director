@@ -38,7 +38,9 @@ if args[:1] == ["app-server"]:
         elif rl == "revoked":
             out = {{"error": {{"code": -32603, "message": "unexpected status 401 Unauthorized: token_revoked {SECRET_TOKEN}"}}}}
         elif msg["method"] == "model/list":
-            out = {{"result": {{"data": [{{"id": "gpt-6.1-sol", "model": "gpt-6.1-sol", "displayName": "GPT-6.1-Sol", "isDefault": True}},
+            out = {{"result": {{"data": [{{"id": "gpt-6.1-sol", "model": "gpt-6.1-sol", "displayName": "GPT-6.1-Sol", "isDefault": True,
+                                         "supportedReasoningEfforts": [{{"reasoningEffort": "low"}}, {{"reasoningEffort": "high"}}],
+                                         "defaultReasoningEffort": "low"}},
                                         {{"id": "gpt-6-luna", "model": "gpt-6-luna", "displayName": "GPT-6-Luna", "isDefault": False}}]}}}}
         else:
             limits = json.loads(rl) if rl else {{"primary": {{"usedPercent": 0, "windowDurationMins": 300, "resetsAt": 4102444800}},
@@ -404,15 +406,19 @@ async def test_model_setting_adds_m_flag_and_default_omits_it(codex):
         models = (await client.get("/api/images/codex/models")).json()
         job = {"template": "look", "inputs": LOOK, "prompt": "x", "engine": "codex", "skip_check": True}
         await wait_job(module, (await client.post("/api/images/jobs", json=job)).json()["job"]["id"])
-        put = await client.put("/api/images/codex/settings", json={"model": "gpt-6-luna"})
+        put = await client.put("/api/images/codex/settings", json={"model": "gpt-6-luna", "effort": "high"})
         bad = await client.put("/api/images/codex/settings", json={"model": "x; rm -rf"})
+        bad_effort = await client.put("/api/images/codex/settings", json={"effort": "hi gh"})
         await wait_job(module, (await client.post("/api/images/jobs", json=job)).json()["job"]["id"])
         back = await client.put("/api/images/codex/settings", json={"model": ""})
         await wait_job(module, (await client.post("/api/images/jobs", json=job)).json()["job"]["id"])
         got = (await client.get("/api/images/codex/settings")).json()
     assert [m["id"] for m in models["models"]] == ["gpt-6.1-sol", "gpt-6-luna"] and models["models"][0]["default"]
-    assert put.json() == {"model": "gpt-6-luna"} and bad.status_code == 422 and back.json() == {"model": ""}
+    assert models["models"][0]["efforts"] == ["low", "high"] and models["models"][0]["default_effort"] == "low"
+    assert put.json() == {"model": "gpt-6-luna", "effort": "high"} and bad.status_code == 422
+    assert bad_effort.status_code == 422 and back.json() == {"model": "", "effort": ""}
     first, second, third = [c["args"] for c in codex_calls()]
-    assert "-m" not in first and "-m" not in third
+    assert "-m" not in first and "-m" not in third and "-c" not in first and "-c" not in third
+    assert second[second.index("-c") + 1] == 'model_reasoning_effort="high"'
     assert second[second.index("-m") + 1] == "gpt-6-luna"
-    assert got == {"model": ""}
+    assert got == {"model": "", "effort": ""}
