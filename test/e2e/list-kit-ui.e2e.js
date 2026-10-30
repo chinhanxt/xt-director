@@ -28,12 +28,24 @@ const TEMPLATES = JSON.parse(
   { cwd: path.join(ROOT, "flowfit"), encoding: "utf8" })
 );
 
+// ảnh nhỏ đúng cỡ FlowFit thật: ảnh bìa clip rộng 270 (post_render.make_poster), ảnh bìa video mẫu rộng 360
+// (style_measure.poster), ảnh nhỏ KOL cạnh dài 256 (server.KOL_THUMB)
+function sized(dir, vf) {
+  fs.mkdirSync(dir, { recursive: true });
+  return JPGS.map((f) => {
+    const out = path.join(dir, path.basename(f));
+    execFileSync("ffmpeg", ["-y", "-v", "error", "-i", f, "-vf", vf, "-q:v", "5", out]);
+    return out;
+  });
+}
+
 function makeClip(file) {
   execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", "gradients=s=180x320:c0=#8a7d6c:c1=#3b352e:d=1:r=12", "-c:v", "libx264", "-pix_fmt", "yuv420p", file]);
 }
 
 // FlowFit giả: 200 KOL / video mẫu / skill / ảnh Kho / bản xuất; /edits ghi lại thân request
-function fakeFlowfit(clip) {
+function fakeFlowfit(clip, tmp) {
+  const small = { poster: sized(path.join(tmp, "p270"), "scale=270:-2"), ref: sized(path.join(tmp, "p360"), "scale=360:-2"), thumb: sized(path.join(tmp, "t256"), "scale=-2:256") };
   const calls = [];
   const t0 = 1_760_000_000;
   const named = (i, special, base) => (i === 137 ? special : `${base} ${i + 1}`);
@@ -65,8 +77,9 @@ function fakeFlowfit(clip) {
       }
       if (url === "/api/post/poster" || (url.startsWith("/files/") && url.endsWith(".jpg"))) {
         const i = Number((url.match(/(\d+)/) || [0, 0])[1]) || 0;
+        const set = url === "/api/post/poster" ? small.poster : url.endsWith("/poster.jpg") ? small.ref : url.endsWith("_thumb.jpg") ? small.thumb : JPGS;
         res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "max-age=60" });
-        return fs.createReadStream(JPGS[i % JPGS.length]).pipe(res);
+        return fs.createReadStream(set[i % set.length]).pipe(res);
       }
       if (url.startsWith("/files/") && url.endsWith(".mp4")) {
         res.writeHead(200, { "Content-Type": "video/mp4" });
@@ -82,7 +95,7 @@ async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "e2e192-"));
   const clip = path.join(tmp, "clip.mp4");
   makeClip(clip);
-  const ff = fakeFlowfit(clip);
+  const ff = fakeFlowfit(clip, tmp);
   await new Promise((r) => ff.srv.listen(0, "127.0.0.1", r));
   const ffPort = ff.srv.address().port;
 

@@ -53,7 +53,7 @@
         ? `<input class="input kol-name-input" data-kol-name="${esc(k.id)}" value="${esc(k.name)}" maxlength="80" aria-label="Tên KOL" />`
         : `<div class="media-name" title="${esc(k.name)}">${esc(k.name)}</div>`;
     return `<div class="media-item kol-card" data-kol="${esc(k.id)}">
-        <img class="media-preview" src="${esc(KP().thumbUrl(k))}" alt="" loading="lazy" data-kol-view="${esc(k.id)}" />
+        <img class="media-preview" src="${esc(KP().thumbUrl(k))}" alt="" loading="lazy" decoding="async" data-kol-view="${esc(k.id)}" />
         <div class="media-meta">${name}
           <div class="media-sub"><span>${k.description ? "Tạo bằng AI" : "Chân dung"}</span><span>${ago(k.created)}</span></div>
           <div class="media-actions">

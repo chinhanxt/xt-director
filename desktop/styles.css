@@ -1953,3 +1953,11 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 #view-image .pick-modal .pk-tools { padding: 10px 16px 0; }
 .kol-pick .kp-tools { padding: 10px 16px 0; }
 #batchTable { table-layout: fixed; min-width: 1240px; } /* #192: bảng dài nối thêm dòng không phải dàn lại cả bảng */
+/* #192 cuộn mượt danh sách dài: ô ngoài khung nhìn không dựng / vẽ (ô không có menu thả xuống tràn ra ngoài) */
+.kol-pick .kp, #view-image .pk { content-visibility: auto; contain-intrinsic-size: auto 120px auto 190px; }
+.lib-body .ctile { content-visibility: auto; contain-intrinsic-size: auto 80px auto 150px; }
+.rf-card { content-visibility: auto; contain-intrinsic-size: auto 168px auto 330px; }
+#igLibGrid .gi { content-visibility: auto; contain-intrinsic-size: auto 120px auto 220px; }
+/* bảng luồng / lưới cửa sổ chọn KOL: cách ly dựng + vẽ, cuộn không kéo cả trang dựng lại (đo: chọn KOL trên Sản xuất 20 → 31–35 FPS khi máy bận) */
+#view-batch .table-scroll { contain: strict; }
+.kol-pick .kp-bd { contain: content; }

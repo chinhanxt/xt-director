@@ -1340,7 +1340,7 @@ curl ${baseUrlV1}/videos \\
   }
 
   // #192: danh sách luồng dài: tìm không dấu (tên luồng, prompt, sản phẩm), lọc trạng thái, sắp xếp, đếm, tải dần
-  const batchLk = { q: "", sort: "", kind: "all", limit: 0 };
+  const batchLk = { q: "", sort: "", kind: "all", limit: 0, chunk: 4 };
   const BATCH_KINDS = [["all", "Mọi trạng thái"], ["idle", "Chờ"], ["running", "Đang tạo"], ["done", "Xong"], ["error", "Lỗi"]];
   const BATCH_SORTS = [["", "Thứ tự luồng"], ["new", "Mới thêm trước"], ["name", "Tên A–Z"]];
   const batchKind = (row) => (["running", "done", "error"].includes(row.status) ? row.status : "idle");

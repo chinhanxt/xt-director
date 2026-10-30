@@ -877,7 +877,7 @@
     const gi = (x) => {
       const nm = x.summary_vi || names[x.template] || "Ảnh";
       return `<div class="gi ${fresh.has(x.id) ? "new" : ""}" data-gi="${x.id}">
-          <div class="face" style="aspect-ratio:${ratioOf(x)}" draggable="true" data-drag="${x.id}"><img src="${esc(fileUrl(x.file))}" alt="" loading="lazy" draggable="false" /><span class="tag">${esc(names[x.template] || x.template || "Ảnh")}</span>
+          <div class="face" style="aspect-ratio:${ratioOf(x)}" draggable="true" data-drag="${x.id}"><img src="${esc(fileUrl(x.file))}" alt="" loading="lazy" decoding="async" draggable="false" /><span class="tag">${esc(names[x.template] || x.template || "Ảnh")}</span>
             <div class="hov">
               <div class="top">
                 <button class="ib" data-act="view" data-id="${x.id}" title="Xem">${ic("eye")}</button>
@@ -1129,7 +1129,7 @@
     const res = kit ? kit.query(items, pickPage, { kind: (it) => it.src, time: (it) => it.created }) : { list: items, total: items.length, matched: items.length };
     kit?.count("ig-pick", res);
     const used = new Set(Object.values(st.zones).flat().map((x) => x.path));
-    const tile = (it) => `<button class="pk ${it.path && used.has(it.path) ? "on" : ""}" data-pick="${esc(it.key)}" title="${esc(it.name)} · ${it.src}"><img src="${esc(it.url)}" alt="" loading="lazy" /><span>${esc(it.name)}</span></button>`;
+    const tile = (it) => `<button class="pk ${it.path && used.has(it.path) ? "on" : ""}" data-pick="${esc(it.key)}" title="${esc(it.name)} · ${it.src}"><img src="${esc(it.url)}" alt="" loading="lazy" decoding="async" /><span>${esc(it.name)}</span></button>`;
     if (kit?.append(bd.querySelector(".pick-grid"), "ig-pick", pickPage, res, ".pk", tile, kit.foot("ig-pick", res, { none: "Không có ảnh khớp" }))) return;
     bd.innerHTML = p.loading
       ? `<div class="empty">${ic("loader-circle", "spin")}<strong>Đang tải…</strong></div>`

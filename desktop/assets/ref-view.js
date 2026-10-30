@@ -121,7 +121,7 @@
     const facts = j.legacy ? `<span class="rf-old">${ic("history")}Bản cũ</span>` :
       m ? [m.shot_count ? `${m.shot_count} shot` : "", m.music?.bpm ? `${Math.round(m.music.bpm)} BPM` : m.music ? "không nhạc" : ""].filter(Boolean).join(" · ") : "";
     return `<div class="rf-card${st.open === j.id ? " on" : ""}" data-ref="${esc(j.id)}" title="${esc(nameOf(j))}">` +
-      `<div class="rf-poster">${j.poster ? `<img src="${file(j.poster)}" alt="" loading="lazy" draggable="false" />` : `<span class="rf-ph">${ic("film")}</span>`}${badge}</div>` +
+      `<div class="rf-poster">${j.poster ? `<img src="${file(j.poster)}" alt="" loading="lazy" decoding="async" draggable="false" />` : `<span class="rf-ph">${ic("film")}</span>`}${badge}</div>` +
       `<div class="rf-meta"><b>${esc(nameOf(j))}</b>` +
       (j.status === "done" ? (facts ? `<small>${facts}</small>` : "") :
         `<div class="rf-steps">${bars}</div><div class="rf-steplbl">${lbl}</div>`) +

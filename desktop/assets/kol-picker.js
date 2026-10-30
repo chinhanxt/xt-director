@@ -101,10 +101,10 @@
       if (box !== me) return;
       const res = kit ? kit.query(kols, lk) : { list: kols, total: kols.length, matched: kols.length };
       kit?.count("kol-pick", res);
-      const tile = (k) => `<button class="kp" data-kp-id="${esc(k.id)}" title="${esc(k.name)}"><img src="${esc(thumbUrl(k))}" alt="" loading="lazy" /><span>${esc(k.name)}</span></button>`;
+      const tile = (k) => `<button class="kp" data-kp-id="${esc(k.id)}" title="${esc(k.name)}"><img src="${esc(thumbUrl(k))}" alt="" loading="lazy" decoding="async" /><span>${esc(k.name)}</span></button>`;
       if (kit?.append(bd.querySelector(".kp-grid"), "kol-pick", lk, res, ".kp", tile, kit.foot("kol-pick", res))) return;
       bd.innerHTML = `<div class="kp-grid">${res.list
-        .map((k) => `<button class="kp" data-kp-id="${esc(k.id)}" title="${esc(k.name)}"><img src="${esc(thumbUrl(k))}" alt="" loading="lazy" /><span>${esc(k.name)}</span></button>`)
+        .map((k) => `<button class="kp" data-kp-id="${esc(k.id)}" title="${esc(k.name)}"><img src="${esc(thumbUrl(k))}" alt="" loading="lazy" decoding="async" /><span>${esc(k.name)}</span></button>`)
         .join("")}${kit ? kit.foot("kol-pick", res, { none: "Không có KOL khớp" }) : ""}</div>`;
     };
     if (kols.length && kit) {
@@ -114,7 +114,7 @@
     }
     bd.innerHTML = kols.length
       ? `<div class="kp-grid">${kols
-          .map((k) => `<button class="kp" data-kp-id="${esc(k.id)}" title="${esc(k.name)}"><img src="${esc(thumbUrl(k))}" alt="" loading="lazy" /><span>${esc(k.name)}</span></button>`)
+          .map((k) => `<button class="kp" data-kp-id="${esc(k.id)}" title="${esc(k.name)}"><img src="${esc(thumbUrl(k))}" alt="" loading="lazy" decoding="async" /><span>${esc(k.name)}</span></button>`)
           .join("")}</div>`
       : `<div class="empty">${ic("contact-round")}<strong>Chưa có KOL nào</strong><span>Thêm KOL ở tab KOL (tải ảnh hoặc tạo bằng AI), hoặc "Lưu vào KOL" từ Kho ảnh.</span><div class="empty-actions"><button class="btn" data-kp-tab>${ic("arrow-right")}Mở tab KOL</button></div></div>`;
   }

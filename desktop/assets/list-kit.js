@@ -84,12 +84,13 @@
     if (!box || !from || box.querySelectorAll(sel).length !== from) return false;
     box.querySelectorAll(`[data-lk-more="${CSS.escape(id)}"]`).forEach((n) => (n.closest(".lk-row") || n).remove());
     const add = res.list.slice(from);
+    const size = st.chunk || CHUNK; // dòng nặng (bảng luồng) nối ít hơn mỗi khung hình
     const step = (k) => {
       if (!box.isConnected || box.querySelectorAll(sel).length !== from + k) return;
-      const part = add.slice(k, k + CHUNK);
-      const last = k + CHUNK >= add.length;
+      const part = add.slice(k, k + size);
+      const last = k + size >= add.length;
       box.insertAdjacentHTML("beforeend", part.map(html).join("") + (last ? footHtml : ""));
-      if (!last) requestAnimationFrame(() => step(k + CHUNK));
+      if (!last) requestAnimationFrame(() => step(k + size));
     };
     step(0);
     return true;
