@@ -709,3 +709,11 @@ def test_agent_knows_track_ops_ting_at_cta_quieter_music_and_broll(api, fakes, t
 def post_edit_model(data: dict):
     import post_edit
     return post_edit.Edit.model_validate(data)
+
+
+def test_suppress_all_passes_keyword_args():
+    """warm() gọi suppress_all(SS.select, …, groups=…): phải truyền kwargs, không nuốt TypeError."""
+    import post_agent
+    got = {}
+    post_agent.suppress_all(lambda a, groups=None: got.update(a=a, groups=groups), 1, groups=['x'])
+    assert got == {'a': 1, 'groups': ['x']}
