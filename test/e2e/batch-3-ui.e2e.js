@@ -1,5 +1,6 @@
 // e2e #197: Sản xuất · chạy 1 lô 3 luồng cùng lúc bằng Muse giả, kiểm icon / trạng thái / nút từng hàng sau khi icon
-// hàng đổi sang background-image. Chạy: node test/e2e/batch-3-ui.e2e.js [thư-mục-ảnh]
+// hàng đổi sang background-image. #200: ảnh Nhân vật + Sản phẩm của 3 luồng chọn từ Kho ảnh (FlowFit giả), Muse giả
+// phải nhận đúng các ảnh đó. Chạy: node test/e2e/batch-3-ui.e2e.js [thư-mục-ảnh]
 // Mỗi lần một Chrome headless; không gọi Muse, không gọi agy.
 const assert = require("node:assert");
 const fs = require("fs");
@@ -18,14 +19,6 @@ const H = 930;
 const CHROME = process.env.CHROME_BIN || "google-chrome";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function jpg(color) {
-  const f = path.join(os.tmpdir(), `qa27-${color}.jpg`);
-  execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=96x128`, "-frames:v", "1", f]);
-  const b64 = fs.readFileSync(f).toString("base64");
-  fs.rmSync(f);
-  return { b64, mime: "image/jpeg", dataUrl: `data:image/jpeg;base64,${b64}` };
-}
-
 function mp4(dir, name, color) {
   execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=90x160:d=1`, "-pix_fmt", "yuv420p", path.join(dir, name)]);
   return { url: `/v1/media/${name}`, filename: name };
@@ -38,7 +31,18 @@ const QC = {
   "son_clip3.mp4": { pass: true, score: 9, issues: "", fix: "" },
 };
 
-function fakeFlowfit() {
+// Kho ảnh giả (#200): 1 chân dung + 3 ảnh SP, PNG thật
+function khoFixture() {
+  return [["k0a0b0c0d0", "0xd8c3a5"], ["k1a0b0c0d0", "0x9c2f3a"], ["k2a0b0c0d0", "0x2f6f9c"], ["k3a0b0c0d0", "0x6f9c2f"]].map(([id, color], i) => {
+    const f = path.join(os.tmpdir(), `qa200-${id}.png`);
+    execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=96x128`, "-frames:v", "1", f]);
+    const buf = fs.readFileSync(f);
+    fs.rmSync(f);
+    return { id, file: `/files/images/${id}.png`, template: i ? "product-shot" : "kol-portrait", summary_vi: `Ảnh kho ${i}`, created: 1761800000 + i, buf };
+  });
+}
+
+function fakeFlowfit(kho = []) {
   const calls = { uploads: 0, qc: [] };
   const srv = http.createServer((req, res) => {
     const send = (code, body) => {
@@ -49,6 +53,13 @@ function fakeFlowfit() {
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
       const raw = Buffer.concat(chunks);
+      if (req.url.split("?")[0] === "/api/images") return send(200, kho.map(({ buf, ...x }) => x));
+      if (req.url === "/api/images/templates") return send(200, []);
+      const hit = kho.find((x) => x.file === req.url);
+      if (hit) {
+        res.writeHead(200, { "Content-Type": "image/png" });
+        return res.end(hit.buf);
+      }
       if (req.url === "/api/uploads" && req.method === "POST") {
         calls.uploads += 1;
         const name = raw.toString("latin1").match(/filename="([^"]+)"/)[1];
@@ -117,9 +128,9 @@ async function main() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "qa197-chrome-"));
   const store = new Store(dataDir);
   const media = store.mediaDir;
-  const product = { ...jpg("0x9c2f3a"), name: "sp.jpg" };
-  const kol = { ...jpg("0xd8c3a5"), name: "kol.jpg" };
-  const base = { selected: true, mode: "video", aspectRatio: "9:16", duration: "10s", quality: "4K", productImage: product, characterImage: kol, status: "idle" };
+  const kho = khoFixture();
+  // #200: luồng chưa có ảnh; ảnh Nhân vật + Sản phẩm chọn từ Kho ảnh trên giao diện
+  const base = { selected: true, mode: "video", aspectRatio: "9:16", duration: "10s", quality: "4K", productImage: null, characterImage: null, status: "idle" };
   store.saveBatchRows([
     { ...base, id: "a1", streamLabel: "SP A", prompt: "Người mẫu cầm túi da đi dạo" },
     { ...base, id: "a2", streamLabel: "SP B", prompt: "Người mẫu mặc váy lụa xoay người" },
@@ -141,7 +152,7 @@ async function main() {
     async redoClip() { throw new Error("không dùng"); },
   };
   const server = new MuseServer({ rootDir: ROOT, dataDir, port: 0, engine, store });
-  const fake = await fakeFlowfit();
+  const fake = await fakeFlowfit(kho);
   server.flowfit = { status: () => ({ running: true, port: fake.port }), start: async () => true, stop: async () => {} };
   const baseUrl = await server.start();
   const cdpPort = await freePort();
@@ -191,6 +202,24 @@ async function main() {
       for (const id of ["a1", "a2", "a3"]) assert.ok(await ev(`return ${iconsOk(id)}`), `icon hàng ${id}`);
     });
 
+    await check("ảnh từ Kho: Nhân vật cố định (Thiết lập) + Sản phẩm từng hàng chọn qua menu Kho ảnh", async () => {
+      const pick = async (btn, id) => {
+        await ev(`document.querySelector(${JSON.stringify(btn)}).click()`);
+        await waitFor(`document.querySelector('.src-pop.open')`);
+        await ev(`[...document.querySelectorAll('.src-pop.open .menu-item')].find(b=>b.textContent.trim()==='Kho ảnh').click()`);
+        await waitFor(`document.querySelector('.kol-pick [data-kp-id="${id}"]')`);
+        await ev(`document.querySelector('.kol-pick [data-kp-id="${id}"]').click()`);
+        await waitFor(`!document.querySelector('.kol-pick')`);
+      };
+      await pick("#btnUploadBulkCharacter", kho[0].id);
+      for (const [i, id] of ["a1", "a2", "a3"].entries()) {
+        await pick(`#batchTableBody [data-row-action="upload-product"][data-id="${id}"]`, kho[i + 1].id);
+        await waitFor(`document.querySelector('#batchTableBody [data-row-action="preview-product"][data-id="${id}"]')`);
+      }
+      await waitFor(`['a1','a2','a3'].every(id=>document.querySelector('#batchTableBody [data-row-action="preview-character"][data-id="'+id+'"]'))`);
+      await sleep(400);
+    });
+
     await check("bấm Chạy: cả 3 hàng cùng sang đang chạy (nhãn trạng thái + thanh tiến độ), icon vẽ được", async () => {
       await ev(`document.querySelector('#btnRunSelectedBatch').click()`);
       await waitFor(`['a1','a2','a3'].every(id=>document.querySelector('[data-row-status-id="'+id+'"] .badge-running'))`, 8000);
@@ -215,6 +244,15 @@ async function main() {
       assert.deepStrictEqual(st.map((r) => r.status), ["done", "done", "done"], JSON.stringify(st));
       assert.strictEqual(new Set(st.map((r) => r.file)).size, 3, `mỗi hàng 1 video riêng: ${JSON.stringify(st)}`);
       assert.strictEqual(museCalls.length, 3);
+      // Muse giả nhận đúng ảnh Kho: mỗi luồng chân dung kho[0] + SP riêng của hàng (thứ tự gọi không cố định)
+      const b64 = (k) => kho[k].buf.toString("base64");
+      const got = museCalls.map((c) => {
+        const refs = c.referenceImages || [];
+        const by = (role) => refs.filter((x) => x.role === role).map((x) => ({ b64: x.b64, mime: x.mime, name: x.name }));
+        return { character: by("character"), product: by("product") };
+      });
+      for (const g of got) assert.deepStrictEqual(g.character, [{ b64: b64(0), mime: "image/png", name: `kho-anh-${kho[0].id}.png` }]);
+      assert.deepStrictEqual(got.map((g) => g.product[0]?.b64).sort(), [b64(1), b64(2), b64(3)].sort());
       await sleep(800);
       await shot("lo3-xong.png");
       for (const id of ["a1", "a2", "a3"]) assert.ok(await ev(`return ${iconsOk(id)}`), `icon hàng ${id} khi xong`);

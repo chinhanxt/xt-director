@@ -1778,6 +1778,10 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 .kol-pick .kp span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kol-pick .kp:hover img { border-color: var(--faint); }
 .kol-pick .kp.is-busy img { opacity: 0.5; }
+.kol-pick .kp.on img { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); } /* #200 chọn nhiều ảnh Kho */
+.src-pop { position: fixed; z-index: 60; } /* #200 menu nguồn ảnh ở Sản xuất */
+.src-pop .menu { min-width: 180px; }
+.src-pop.up .menu { top: auto; bottom: calc(100% + 6px); }
 .kol-pick .modal-foot { align-items: center; }
 .kol-pick .kp-hint { flex: 1; font-size: 12.5px; color: var(--muted); }
 /* #158: tab Đăng bài */
