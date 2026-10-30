@@ -8,6 +8,7 @@ Chạy: KOL_DATA_DIR=flowfit/data .venv/bin/uvicorn server:app --host 127.0.0.1 
 """
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import re
@@ -603,6 +604,47 @@ def new_kol(image: Path, name: str) -> dict:
             "media_id": None, "created": now()}
 
 
+def file_sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def find_dup_kol(src_sha: str, img: Path) -> dict | None:
+    """Chống trùng KOL: cùng ảnh nguồn (src_sha) hoặc cùng ảnh đã chuẩn hoá (img_sha, tính bù cho KOL cũ)."""
+    img_sha = file_sha(img)
+    changed = False
+    hit = None
+    for kol in db["kols"]:
+        if kol.get("src_sha") == src_sha:
+            hit = kol
+            break
+        if "img_sha" not in kol:
+            try:
+                kol["img_sha"] = file_sha(absf(kol["image"]))
+                changed = True
+            except (HTTPException, OSError):
+                kol["img_sha"] = ""
+        if kol["img_sha"] == img_sha:
+            hit = kol
+            break
+    if changed:
+        save_db()
+    return hit
+
+
+def add_or_dup(path: Path, name: str, src_sha: str) -> dict:
+    """Thêm KOL; ảnh đã có thì xoá bản vừa tạo và trả KOL cũ kèm duplicate=True."""
+    dup = find_dup_kol(src_sha, path)
+    if dup:
+        if absf(dup["image"]) != path:
+            path.unlink(missing_ok=True)
+        return {**dup, "duplicate": True}
+    kol = new_kol(path, name)
+    kol.update(src_sha=src_sha, img_sha=file_sha(path))
+    db["kols"].insert(0, kol)
+    save_db()
+    return kol
+
+
 def backfill_thumb(kol: dict):
     try:
         kol["thumb"] = rel(kol_thumb(absf(kol["image"])))
@@ -625,21 +667,17 @@ async def list_kols(all: bool = False):
 
 @app.post("/api/kols")
 async def add_kol(name: str = Form(...), file: UploadFile = File(...)):
+    raw = await file.read()
+    await file.seek(0)
     path = await save_upload(file, "kol")
-    kol = await asyncio.to_thread(new_kol, path, name)
-    db["kols"].insert(0, kol)
-    save_db()
-    return kol
+    return await asyncio.to_thread(add_or_dup, path, name, hashlib.sha256(raw).hexdigest())
 
 
 def kol_from_image(src: Path, name: str) -> dict:
     """Kho ảnh (#123): chép ảnh vào thư viện KOL (chạy trong thread)."""
     dst = UPLOADS / f"kol_{new_id()}.jpg"
     normalize_image(src, dst)
-    kol = new_kol(dst, name)
-    db["kols"].insert(0, kol)
-    save_db()
-    return kol
+    return add_or_dup(dst, name, file_sha(src))
 
 
 class KolGenIn(BaseModel):

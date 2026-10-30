@@ -1049,7 +1049,7 @@
     if (name === "kol") {
       try {
         const kol = await api(`${API}/${encodeURIComponent(id)}/to-kol`, { method: "POST", body: { name: (e.summary_vi || "Ảnh từ kho").slice(0, 40) } });
-        toast(`Đã lưu vào KOL: ${kol.name}`);
+        toast(kol.duplicate ? `Ảnh này đã có trong KOL: ${kol.name}` : `Đã lưu vào KOL: ${kol.name}`);
       } catch (err) {
         toast(`Không lưu được vào KOL: ${err.message}`, true);
       }

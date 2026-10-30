@@ -77,7 +77,11 @@ async function main() {
 
   // 50 KOL như thư viện thật: đo tab hiện < 300 ms, 0 ảnh trống, ảnh nhỏ < 40 KB
   for (let i = 0; i < 50; i++) {
-    const { body, type } = multipart(`KOL ${i + 1}`, path.join(SRC, `${PEOPLE[i % PEOPLE.length]}.jpg`));
+    // mỗi KOL một ảnh khác (chấm màu theo i) — KOL có chống trùng ảnh nên ảnh lặp sẽ không thành KOL mới
+    const uniq = path.join(tmp, `kol-${i}.jpg`);
+    require("child_process").execFileSync("ffmpeg", ["-y", "-v", "error", "-i", path.join(SRC, `${PEOPLE[i % PEOPLE.length]}.jpg`),
+      "-vf", `drawbox=x=${4 + i * 3}:y=4:w=3:h=3:color=0x${((0x102030 + i * 0x050403) & 0xffffff).toString(16).padStart(6, "0")}:t=fill`, uniq]);
+    const { body, type } = multipart(`KOL ${i + 1}`, uniq);
     const r = await req(ffPort, "POST", "/api/kols", body, { "Content-Type": type, "Content-Length": body.length });
     assert.equal(r.status, 200);
   }
