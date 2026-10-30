@@ -32,7 +32,7 @@ from typing import Annotated, Any, Callable, Literal, Optional, Union
 
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_serializer, model_validator
 
 import export_receipt
 
@@ -154,7 +154,7 @@ class Caption(Model):
 
 def drop_none_box(out):
     if isinstance(out, dict):
-        for k in ('box', 'lane'):  # #175: lane chưa đặt cũng không ghi
+        for k in ('box', 'lane', 'keys'):  # #175: lane chưa đặt cũng không ghi; #174: keys cũng vậy
             if out.get(k, 0) is None:
                 out.pop(k)
     return out
@@ -170,6 +170,18 @@ class Box(Model):
     w: float = Field(ge=0.02, le=1.5)
     h: float = Field(ge=0.02, le=1.5)
     rot: float = Field(0.0, ge=-180, le=180)
+
+
+class Key(Model):
+    """#174: chỗ của hiệu ứng ở mốc t (giây trên timeline). Giữa hai key cùng cảnh: nội suy; qua chỗ nối clip hoặc tới
+    key `cut` (cắt cảnh trong một clip): nhảy."""
+    t: float = Field(ge=0)
+    box: Box
+    cut: bool = False
+
+
+def sorted_keys(keys):
+    return None if keys is None else sorted(keys, key=lambda k: k.t)
 
 
 class Text(Model):
@@ -195,6 +207,12 @@ class Fx(Model):
     track: str = ''  # #154: id track hiệu ứng; '' = track hiệu ứng đầu tiên
     box: Optional[Box] = None  # #154: không có = chỗ vẽ sẵn trong khối
     lane: Optional[int] = LANE
+    keys: Optional[list[Key]] = None  # #174: box theo thời gian (vòng khoanh bám vật); không có = box đứng yên
+
+    @field_validator('keys')
+    @classmethod
+    def _sort(cls, v):
+        return sorted_keys(v)
 
     @model_serializer(mode='wrap')
     def _short(self, handler):
@@ -488,6 +506,7 @@ class FxAdd(Op):
     params: dict = {}
     track: str = ''  # #154: '' = track hiệu ứng đầu tiên
     box: Optional[Box] = None
+    keys: Optional[list[Key]] = None  # #174
 
 
 class FxUpdate(Op):
@@ -500,6 +519,7 @@ class FxUpdate(Op):
     track: Optional[str] = None
     box: Optional[Box] = None
     lane: Optional[int] = LANE
+    keys: Optional[list[Key]] = None  # #174: [] = bỏ keys; chỉ gửi box (không keys) cũng bỏ keys: box đứng yên
 
 
 class FxRemove(Op):
@@ -1060,7 +1080,10 @@ def apply(edit: Edit, op: Op) -> Edit:
         f = pick(e.fx, op.index, 'fx.update')
         if op.track is not None:
             track_of(e, op.track, 'fx', 'fx.update')
-        e.fx[op.index] = f.model_copy(update=op.model_dump(exclude={'op', 'index'}, exclude_none=True))
+        ch = op.model_dump(exclude={'op', 'index', 'keys'}, exclude_none=True)
+        if op.keys is not None or op.box is not None:  # #174: box mới không kèm keys = đặt đứng yên
+            ch['keys'] = sorted_keys(op.keys) or None
+        e.fx[op.index] = Fx.model_validate({**f.model_dump(), **ch})
         check_span(e.fx[op.index].t0, e.fx[op.index].t1, 'fx.update')
     elif isinstance(op, FxRemove):
         pick(e.fx, op.index, 'fx.remove')

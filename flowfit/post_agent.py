@@ -137,7 +137,7 @@ async def locate(image: Path, thing: str, model: str) -> Optional[dict]:
     data = await AI.ask_json(placement.LOCATE_PROMPT.format(thing=thing), {'khung.jpg': image}, placement.valid_bbox,
                              attempts=2, models=[model],
                              runner=lambda p, f, m: S.ask_files(p, f, m, PLACE_TIMEOUT))
-    return {k: float(data[k]) for k in ('x0', 'y0', 'x1', 'y1')} if data.get('found') else None
+    return placement.frame_bbox(data)
 
 
 def source_at(edit, t: float, source: Callable) -> tuple[Path, float]:
@@ -155,6 +155,24 @@ def frame_at(edit, t: float, source: Callable, dst: Path) -> Path:
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{local:.3f}', '-i', str(src), '-frames:v', '1',
                     '-q:v', '3', str(dst)], check=True)
     return dst
+
+
+def scene_cut(edit, a: float, b: float, source: Callable) -> float:
+    """#174: mốc cắt cảnh giữa hai mốc timeline a < b: chỗ nối clip nếu có, không thì cảnh đổi đầu tiên ffmpeg thấy
+    (scene > 0,3, khung nhỏ), không thấy thì giữa a, b."""
+    import subprocess
+    cut = next((c for c in post_hf.clip_cuts(edit) if a < c <= b), None)
+    if cut is not None:
+        return cut
+    src, local = source_at(edit, a, source)
+    try:
+        log = subprocess.run(['ffmpeg', '-hide_banner', '-ss', f'{local:.3f}', '-t', f'{b - a:.3f}', '-i', str(src),
+                              '-an', '-vf', "scale=96:-2,select='gt(scene,0.3)',showinfo", '-f', 'null', '-'],
+                             capture_output=True, text=True, timeout=20).stderr
+        m = re.search(r'pts_time:([\d.]+)', log)
+    except (OSError, subprocess.SubprocessError):
+        m = None
+    return round(a + float(m.group(1)), 3) if m else (a + b) / 2
 
 
 def edit_duration(edit) -> float:
@@ -196,12 +214,11 @@ def _build_grid(edit, times: list[float], source: Callable, dst: Path):
 
     with ThreadPoolExecutor(4) as pool:
         cells = list(pool.map(cell, range(len(times))))
-    cols = min(placement.GRID_COLS, len(cells))
-    rows = -(-len(cells) // cols)
+    cols, rows = placement.grid_shape(len(cells))
     img = np.zeros((rows * h, cols * w, 3), np.uint8)
     for k, c in enumerate(cells):
         img[(k // cols) * h:(k // cols + 1) * h, (k % cols) * w:(k % cols + 1) * w] = c
-    tmp = dst.with_suffix('.tmp.jpg')
+    tmp = dst.with_name(f'tmp-{dst.name}')  # không khớp mẫu placement-grid-*.jpg khi đang ghi
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{cols * w}x{rows * h}',
                     '-i', '-', '-frames:v', '1', '-q:v', '3', str(tmp)], input=img.tobytes(), check=True)
     tmp.replace(dst)
@@ -226,10 +243,11 @@ def pregrid(edit, source: Callable, folder: Path):
 
 async def locate_grid(image: Path, thing: str, n: int, model: str) -> list[dict]:
     """#168: 1 lượt model xem lưới khung, trả các ô có vật kèm bbox trong ô."""
-    data = await AI.ask_json(placement.GRID_PROMPT.format(thing=thing, n=n), {'luoi.jpg': image},
+    cols, rows = placement.grid_shape(n)
+    data = await AI.ask_json(placement.GRID_PROMPT.format(thing=thing, n=n, cols=cols, rows=rows), {'luoi.jpg': image},
                              placement.valid_grid(n), attempts=2, models=[model],
                              runner=lambda p, f, m: S.ask_files(p, f, m, PLACE_TIMEOUT))
-    return data['cells']
+    return placement.grid_cells(data['cells'], n)
 
 
 async def run_agent(prompt: str, files: dict[str, Path], model: str) -> str:
@@ -298,6 +316,7 @@ def front(path: Path) -> dict:
 
 
 POST_MODEL = os.environ.get('POST_AGENT_MODEL', 'gemini-3.8-flash-low')  # 28/10 đo thật: low 12 s, high 125 s, cùng kịch bản hợp lệ
+BBOX_MODEL = POST_MODEL  # #174: model tìm bbox vật = model phiên viewer mở sẵn lúc nạp (warm_sessions)
 
 
 def context(folder: Path, meta: dict, recipes: Optional[str] = None, tpls: Optional[list[Path]] = None) -> str:
@@ -551,16 +570,19 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
                 raise AI.DirectorError('Không lấy được khung hình (thiếu đường dẫn clip)')
             return await asyncio.to_thread(frame_at, edit, t, h.source, h.folder(edit_id) / 'placement-frame.jpg')
 
-        async def scan(thing):
+        async def scan(thing, block):
             dur = edit_duration(edit)
             if h.source is None or dur <= 0:
                 return None
             times = placement.grid_times(dur)
             log.emit('step', {'text': f'Dò {thing} trên cả video ({len(times)} khung)…'})
             grid = await asyncio.to_thread(grid_at, edit, times, h.source, h.folder(edit_id))
-            return placement.span(await locate_grid(grid, thing, len(times), model), len(times), dur)
+            cells = await locate_grid(grid, thing, len(times), BBOX_MODEL)
+            return await asyncio.to_thread(placement.track, cells, len(times), dur, block,
+                                           lambda a, b: scene_cut(edit, a, b, h.source))
 
-        got = await placement.plan(edit, text, playhead, frame, lambda img, thing: locate(img, thing, model), scan)
+        # #174: bbox luôn qua model nhẹ có phiên viewer mở sẵn (model chat nặng hơn: mở phiên lạnh + nghĩ lâu, đo 30/10)
+        got = await placement.plan(edit, text, playhead, frame, lambda img, thing: locate(img, thing, BBOX_MODEL), scan)
         if got is None:
             return False
         ops, say = got
@@ -592,7 +614,7 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
     async def warm_sessions():
         light = SR.light_models(await SR.agy_models())
         await S.warm(list(dict.fromkeys(light[:1] + [POST_MODEL])))
-        await S.warm([POST_MODEL], 'viewer')  # #168: phiên xem ảnh cho câu khoanh / chỉ vật (mở lạnh ~7 s)
+        await S.warm([BBOX_MODEL], 'viewer')  # #168: phiên xem ảnh cho câu khoanh / chỉ vật (mở lạnh ~7 s)
 
     async def select(edit_id: str, text: str, log, first: bool = False) -> dict:
         """Bộ chọn skill: luật cứng → tìm theo nghĩa → model nhẹ. Trả {route, ids, light, ms}; route 'old' = cách cũ,
