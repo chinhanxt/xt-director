@@ -26,6 +26,7 @@ const SCOPES = [
   "openid",
 ].join(" ");
 const MODELS_TTL_MS = 10 * 60 * 1000;
+const TOKEN_TIMEOUT_MS = 10 * 1000; // refresh token treo thì bỏ, proxy chuyển tài khoản (#204)
 
 class AiError extends Error {
   constructor(status, message) {
@@ -94,8 +95,9 @@ function publicView(acc) {
 }
 
 class AiAccounts {
-  constructor({ dataDir, endpoints, env = process.env, now = Date.now, runAgy } = {}) {
+  constructor({ dataDir, endpoints, env = process.env, now = Date.now, runAgy, tokenTimeoutMs = TOKEN_TIMEOUT_MS } = {}) {
     this.dataDir = dataDir;
+    this.tokenTimeoutMs = tokenTimeoutMs;
     this.file = path.join(dataDir, "ai-accounts.json");
     this.endpoints = { ...DEFAULT_ENDPOINTS, ...endpoints };
     this.env = env;
@@ -178,6 +180,7 @@ class AiAccounts {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(params).toString(),
+      signal: AbortSignal.timeout(this.tokenTimeoutMs),
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new AiError(r.status, `Google HTTP ${r.status}: ${data.error || "lỗi"}`);
@@ -305,11 +308,21 @@ class AiAccounts {
     });
   }
 
-  // Access token cho proxy (cache trong RAM tới 1 phút trước hạn). Refresh token hỏng thì DIE.
-  async accessToken(id) {
+  // Access token cho proxy (cache trong RAM tới minValidMs trước hạn; refresh nền của proxy gọi với 5 phút).
+  // Hai lượt cùng refresh một tài khoản thì dùng chung một request. Refresh token hỏng thì DIE.
+  async accessToken(id, { minValidMs = 60000 } = {}) {
     this.tokens = this.tokens || new Map();
+    this.refreshing = this.refreshing || new Map();
     const hit = this.tokens.get(id);
-    if (hit && this.now() < hit.expiresAt - 60000) return hit.token;
+    if (hit && this.now() < hit.expiresAt - minValidMs) return hit.token;
+    if (!this.refreshing.has(id)) {
+      const p = this._refreshAccess(id).finally(() => this.refreshing.delete(id));
+      this.refreshing.set(id, p);
+    }
+    return this.refreshing.get(id);
+  }
+
+  async _refreshAccess(id) {
     const acc = this._load().find((a) => a.id === id);
     if (!acc) throw new AiError(404, "Không tìm thấy tài khoản AI");
     const { id: cid, secret } = this._oauth();
