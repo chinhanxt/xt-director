@@ -57,6 +57,7 @@ class SkillDraft(Strict):
     pick_hook: str | None = Field(default=None, max_length=40)
     hook_text: str = Field(default='', max_length=60)
     pick_label: str | None = Field(default=None, max_length=40)
+    label_text: str = Field(default='', max_length=60)
     pick_cta: str | None = Field(default=None, max_length=40)
     cta_text: str = Field(default='', max_length=60)
     pick_joins: list[str] = Field(default_factory=list, max_length=4)
@@ -158,6 +159,37 @@ def picks(draft: dict | None, measure: dict, speech: bool) -> tuple[dict, list[s
     return out, dropped
 
 
+# ---------- chữ đo được (OCR #173) + font gần nhất ----------
+
+FONTS = {  # bộ font của app (flowfit/assets/fonts) → kiểu hook dùng font đó
+    'Anton': ('H03', ('anton', 'condensed', 'hẹp', 'impact', 'bebas', 'oswald', 'league gothic')),
+    'Paytone One': ('H04', ('paytone', 'rounded', 'tròn', 'bubble', 'cooper', 'fredoka', 'baloo')),
+    'Playfair Display': ('H08', ('playfair', 'serif', 'chân', 'didot', 'bodoni', 'garamond', 'times', 'sang')),
+    'Pangolin': (None, ('pangolin', 'viết tay', 'handwrit', 'script', 'comic')),
+}
+
+
+def nearest_font(desc: str) -> str:
+    """Font gần nhất trong bộ font của app theo mô tả font của AI; không rõ thì Be Vietnam Pro (font mặc định)."""
+    low = (desc or '').lower()
+    if 'sans' in low and 'serif' in low:
+        low = low.replace('serif', '')
+    return next((name for name, (_, words) in FONTS.items() if any(w in low for w in words)), 'Be Vietnam Pro')
+
+
+def text_roles(measure: dict) -> dict:
+    """Dòng chữ OCR → vai: hook (trong 3 s đầu, ưu tiên trên / to nhất), cta (3,5 s cuối, ưu tiên dưới), label (còn lại)."""
+    lines = [x for x in measure.get('ocr') or [] if x.get('text')]
+    start, end = measure['window']['start'], measure['window']['end']
+    pick = lambda xs: max(xs, key=lambda x: (x['pos'] == 'top', x['size'])) if xs else None  # noqa: E731
+    hook = pick([x for x in lines if x['t0'] < start + 3])
+    tail = [x for x in lines if x is not hook and x['t1'] >= end - 3.5]
+    cta = max(tail, key=lambda x: (x['pos'] == 'bottom', x['t1'])) if tail else None
+    label = next((x for x in lines if x is not hook and x is not cta and x['pos'] in ('center', 'bottom')), None)
+    keep = ('text', 'pos', 'size', 'color', 'stroke', 'box_bg', 't0', 't1')
+    return {role: {k: x.get(k) for k in keep} for role, x in (('hook', hook), ('label', label), ('cta', cta)) if x}
+
+
 # ---------- tạo skill ----------
 
 def grade(color: dict) -> dict:
@@ -178,6 +210,13 @@ def build(ref_id: str, analysis: dict, measure: dict, draft: dict | None, poster
     lower = [m for m in measure.get('text') or [] if m['pos'] in ('center', 'bottom')]
     d = draft or {}
     name = (d.get('name') or f'Mẫu {ref_id[:4]}').strip()[:40]
+    texts = text_roles(measure)
+    hook_look = next((t for t in d.get('text_looks') or [] if 'hook' in t.get('role', '').lower()), None)
+    font = nearest_font(hook_look['font'] if hook_look else '')
+    preset = FONTS.get(font, (None,))[0]
+    if preset and not d.get('pick_hook'):  # font mẫu khác font mặc định: hook dùng kiểu có font đó
+        chosen['hook'] = next((it['id'] for it in slots()['hook']
+                               if it['ops'][0].get('style', {}).get('preset') == preset), chosen['hook'])
     return {
         'version': 1, 'id': f'mau-{ref_id}', 'ref': ref_id, 'name': name, 'created': time.time(), 'poster': poster,
         'description': d.get('description') or f"Nhịp {measure['pacing'] or 'vừa'}, shot trung bình {measure['avg_shot']} s, màu {measure['color']['label']}.",
@@ -187,8 +226,10 @@ def build(ref_id: str, analysis: dict, measure: dict, draft: dict | None, poster
         'looks': {k: d.get(k, '') for k in ('subtitle', 'transitions', 'effects', 'color', 'music', 'sfx')},
         'text_looks': d.get('text_looks') or [],
         'hook_text': (d.get('hook_text') or '').strip(), 'cta_text': (d.get('cta_text') or '').strip(),
+        'label_text': (d.get('label_text') or '').strip(), 'texts': texts, 'font': font,
+        'accent': (texts.get('hook') or {}).get('color') or measure['color'].get('accent'),
         'picks': chosen, 'dropped': dropped,
-        'rhythm': {'shots_rel': [round(s / span, 4) for s in measure['shots']], 'shot_count': measure['shot_count'],
+        'rhythm': {'ref_start': start, 'shots_rel': [round(s / span, 4) for s in measure['shots']], 'shot_count': measure['shot_count'],
                    'avg_shot': measure['avg_shot'], 'ref_duration': round(span, 3), 'bpm': measure['music']['bpm'],
                    'on_beat': ((measure['music'].get('cuts_on_beat') or {}).get('ratio') or 0) >= .6,
                    'flashes_rel': [rel(f['t0']) for f in measure['flashes']],
@@ -236,7 +277,11 @@ def markdown(style: dict) -> str:
         + (f" Nhãn: {_name(p['label'])}." if p['label'] else ''),
         f"3. **CTA cuối:** {style['formula']['cta']} Mục: {_name(p['cta'])}" + (f", chữ \"{style['cta_text']}\"." if style['cta_text'] else '.'),
         '',
-        '## Chữ trên hình', looks, '',
+        '## Chữ trên hình', looks,
+        *[f"- Đo được ({role}): \"{t['text']}\" · {t['pos']} · cao {t['size']:.0%} · màu {t['color']}"
+          + (f" · viền {t['stroke']}" if t.get('stroke') else '') + (f" · nền nhãn {t['box_bg']}" if t.get('box_bg') else '')
+          for role, t in (style.get('texts') or {}).items()],
+        f"- Font gần nhất trong app: {style.get('font') or 'Be Vietnam Pro'}", '',
         '## Ánh xạ sang thư viện Hậu kỳ (id có thật)',
         f"- Phụ đề: {_name(p['caption'])}" + (' (cần chép lời)' if style['needs_captions'] else ' (mẫu không có lời: chỉ áp nếu clip có lời)'),
         f"- Chuyển cảnh (quay vòng ở mọi chỗ nối): {', '.join(_name(j) for j in p['joins'])}",
@@ -329,6 +374,33 @@ def _resolved(item_id, t0, end, join=-1, joins=0, style='K01', caption_style=Non
     return ops
 
 
+def _words(style: dict, role: str) -> str:
+    """Chữ cho vai: câu AI viết cùng giọng mẫu, không có thì chữ đọc được trên video mẫu (OCR)."""
+    return (style.get(f'{role}_text') or ((style.get('texts') or {}).get(role) or {}).get('text') or '').strip()[:60]
+
+
+def _texted(ops: list[dict], style: dict, role: str) -> list[dict]:
+    """#173: chữ thật + màu theo mẫu cho text.add của mục thư viện (thay chữ / màu mặc định của mục)."""
+    seen = (style.get('texts') or {}).get(role) or {}
+    words = _words(style, role)
+    for op in ops:
+        if op.get('op') != 'text.add':
+            continue
+        if words:
+            op['text'] = words
+            if op.get('style', {}).get('emph') and op['style']['emph'].lower() not in words.lower():
+                op['style'] = {k: v for k, v in op['style'].items() if k != 'emph'}
+        look = dict(op.get('style') or {})
+        if seen.get('color'):
+            look['color'] = seen['color']
+        if role == 'hook' and style.get('accent'):
+            look['accent'] = style['accent']
+        if role != 'hook' and seen.get('box_bg'):
+            look['bg'] = seen['box_bg']
+        op['style'] = look
+    return ops
+
+
 def plan(style: dict, clips: list[tuple[float, float]], caption_style: dict | None = None) -> list[dict]:
     """Ops thật cho bản dựng có `clips` [(in, out)] (mốc file gốc): nhịp cắt tương đối theo độ dài clip + mục thư viện."""
     import post_edit
@@ -364,16 +436,20 @@ def plan(style: dict, clips: list[tuple[float, float]], caption_style: dict | No
     if cap and style.get('needs_captions'):
         k = cap['style']
         ops += _resolved('phu-de-tu-dong', 0, end, style=k, caption_style=caption_style)
+    texts = style.get('texts') or {}
     if p.get('hook'):
-        ops += _resolved(p['hook'], 0, end, text=style.get('hook_text'))
-    if p.get('label'):
+        ops += _texted(_resolved(p['hook'], 0, end), style, 'hook')
+    label = _words(style, 'label')
+    if p.get('label') and label:  # không có chữ nhãn (AI / OCR) thì không đặt nhãn mang chữ mặc định thư viện
         dur = (post_library.find(p['label']) or {}).get('dur') or 2
-        t0 = min(r['label_rel'][0] * end, end - 3 - dur) if r.get('label_rel') else -1
+        rel = (texts['label']['t0'] - r.get('ref_start', 0)) / r['ref_duration'] if texts.get('label') else None
+        rel = rel if rel is not None else (r['label_rel'][0] if r.get('label_rel') else None)
+        t0 = min(rel * end, end - 3 - dur) if rel is not None else -1
         if t0 >= 2.2:  # sau hook, trước CTA
-            ops += _resolved(p['label'], t0, end)
+            ops += _texted(_resolved(p['label'], t0, end), style, 'label')
     if p.get('cta'):
         dur = (post_library.find(p['cta']) or {}).get('dur') or 2.5
-        ops += _resolved(p['cta'], max(0.0, end - min(3.0, dur)), end, text=style.get('cta_text'))
+        ops += _texted(_resolved(p['cta'], max(0.0, end - min(3.0, dur)), end), style, 'cta')
     for f in p.get('fx') or []:
         it = post_library.find(f)
         if f == 'fx-editorial-flash-overlay' and r.get('flashes_rel'):

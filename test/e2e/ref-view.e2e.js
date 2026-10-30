@@ -21,27 +21,25 @@ const CHROME = process.env.CHROME_BIN || "google-chrome";
 const PY = path.join(ROOT, "flowfit/.venv/bin/python");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// agy giả: đọc evidence.json + measure.json trong cwd, trả phân tích + bản nháp skill (chọn id thư viện thật)
+// agy giả (#173 học nhanh): nhận 2 ảnh grid.jpg + timeline.png trong cwd, trả JSON trong câu trả lời (không ghi file)
 const FAKE_AGY = `#!${PY}
 import json, pathlib
 w = pathlib.Path.cwd()
-ev = json.loads((w / 'evidence.json').read_text())
-m = json.loads((w / 'measure.json').read_text())
-f = ev['frames'][0]
-(w / 'analysis-result.json').write_text(json.dumps({
-  'style': {'hook': 'Chữ vàng viền đen to ở trên ngay giây đầu', 'pacing': f"{m['shot_count']} shot, cắt theo phách",
+assert (w / 'grid.jpg').is_file() and (w / 'timeline.png').is_file()
+reply = {
+  'style': {'hook': 'Chữ vàng viền đen to ở trên ngay giây đầu', 'pacing': '6 shot, cắt theo phách',
             'camera': 'Máy đứng, đổi cảnh bằng cắt cứng; một chớp trắng giữa video', 'type': 'Hook vàng viền đen, nhãn trắng nền tối',
             'sound': 'Nhịp gõ đều, không lời'},
-  'observations': [{'time': f['time'], 'frame': f['file'], 'finding': 'Hook vàng ở trên'}], 'unknowns': [],
+  'observations': [{'frame': '000', 'finding': 'Hook vàng ở trên'}], 'unknowns': [],
   'skill': {'name': 'Nhịp gõ chữ vàng', 'description': 'Cắt nhanh đúng phách, hook chữ vàng viền đen, nhãn trắng nền tối ở dưới, một chớp sáng.',
             'hook': 'Hook chữ to vàng ở trên trong 2 s đầu.', 'middle': 'Cắt cứng mỗi 1-2 phách; nhãn hộp tối ở dưới.',
             'cta': 'Nhãn theo dõi ở dưới 2 s cuối.', 'text_looks': [
               {'role': 'hook', 'pos': 'top', 'size': 'to', 'color': 'vàng viền đen', 'font': 'Be Vietnam Pro Bold', 'anim': 'hiện ngay'},
               {'role': 'nhãn', 'pos': 'bottom', 'size': 'nhỏ', 'color': 'trắng nền đen mờ', 'font': 'Be Vietnam Pro Bold', 'anim': 'hiện ngay'}],
-            'pick_caption': 'phu-de-k08', 'pick_hook': 'chu-hook-dap', 'hook_text': 'COI NÈ MỌI NGƯỜI', 'pick_label': 'chu-chu-thich',
+            'pick_caption': 'phu-de-k08', 'pick_hook': 'chu-hook-dap', 'hook_text': '', 'pick_label': 'chu-chu-thich',
             'pick_cta': 'chu-cta-follow', 'cta_text': 'Theo dõi nha', 'pick_joins': ['noi-whip', 'noi-cut'],
-            'pick_fx': ['fx-editorial-flash-overlay'], 'pick_music': 'nhac-funky-house', 'pick_sfx': []}}, ensure_ascii=False))
-print(json.dumps({'status': 'SUCCESS', 'response': 'ok'}))
+            'pick_fx': ['fx-editorial-flash-overlay'], 'pick_music': 'nhac-funky-house', 'pick_sfx': []}}
+print(json.dumps({'status': 'SUCCESS', 'response': '\`\`\`json\\n' + json.dumps(reply, ensure_ascii=False) + '\\n\`\`\`'}))
 `;
 
 function makeClip(file, seconds, c0, c1, freq) {
@@ -103,6 +101,7 @@ async function main() {
     const bin = path.join(dataDir, "fake-agy");
     fs.writeFileSync(bin, FAKE_AGY, { mode: 0o755 });
     process.env.AGY_BIN = bin;
+    process.env.FLOWFIT_AGY_SESSION = "0"; // agy giả chỉ chạy kiểu -p; agy thật (--real-ai) dùng phiên giữ sẵn
   }
   const sample = path.join(dataDir, "video-mau.mp4");
   execFileSync(PY, [path.join(ROOT, "flowfit/tools/make_ref_sample.py"), sample]);
@@ -216,6 +215,11 @@ async function main() {
       assert.strictEqual(j.status, "done", j.error);
       notes.push(`trạng thái đã thấy: ${[...seen].filter((s) => s !== "shot").join(" → ")}`);
       notes.push(`đo: ${j.measure.shot_count} shot, ${j.measure.music.bpm} BPM, ${j.measure.flashes.length} flash, chữ ${j.measure.text.map((x) => x.pos).join("/")}`);
+      notes.push(`OCR: ${j.measure.ocr.map((x) => `"${x.text}" ${x.pos} ${x.color}`).join(" · ")}`);
+      notes.push(`thời gian học: AI ${j.learn_seconds} s, cả lượt ${j.total_seconds} s (model ${j.model})`);
+      const moments = Object.values(j.measure.moments);
+      assert.ok(moments.every((t) => j.analysis.frames.some((f) => f.time === t)), "khung bằng chứng đúng mốc từng mục");
+      assert.ok(j.measure.ocr.some((x) => x.text === "Chất vải mát lạnh" && x.pos === "bottom"), "OCR đọc nhãn tiếng Việt");
       assert.ok(Math.abs(j.measure.shot_count - 6) <= 1 && Math.abs(j.measure.music.bpm - 120) <= 5 && j.measure.flashes.length === 1);
       await waitFor(`document.querySelector('.rf-card .rf-badge.done')`, 5000);
     });
@@ -249,7 +253,7 @@ async function main() {
       await ev(`document.querySelector('#paLibBody .tpl-row.rf-hl [data-run]').click()`);
       await waitFor(`(()=>{const e=window.PostTimeline.state.edit; return e.joins[0]?.type==='whip' && e.texts.length>=2 && e.fx.length>=1 && e.audio?.music})()`, 60000);
       notes.push(`áp phong cách tới khi timeline đủ: ${Date.now() - t} ms (gồm chép lời Whisper 2 clip)`);
-      const e = await ev(`const e=window.PostTimeline.state.edit; return {joins:e.joins.map(j=>j.type), texts:e.texts.map(x=>x.style.role), fx:e.fx.map(f=>f.block), music:e.audio.music, cap:e.caption_style?.style, clips:e.clips.map(c=>+(c.out-c.in).toFixed(2))}`);
+      const e = await ev(`const e=window.PostTimeline.state.edit; return {joins:e.joins.map(j=>j.type), texts:e.texts.map(x=>x.style.role), words:e.texts.map(x=>x.text), colors:e.texts.map(x=>x.style.color||""), fx:e.fx.map(f=>f.block), music:e.audio.music, cap:e.caption_style?.style, clips:e.clips.map(c=>+(c.out-c.in).toFixed(2))}`);
       notes.push(`bản dựng sau áp: ${JSON.stringify(e)}`);
       assert.deepStrictEqual(e.joins, ["whip"]);
       assert.ok(e.texts.includes("hook") && e.texts.includes("cta"));
@@ -257,6 +261,9 @@ async function main() {
       assert.strictEqual(e.music, "music-funky-house");
       assert.strictEqual(e.cap, "K08");
       assert.ok(e.clips.every((d) => d < 8), "cắt theo nhịp video mẫu");
+      assert.ok(!e.words.some((w) => ["XINH QUÁ", "Vải cotton 100%", "Theo dõi xem phần sau"].includes(w)), "không còn chữ mặc định thư viện");
+      assert.ok(e.words.includes("COI NÈ MỌI NGƯỜI") || e.words.some((w) => /COI N[ÈE]/.test(w)), "hook = chữ đọc được trên mẫu");
+      assert.match(e.colors[e.texts.indexOf("hook")], /^#[EF][0-9A-F][CDE]/i, "màu hook vàng như mẫu");
       await sleep(800);
       await shot("159-6-ap-kieu.png");
     });

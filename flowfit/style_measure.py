@@ -78,6 +78,26 @@ def tone(rgb):
             'label': label}
 
 
+def palette(rgb, k=5):
+    """Bảng màu chủ đạo (#173): k cụm màu trên các khung thu nhỏ, nhiều điểm nhất trước; accent = màu rực nhất đủ sáng."""
+    px = rgb.reshape(-1, 3)[::7].astype(np.float32)
+    luma = px @ np.array([.299, .587, .114])
+    centers = px[np.argsort(luma)[np.linspace(0, len(px) - 1, k).astype(int)]].copy()
+    for _ in range(10):
+        lab = np.linalg.norm(px[:, None] - centers[None], axis=2).argmin(1)
+        for j in range(k):
+            if (lab == j).any():
+                centers[j] = px[lab == j].mean(0)
+    share = np.bincount(lab, minlength=k) / len(lab)
+    order = np.argsort(-share)
+    hexes = ['#%02X%02X%02X' % tuple(int(v) for v in centers[j]) for j in order]
+    sat = lambda c: (c.max() - c.min()) / max(c.max(), 1)  # noqa: E731
+    lively = [j for j in order if centers[j].max() > 110 and share[j] > .03]
+    accent = max(lively or list(order), key=lambda j: sat(centers[j]))
+    return {'palette': hexes, 'shares': [round(float(share[j]), 3) for j in order],
+            'accent': '#%02X%02X%02X' % tuple(int(v) for v in centers[accent])}
+
+
 def text_marks(gray, fps, cuts, start):
     """Chữ / logo dán trên hình: điểm có cạnh rõ đứng yên qua chỗ cắt khi nền đổi hẳn (khung trước / sau cắt).
     Trả từng dải trên · giữa · dưới có chữ, cỡ (tỉ lệ cao khung) và độ sáng chữ."""
@@ -233,7 +253,7 @@ def measure(source, folder, start, end, has_audio):
         'pacing': (brief.get('structure_analysis', {}).get('pacing_profile') or {}).get('pacing_style', ''),
         'flashes': flash,
         'text': marks,
-        'color': tone(rgb),
+        'color': {**tone(rgb), **palette(rgb)},
         'music': {'bpm': bpm, 'beats': beats[:400], 'cuts_on_beat': on_beat},
         'hook': {'end': round(hook_end, 3), 'cuts': sum(c < hook_end for c in cuts),
                  'text': [m for m in marks if m['t'] < hook_end],
@@ -243,4 +263,85 @@ def measure(source, folder, start, end, has_audio):
                         'audio_energy': (brief.get('style_profile') or {}).get('audio_energy_profile')},
     }
     timeline(source, folder / 'timeline.png', start, end, cuts, beats, has_audio)
+    out['moments'] = moments(out)
     return out
+
+
+# ---------- khung bằng chứng đúng mốc + ảnh lưới cho AI (#173) ----------
+
+def moments(m: dict) -> dict:
+    """Mốc (giây) của từng mục trang kết quả: khung bằng chứng cắt đúng mốc này, không lấy khung gần nhất."""
+    start, end = m['window']['start'], m['window']['end']
+    cut = m['cuts'][0] if m['cuts'] else min(end - .05, start + 1)
+    flash = m['flashes'][0] if m['flashes'] else None
+    clamp = lambda t: round(min(end - .04, max(start, t)), 3)  # noqa: E731
+    return {'hook': clamp(start + .3), 'nhip': clamp(cut + .04), 'chu': clamp(start + .3), 'chuyen': clamp(cut + .12),
+            'fx': clamp((flash['t0'] + flash['t1']) / 2) if flash else clamp(cut + .04),
+            'mau': clamp((start + end) / 2), 'nhac': clamp(start + 1)}
+
+
+def shot_times(m: dict) -> list[float]:
+    """Giữa mỗi shot (khung đại diện cho AI và OCR) + mốc hook."""
+    edges = [m['window']['start'], *m['cuts'], m['window']['end']]
+    mids = [round((a + b) / 2, 3) for a, b in zip(edges, edges[1:])]
+    return sorted({m['moments']['hook'], *mids})
+
+
+def grab(source, t, width=720):
+    """Một khung RGB (uint8) tại giây t, rộng `width` (giữ tỉ lệ)."""
+    probe = json.loads(run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height',
+                            '-of', 'json', source], timeout=30))['streams'][0]
+    h = max(2, round(probe['height'] * width / probe['width'] / 2) * 2)
+    data = run(['ffmpeg', '-nostdin', '-v', 'error', '-ss', t, '-i', source, '-an', '-frames:v', '1',
+                '-vf', f'scale={width}:{h}:flags=bicubic', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], timeout=30, binary=True)
+    return np.frombuffer(data[:width * h * 3], np.uint8).reshape(h, width, 3)
+
+
+def evidence_frames(source, folder, m: dict) -> list[dict]:
+    """frames/NNN.jpg đúng các mốc: mục trang kết quả + giữa mỗi shot; rồi grid.jpg (lưới các khung có số + giây) cho AI
+    đọc một ảnh thay cho nhiều khung lẻ. Trả danh sách {time, file, reason} theo thứ tự thời gian."""
+    folder = Path(folder)
+    (folder / 'frames').mkdir(exist_ok=True)
+    want = {}
+    for reason, t in m['moments'].items():
+        want.setdefault(round(t, 3), reason)
+    for t in shot_times(m):
+        if all(abs(t - x) > .04 for x in want):
+            want[t] = 'shot'
+    out = []
+    for i, t in enumerate(sorted(want)):
+        name = f'frames/{i:03}.jpg'
+        run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-ss', t, '-i', source, '-an', '-frames:v', '1',
+             '-vf', 'scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2', '-q:v', '3',
+             folder / name], timeout=30)
+        if not (folder / name).is_file():
+            raise ValueError('Không lấy được khung bằng chứng đúng mốc')
+        out.append({'time': t, 'file': name, 'reason': want[t]})
+    grid(folder, out, folder / 'grid.jpg')
+    return out
+
+
+FONT = ROOT.parent / 'desktop' / 'assets' / 'BeVietnamPro-Bold.ttf'
+
+
+def grid(folder, frames: list[dict], target, cell=240):
+    """Ảnh lưới: mỗi ô một khung bằng chứng, góc trên ghi "số · giây" (AI dẫn khung bằng số này)."""
+    n = len(frames)
+    cols = min(4, n)
+    rows = math.ceil(n / cols)
+    args, parts = ['ffmpeg', '-nostdin', '-v', 'error', '-y'], []
+    font = str(FONT).replace(':', r'\:')
+    for i, f in enumerate(frames):
+        args += ['-i', Path(folder) / f['file']]
+        label = f"{f['file'][7:10]} · {f['time']:.2f}s".replace(':', r'\:')
+        parts.append(f"[{i}:v]scale={cell}:{cell * 16 // 9}:force_original_aspect_ratio=decrease,"
+                     f"pad={cell}:{cell * 16 // 9}:(ow-iw)/2:(oh-ih)/2,format=rgb24,"
+                     f"drawtext=fontfile='{font}':text='{label}':fontsize=18:fontcolor=white:box=1:boxcolor=black@0.7:"
+                     f"boxborderw=5:x=6:y=6[c{i}]")
+    pad = cols * rows - n
+    for j in range(pad):
+        parts.append(f'color=c=black:s={cell}x{cell * 16 // 9}:d=1,format=rgb24[e{j}]')
+    cells = ''.join(f'[c{i}]' for i in range(n)) + ''.join(f'[e{j}]' for j in range(pad))
+    parts.append(f'{cells}concat=n={n + pad}:v=1:a=0,tile={cols}x{rows}:padding=4:color=white[out]')
+    run([*args, '-filter_complex', ';'.join(parts), '-map', '[out]', '-frames:v', '1', '-q:v', '3', target], timeout=60)
+    return Path(target).is_file()
