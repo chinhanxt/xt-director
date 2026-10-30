@@ -1961,3 +1961,6 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 /* bảng luồng / lưới cửa sổ chọn KOL: cách ly dựng + vẽ, cuộn không kéo cả trang dựng lại (đo: chọn KOL trên Sản xuất 20 → 31–35 FPS khi máy bận) */
 #view-batch .table-scroll { contain: strict; }
 .kol-pick .kp-bd { contain: content; }
+/* Thư viện / KOL: thẻ ngoài khung nhìn không dựng / vẽ; thẻ đang mở menu thì vẽ đủ để menu không bị cắt */
+#mediaGalleryGrid .media-item, #kolGrid .kol-card { content-visibility: auto; contain-intrinsic-size: auto 180px auto 330px; }
+#mediaGalleryGrid .media-item:has(.menu-wrap.open), #kolGrid .kol-card:has(.menu-wrap.open, input) { content-visibility: visible; }
