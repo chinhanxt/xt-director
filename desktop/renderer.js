@@ -2092,6 +2092,12 @@ curl ${baseUrlV1}/videos \\
     $("#btnPromptUploadProducts")?.addEventListener("click", triggerBulkProductUpload);
 
     $("#btnLoadAndRunBulk")?.addEventListener("click", async () => {
+      // Chế độ Đạo diễn AI: "Chạy các luồng" chạy storyboard (như nút "4 Chạy"), không tạo luồng từ Prompt cố định
+      const dir = window.DirectorView;
+      if (dir && dir.state.mode === "director") {
+        if (!dir.state.sb) return showToast("Chế độ Đạo diễn AI: bấm Viết storyboard trước, rồi Chạy.", true);
+        return dir.runStoryboard();
+      }
       if (state.batchRows.length === 0) {
         createStreamsFromPrompt();
       } else {
