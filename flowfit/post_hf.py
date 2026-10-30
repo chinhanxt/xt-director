@@ -474,6 +474,8 @@ def text_parts(edit, warn: Callable[[str], None] = print) -> tuple[list[str], li
         css = []
         if t.style.get('color'):
             css.append(f'color: {esc(str(t.style["color"]))}')
+        if t.style.get('bg') and role != 'hook':  # #173 nền nhãn theo video mẫu
+            css.append(f'background: {esc(str(t.style["bg"]))}')
         sel = f'#{tid}-in'
         cls, body = role, esc(t.text)
         if role == 'hook':

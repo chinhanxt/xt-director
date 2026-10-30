@@ -39,6 +39,19 @@ test("trang kết quả: Hook · Nhịp · Chữ · Chuyển cảnh · Hiệu �
   assert.ok(s.every((x) => x.tags.every(Boolean)));
 });
 
+test("#173 khung bằng chứng đúng mốc từng mục (measure.moments), chữ OCR + màu trong mục Chữ", () => {
+  const moments = { hook: 0.3, nhip: 1.54, chu: 0.75, chuyen: 1.62, fx: 5.66, mau: 5.25, nhac: 1 };
+  const fr = Object.values(moments).map((time, i) => ({ time, url: `/f/${i}.jpg` }));
+  const j = { ...job, analysis: { ...job.analysis, frames: fr },
+    measure: { ...job.measure, moments, ocr: [{ text: "COI NÈ MỌI NGƯỜI", pos: "top", color: "#F7D20C" }],
+               color: { ...job.measure.color, palette: ["#111111", "#F7D20C"], accent: "#F7D20C" } } };
+  const s = R.sections(j, { font: "Be Vietnam Pro" });
+  for (const sec of s) assert.strictEqual(R.frameAt(j, sec.t), fr[Object.keys(moments).indexOf(sec.k)].url, sec.k);
+  const chu = s.find((x) => x.k === "chu");
+  assert.ok(chu.tags.includes('"COI NÈ MỌI NGƯỜI" · trên · #F7D20C') && chu.swatch === "#F7D20C");
+  assert.deepStrictEqual(s.find((x) => x.k === "mau").palette, ["#111111", "#F7D20C"]);
+});
+
 test("icon tab Video mẫu đều có trong bảng ICONS", () => {
   const src = fs.readFileSync(path.join(__dirname, "../desktop/assets/ref-view.js"), "utf8");
   const ui = fs.readFileSync(path.join(__dirname, "../desktop/assets/ui.js"), "utf8");

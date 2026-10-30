@@ -18,3 +18,8 @@ auto-editor==29.3.1  # khoảng lặng, đứng hình (post_analyze); lần ch�
 onnxruntime==1.31.1
 tokenizers==0.23.3
 huggingface-hub==2.3.0
+
+# OCR chữ trên hình video mẫu (#173, style_ocr.py): RapidOCR chỉ dùng bước dò dòng chữ (PP-OCRv6 det small ~10 MB,
+# tải lần đầu từ modelscope, có SHA256); đọc chữ tiếng Việt bằng assets/ocr/vi_rec.onnx (EasyOCR latin_g2, 3,9 MB).
+# Cài thêm ~200 MB (đo 30/10) (opencv-python-headless ~150 MB, shapely, pyclipper, pillow, omegaconf).
+rapidocr==3.10.0

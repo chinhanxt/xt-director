@@ -15,7 +15,7 @@
 
   const fmt = (x, d = 1) => String(Math.round(x * 10 ** d) / 10 ** d).replace(".", ",");
 
-  // khung hình bằng chứng gần mốc t nhất trong analysis.frames
+  // khung hình bằng chứng gần mốc t nhất trong analysis.frames (#173: máy đã cắt khung đúng mốc từng mục, measure.moments)
   function frameAt(job, t) {
     const fr = job.analysis?.frames || [];
     if (!fr.length) return job.poster || "";
@@ -35,25 +35,31 @@
     const flash = (m.flashes || [])[0];
     const music = m.music || {};
     const posName = { top: "trên", center: "giữa", bottom: "dưới" };
+    const at = m.moments || {};
+    const ocr = m.ocr || [];
     return [
-      { k: "hook", nm: "Hook 3 s đầu", ic: "zap", t: start + 0.3,
+      { k: "hook", nm: "Hook 3 s đầu", ic: "zap", t: at.hook ?? start + 0.3,
         txt: sk.formula?.hook || ai.hook || "",
         tags: [`${m.hook?.cuts ?? 0} lần cắt`, m.hook?.text?.length ? "có chữ" : "không chữ", m.hook?.flash ? "có flash" : ""] },
-      { k: "nhip", nm: "Nhịp cắt", ic: "scissors", t: cut,
+      { k: "nhip", nm: "Nhịp cắt", ic: "scissors", t: at.nhip ?? cut,
         txt: sk.formula?.middle || ai.pacing || "",
         tags: [`${m.shot_count ?? "?"} shot`, `trung bình ${fmt(m.avg_shot ?? 0)} s`, ...(m.shots || []).slice(0, 8).map((s) => `${fmt(s)} s`)] },
-      { k: "chu", nm: "Chữ trên hình", ic: "type", t: text ? text.t + 0.1 : start + 0.3,
+      { k: "chu", nm: "Chữ trên hình", ic: "type", t: at.chu ?? (text ? text.t + 0.1 : start + 0.3),
         txt: (sk.text_looks || []).map((x) => `${x.role}: ${x.pos}, ${x.size}, ${x.color}, font gần ${x.font}, ${x.anim}`).join(" · ") || ai.type || "",
-        tags: (m.text || []).slice(0, 4).map((x) => `${posName[x.pos] || x.pos} · cao ${Math.round(x.size * 100)}%`) },
-      { k: "chuyen", nm: "Chuyển cảnh", ic: "arrow-left-right", t: cut + 0.08,
+        swatch: ocr[0]?.color,
+        tags: ocr.length
+          ? [...ocr.slice(0, 4).map((x) => `"${x.text}" · ${posName[x.pos] || x.pos} · ${x.color}`), sk.font ? `font gần ${sk.font}` : ""]
+          : (m.text || []).slice(0, 4).map((x) => `${posName[x.pos] || x.pos} · cao ${Math.round(x.size * 100)}%`) },
+      { k: "chuyen", nm: "Chuyển cảnh", ic: "arrow-left-right", t: at.chuyen ?? cut + 0.08,
         txt: looks.transitions || "", tags: (p.joins || []).map((id) => id.replace(/^noi-/, "nối ")) },
-      { k: "fx", nm: "Hiệu ứng", ic: "sparkles", t: flash ? flash.t0 : cut,
+      { k: "fx", nm: "Hiệu ứng", ic: "sparkles", t: at.fx ?? (flash ? flash.t0 : cut),
         txt: looks.effects || ai.camera || "",
         tags: [...(m.flashes || []).map((f) => `flash ${fmt(f.t0, 2)} s`), ...(p.fx || [])] },
-      { k: "mau", nm: "Màu / tông", ic: "palette", t: (m.window ? (m.window.start + m.window.end) / 2 : 1),
-        txt: looks.color || m.color?.label || "", swatch: m.color?.mean,
-        tags: m.color ? [m.color.label, `sáng ${Math.round(m.color.brightness * 100)}%`, `bão hoà ${Math.round(m.color.saturation * 100)}%`] : [] },
-      { k: "nhac", nm: "Nhạc · SFX", ic: "music", t: start + 1,
+      { k: "mau", nm: "Màu / tông", ic: "palette", t: at.mau ?? (m.window ? (m.window.start + m.window.end) / 2 : 1),
+        txt: looks.color || m.color?.label || "", swatch: m.color?.mean, palette: m.color?.palette || [],
+        tags: m.color ? [m.color.label, `sáng ${Math.round(m.color.brightness * 100)}%`, `bão hoà ${Math.round(m.color.saturation * 100)}%`,
+                         m.color.accent ? `nhấn ${m.color.accent}` : ""] : [] },
+      { k: "nhac", nm: "Nhạc · SFX", ic: "music", t: at.nhac ?? start + 1,
         txt: [looks.music, looks.sfx, ai.sound].filter(Boolean).join(" · "),
         tags: [music.bpm ? `${fmt(music.bpm, 0)} BPM` : "không đo được nhịp",
                music.cuts_on_beat ? `${Math.round((music.cuts_on_beat.ratio || 0) * 100)}% chỗ cắt đúng phách` : "",
@@ -137,7 +143,7 @@
       `<div class="rf-dacts"><button class="btn btn-primary" data-use="${esc(j.id)}">${ic("arrow-right")}Dùng trong Hậu kỳ</button><button class="btn" data-skill="${esc(j.id)}">${ic("file-text")}Xem skill</button><button class="btn btn-ghost" data-del="${esc(j.id)}">${ic("trash-2")}Xóa</button></div>` +
       (j.timeline ? `<div><img class="rf-tl" src="${file(j.timeline)}" alt="Dải khung hình và sóng âm" /><div class="rf-tlnote">Dải khung hình + sóng âm: vạch đỏ = chỗ cắt, vạch vàng = phách nhạc.</div></div>` : "") +
       sections(j, style).map((s) =>
-        `<div class="rf-sec" data-sec="${s.k}"><img src="${file(frameAt(j, s.t))}" alt="" loading="lazy" /><div><h3>${ic(s.ic)}${esc(s.nm)}${s.swatch ? ` <span class="rf-sw" style="background:${esc(s.swatch)}"></span>` : ""}</h3><p>${esc(s.txt)}</p><div class="rf-k">${s.tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div></div></div>`).join("");
+        `<div class="rf-sec" data-sec="${s.k}"><img src="${file(frameAt(j, s.t))}" alt="" loading="lazy" /><div><h3>${ic(s.ic)}${esc(s.nm)}${[s.swatch, ...(s.palette || [])].filter(Boolean).map((c) => ` <span class="rf-sw" style="background:${esc(c)}"></span>`).join("")}</h3><p>${esc(s.txt)}</p><div class="rf-k">${s.tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div></div></div>`).join("");
     if (box.dataset.html !== html) (box.dataset.html = html), (box.innerHTML = html);
   }
 

@@ -122,20 +122,26 @@ def client(service):
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test')
 
 
+def learned_reply(prompt, frame='000'):
+    return '```json\n' + json.dumps({
+        'style': {k: 'x' for k in ['hook', 'pacing', 'camera', 'type', 'sound']},
+        'observations': [{'frame': frame, 'finding': 'Chữ vàng to ở trên'}], 'unknowns': [],
+        'skill': {'name': 'Mẫu test', 'description': 'd', 'hook': 'h', 'middle': 'm', 'cta': 'c',
+                  'pick_joins': ['noi-whip'], 'pick_hook': 'chu-hook-dap', 'hook_text': 'XEM NGAY NÈ',
+                  'cta_text': 'Theo dõi để xem tiếp'}}, ensure_ascii=False) + '\n```'
+
+
 @pytest.mark.asyncio
 async def test_import_poster_fast_then_learn_delete(sample, tmp_path, monkeypatch):
-    async def run_agy(prompt, files, model, *, workspace, **_kwargs):
-        assert 'pick_joins' in prompt and (workspace / 'timeline.png').is_file()
-        assert not (workspace / 'video.mp4').exists()  # mặc định đọc video bằng ảnh (video-use), không gửi mp4
-        measure = read_json(workspace / 'measure.json')
-        assert measure['shot_count'] == 6
-        first = read_json(workspace / 'evidence.json')['frames'][0]
-        write_json(workspace / 'analysis-result.json', {
-            'style': {k: 'x' for k in ['hook', 'pacing', 'camera', 'type', 'sound']},
-            'observations': [{'time': first['time'], 'frame': first['file'], 'finding': 'Chữ vàng to ở trên'}],
-            'unknowns': [], 'skill': {'name': 'Mẫu test', 'description': 'd', 'hook': 'h', 'middle': 'm', 'cta': 'c',
-                                      'pick_joins': ['noi-whip'], 'pick_hook': 'chu-hook-dap'}})
-        return ''
+    # #173 học nhanh: 1 lượt AI, chỉ 2 ảnh (grid.jpg + timeline.png), JSON trả trong câu trả lời; OCR chạy song song
+    calls = []
+
+    async def run_agy(prompt, files, model, **_kwargs):
+        calls.append((prompt, dict(files)))
+        assert set(files) == {'grid.jpg', 'timeline.png'} and all(Path(f).is_file() for f in files.values())
+        assert 'pick_joins' in prompt and '6 shot' in prompt and len(prompt) < 9000
+        return learned_reply(prompt, '003')
+    monkeypatch.setenv('FLOWFIT_AGY_SESSION', '0')
     monkeypatch.setattr(refs.AI, 'run_agy', run_agy)
     service = refs.VideoReferences(tmp_path / 'data')
     async with client(service) as browser:
@@ -145,15 +151,133 @@ async def test_import_poster_fast_then_learn_delete(sample, tmp_path, monkeypatc
         await service.tasks[created['id']]
         job = (await browser.get('/api/references/' + created['id'])).json()
         assert job['status'] == 'done', job['error']
-        assert job['style_id'] == 'mau-' + created['id'] and job['timeline']
+        assert len(calls) == 1 and job['style_id'] == 'mau-' + created['id'] and job['timeline']
+        # khung bằng chứng đúng mốc từng mục; observation lấy đúng giây của ô AI dẫn
+        times = {f['time'] for f in job['analysis']['frames']}
+        assert set(job['measure']['moments'].values()) <= times
+        obs = job['analysis']['observations'][0]
+        assert obs['frame'] == 'frames/003.jpg' and obs['time'] == job['analysis']['frames'][3]['time']
+        assert {x['text'] for x in job['measure']['ocr']} >= {'Chất vải mát lạnh'}
         skill = (await browser.get(f'/api/references/{created["id"]}/skill')).json()
         assert '# Phong cách: Mẫu test' in skill['markdown'] and skill['style']['picks']['joins'] == ['noi-whip']
+        assert 'Đo được (label): "Chất vải mát lạnh"' in skill['markdown']
         plan = (await browser.post(f'/api/references/styles/{job["style_id"]}/plan',
                                    json={'clips': [[0, 8], [0.5, 9]]})).json()
         assert plan['ops'][0]['op'] == 'clip.trim' and plan['ms'] < 500
+        texts = {o['style']['role']: o['text'] for o in plan['ops'] if o['op'] == 'text.add'}
+        assert texts['hook'] == 'XEM NGAY NÈ' and texts['cta'] == 'Theo dõi để xem tiếp'
         assert (await browser.delete('/api/references/' + created['id'])).status_code == 200
         assert (await browser.get('/api/references/' + created['id'])).status_code == 404
     assert not (service.root / created['id']).exists() and style_skill.load(job['style_id']) is None
+
+
+@pytest.mark.asyncio
+async def test_fast_learn_uses_warm_viewer_session_and_reasks_once_on_bad_json(sample, tmp_path, monkeypatch):
+    asked, warmed = [], []
+
+    async def ask_files(prompt, files, model, timeout=None, agent='viewer'):
+        asked.append(prompt)
+        return 'không phải JSON' if len(asked) == 1 else learned_reply(prompt)
+
+    async def warm(models, agent='router'):
+        warmed.append((tuple(models), agent))
+    monkeypatch.setattr(refs.agy_session, 'enabled', lambda: True)
+    monkeypatch.setattr(refs.agy_session, 'ask_files', ask_files)
+    monkeypatch.setattr(refs.agy_session, 'warm', warm)
+    monkeypatch.setattr(refs.AI, 'run_agy', lambda *a, **k: pytest.fail('không mở agy riêng khi có phiên'))
+    service = refs.VideoReferences(tmp_path / 'data')
+    async with client(service) as browser:
+        created = (await browser.post('/api/references', files={'file': ('m.mp4', sample.read_bytes(), 'video/mp4')})).json()
+        await service.tasks[created['id']]
+    job = service.jobs[created['id']]
+    assert job['status'] == 'done', job['error']
+    assert warmed and warmed[0][1] == 'viewer'
+    assert len(asked) == 2 and 'LẦN TRƯỚC BẠN TRẢ SAI' in asked[1]
+
+
+def test_ocr_reads_vietnamese_lines_position_and_color(sample, measured):
+    """#173 AC: 2 dòng chữ tiếng Việt có dấu đọc đúng ≥ 90 % ký tự, đúng trên / dưới, màu chữ gần màu thật."""
+    import style_ocr
+    from difflib import SequenceMatcher
+    lines = style_ocr.read_video(sample, style_measure.shot_times(measured))
+    def best(text):
+        return max(lines, key=lambda x: SequenceMatcher(None, x['text'], text).ratio())
+    def dist(a, b):
+        return sum((int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) ** 2 for i in (1, 3, 5)) ** .5
+    for text, _t0, _t1, kind in make_ref_sample.TEXTS[:2]:
+        got = best(text)
+        same = 1 - levenshtein(got['text'], text) / len(text)
+        assert same >= .9, (got['text'], text)
+        assert got['pos'] == ('top' if kind == 'hook' else 'bottom')
+        assert dist(got['color'], make_ref_sample.HOOK_COLOR if kind == 'hook' else make_ref_sample.LABEL_COLOR) < 60, got
+    assert best('Chất vải mát lạnh')['box_bg'] is not None  # nhãn có hộp nền tối
+    assert best('COI NÈ MỌI NGƯỜI')['stroke'] is not None  # hook có viền đen
+
+
+def levenshtein(a, b):
+    row = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, row[0] = row[0], i
+        for j, cb in enumerate(b, 1):
+            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (ca != cb))
+    return row[-1]
+
+
+def test_apply_uses_real_text_and_sample_colors_not_library_defaults(measured):
+    """#173 AC: áp kiểu không còn chữ mặc định thư viện; màu chữ / nền nhãn theo mẫu (so màu)."""
+    measure = {**measured, 'ocr': [
+        {'text': 'COI NÈ MỌI NGƯỜI', 'pos': 'top', 'size': .08, 'color': '#F7D20C', 'stroke': '#0A0100', 'box_bg': None,
+         't0': .3, 't1': 2.0},
+        {'text': 'Chất vải mát lạnh', 'pos': 'bottom', 'size': .05, 'color': '#FCFFFF', 'stroke': None, 'box_bg': '#100010',
+         't0': 5.0, 't1': 7.5},
+        {'text': 'Theo dõi nha', 'pos': 'bottom', 'size': .05, 'color': '#FFFAFF', 'stroke': None, 'box_bg': '#300030',
+         't0': 9.5, 't1': 10.3}]}
+    draft = {'pick_hook': 'chu-hook', 'pick_label': 'chu-chu-thich', 'pick_cta': 'chu-cta', 'cta_text': 'Lưu lại liền kẻo hết nha'}
+    style = style_skill.build('abcdef012345', {'transcript': {'segments': []}}, measure, draft, '/p.jpg')
+    clips = [post_edit.Clip(src=f'/m/{i}.mp4', out=12.0, dur=12.0) for i in range(3)]
+    edit = post_edit.Edit(id='abcdef0123', clips=clips, joins=[post_edit.Join(), post_edit.Join()])
+    ops = style_skill.plan_edit(style, edit)
+    texts = {o['style']['role']: o for o in ops if o['op'] == 'text.add'}
+    defaults = {o['text'] for it in post_library.base()['items'] if it['tab'] == 'chu' for o in it['ops'] if 'text' in o}
+    assert {'hook', 'note', 'cta'} <= set(texts)
+    assert not {t['text'] for t in texts.values()} & defaults
+    assert texts['hook']['text'] == 'COI NÈ MỌI NGƯỜI' and texts['note']['text'] == 'Chất vải mát lạnh'
+    assert texts['cta']['text'] == 'Lưu lại liền kẻo hết nha'  # câu AI viết thắng chữ đọc được
+    assert texts['hook']['style']['color'] == '#F7D20C' and texts['hook']['style']['accent'] == '#F7D20C'
+    assert texts['note']['style']['color'] == '#FCFFFF' and texts['note']['style']['bg'] == '#100010'
+    assert texts['cta']['style']['bg'] == '#300030'
+    for raw in ops:  # server nhận, bản xuất vẽ đúng màu
+        op = post_edit.OP.validate_python(raw)
+        if not isinstance(op, post_edit.CaptionFromWords):
+            edit = post_edit.apply(edit, op)
+    import post_hf
+    markup, _ = post_hf.text_parts(edit, lambda _w: None)
+    html = '\n'.join(markup)
+    assert 'color: #F7D20C' in html and 'background: #100010' in html
+
+
+def test_no_label_text_means_no_default_label():
+    style = {'picks': {'caption': None, 'hook': 'chu-hook', 'label': 'chu-chu-thich', 'cta': 'chu-cta', 'joins': ['noi-cut'],
+                       'fx': [], 'music': None, 'sfx': []},
+             'rhythm': {'ref_duration': 10, 'avg_shot': 2, 'shot_count': 5, 'label_rel': [.5], 'flashes_rel': []},
+             'texts': {}, 'hook_text': 'Mở hộp nè', 'cta_text': 'Mua liền tay', 'label_text': ''}
+    ops = style_skill.plan(style, [(0, 6), (0, 6)])
+    assert not any(o.get('text') == 'Vải cotton 100%' for o in ops)
+
+
+def test_nearest_app_font():
+    assert style_skill.nearest_font('Bebas Neue condensed') == 'Anton'
+    assert style_skill.nearest_font('serif sang trọng') == 'Playfair Display'
+    assert style_skill.nearest_font('Montserrat sans-serif đậm') == 'Be Vietnam Pro'
+    assert style_skill.nearest_font('chữ tròn mập kiểu bubble') == 'Paytone One'
+
+
+def test_measure_has_palette_and_exact_moments(measured):
+    c = measured['color']
+    assert len(c['palette']) == 5 and c['accent'].startswith('#')
+    m = measured['moments']
+    assert m['fx'] == pytest.approx(sum(make_ref_sample.FLASH) / 2, abs=.08)
+    assert m['hook'] == pytest.approx(.3) and m['nhip'] == pytest.approx(measured['cuts'][0] + .04)
 
 
 def test_openmontage_vendor_is_agpl_and_called_as_separate_tool():
