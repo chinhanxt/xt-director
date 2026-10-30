@@ -2087,7 +2087,7 @@ curl ${baseUrlV1}/videos \\
       }
     };
 
-    $("#btnUploadBulkProduct")?.addEventListener("click", triggerBulkProductUpload);
+    $("#btnUploadBulkProduct")?.addEventListener("click", (e) => openSrcMenu(e.currentTarget, "product", "bulk"));
     $("#btnUploadBulkProductTop")?.addEventListener("click", triggerBulkProductUpload);
     $("#btnPromptUploadProducts")?.addEventListener("click", triggerBulkProductUpload);
 
@@ -2101,10 +2101,7 @@ curl ${baseUrlV1}/videos \\
     });
 
     // Bulk & Script Character Image Uploaders
-    $("#btnUploadBulkCharacter")?.addEventListener("click", () => {
-      state.pendingCharacterTarget = "bulk";
-      $("#hiddenCharacterImageInput")?.click();
-    });
+    $("#btnUploadBulkCharacter")?.addEventListener("click", (e) => openSrcMenu(e.currentTarget, "character", "bulk"));
     $("#btnClearBulkCharacter")?.addEventListener("click", () => {
       state.bulkCharacterImage = null;
       if ($("#bulkCharacterPreviewBox")) $("#bulkCharacterPreviewBox").style.display = "none";
@@ -2130,8 +2127,11 @@ curl ${baseUrlV1}/videos \\
       const file = e.target.files?.[0];
       e.target.value = "";
       if (!file || !state.pendingCharacterTarget) return;
-      const target = state.pendingCharacterTarget;
+      applyCharacterFile(file, state.pendingCharacterTarget);
+    });
 
+    // Ảnh Nhân vật (tải từ máy hoặc chọn từ Kho ảnh / Thư viện #200) → ô `target`: "bulk" | "script" | id hàng
+    function applyCharacterFile(file, target) {
       const reader = new FileReader();
       reader.onload = () => {
         const dataUrl = String(reader.result || "");
@@ -2167,7 +2167,7 @@ curl ${baseUrlV1}/videos \\
         }
       };
       reader.readAsDataURL(file);
-    });
+    }
 
     const readFilesAsProductObjs = (files) =>
       Promise.all(
@@ -2333,8 +2333,11 @@ curl ${baseUrlV1}/videos \\
       const files = Array.from(e.target.files || []);
       e.target.value = "";
       if (!files.length || !state.pendingProductTarget) return;
-      const target = state.pendingProductTarget;
+      await applyProductFiles(files, state.pendingProductTarget);
+    });
 
+    // Ảnh Sản phẩm (từ máy hoặc Kho ảnh / Thư viện #200) → `target`: "bulk" (mỗi ảnh 1 luồng) | "script" | id hàng
+    async function applyProductFiles(files, target) {
       if (target === "bulk") {
         await addBulkProductsAndCreateStreams(files);
       } else if (target === "script") {
@@ -2357,7 +2360,7 @@ curl ${baseUrlV1}/videos \\
           showToast(`Đã gắn ảnh Sản phẩm [${loadedObjs[0].name}] vào dòng!`);
         }
       }
-    });
+    }
 
     $("#selectAllBatch")?.addEventListener("change", (e) => {
       const checked = e.target.checked;
@@ -2459,8 +2462,7 @@ curl ${baseUrlV1}/videos \\
         saveBatchRows();
         renderBatchTable();
       } else if (action === "upload-character") {
-        state.pendingCharacterTarget = id;
-        $("#hiddenCharacterImageInput")?.click();
+        openSrcMenu(btn, "character", id);
       } else if (action === "clear-character") {
         row.characterImage = null;
         saveBatchRows();
@@ -2472,12 +2474,7 @@ curl ${baseUrlV1}/videos \\
           `Ảnh Nhân vật: ${row.characterImage.name || "Character"}`
         );
       } else if (action === "upload-product") {
-        state.pendingProductTarget = id;
-        const input = $("#hiddenProductImageInput");
-        if (input) {
-          input.multiple = false;
-          input.click();
-        }
+        openSrcMenu(btn, "product", id);
       } else if (action === "clear-product") {
         row.productImage = null;
         sortBatchRowsByStream();
@@ -2491,8 +2488,7 @@ curl ${baseUrlV1}/videos \\
           `Ảnh Sản phẩm: ${row.productImage.name || "Product"}`
         );
       } else if (action === "upload-ref") {
-        state.pendingImageRowId = id;
-        $("#hiddenRowImageInput")?.click();
+        openSrcMenu(btn, "ref", id);
       } else if (action === "clear-ref") {
         row.referenceImage = null;
         row.linkedImageRowId = "";
@@ -2524,7 +2520,12 @@ curl ${baseUrlV1}/videos \\
       const file = e.target.files?.[0];
       e.target.value = "";
       if (!file || !state.pendingImageRowId) return;
-      const row = state.batchRows.find((r) => r.id === state.pendingImageRowId);
+      applyRefFile(file, state.pendingImageRowId);
+    });
+
+    // Ảnh khung đầu (từ máy hoặc Kho ảnh / Thư viện #200) → hàng `rowId`
+    function applyRefFile(file, rowId) {
+      const row = state.batchRows.find((r) => r.id === rowId);
       if (!row) return;
 
       const reader = new FileReader();
@@ -2543,7 +2544,88 @@ curl ${baseUrlV1}/videos \\
         showToast(`Đã gắn ảnh khung đầu [${file.name}] vào dòng!`);
       };
       reader.readAsDataURL(file);
-    });
+    }
+
+    // #200 Menu nguồn ảnh cho nút thêm ảnh ở Sản xuất (Thiết lập + cột Ảnh từng hàng): Từ máy / Kho ảnh / KOL / Thư viện.
+    // Ảnh Kho / Thư viện về dạng File rồi đi đúng đường của ảnh tải từ máy (applyCharacterFile / applyProductFiles / applyRefFile).
+    const SRC_ITEMS = [
+      ["pc", "upload", "Từ máy"],
+      ["kho", "images", "Kho ảnh"],
+      ["kol", "contact-round", "KOL"],
+      ["lib", "folder-open", "Thư viện"],
+    ];
+    let srcPop = null;
+    function openSrcMenu(anchor, slot, target) {
+      if (!srcPop) {
+        srcPop = document.createElement("div");
+        srcPop.className = "menu-wrap src-pop";
+        srcPop.addEventListener("click", (e) => {
+          const it = e.target.closest("[data-src]");
+          if (it) pickFromSource(it.dataset.src, srcPop.dataset.slot, srcPop.dataset.target);
+        });
+        document.body.appendChild(srcPop);
+      }
+      const wasOpen = srcPop.classList.contains("open") && srcPop.anchor === anchor;
+      srcPop.anchor = anchor;
+      srcPop.dataset.slot = slot;
+      srcPop.dataset.target = target;
+      srcPop.innerHTML = `<div class="menu" role="menu">${SRC_ITEMS.filter(([k]) => k !== "kol" || slot === "character")
+        .map(([k, icon, label]) => `<button class="menu-item" data-src="${k}">${ic(icon)}<span>${label}</span></button>`)
+        .join("")}</div>`;
+      const r = anchor.getBoundingClientRect();
+      srcPop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 196))}px`;
+      srcPop.style.top = `${r.top}px`;
+      srcPop.style.height = `${r.height}px`;
+      srcPop.classList.toggle("up", r.bottom + 200 > window.innerHeight);
+      // ui.js đóng mọi menu ở cú bấm này (nút không phải data-menu-trigger) → mở ở nhịp sau
+      setTimeout(() => srcPop.classList.toggle("open", !wasOpen));
+    }
+
+    function pickFromSource(src, slot, target) {
+      const many = slot === "product" && target === "bulk";
+      if (src === "pc") {
+        if (slot === "character") {
+          state.pendingCharacterTarget = target;
+          return $("#hiddenCharacterImageInput")?.click();
+        }
+        if (slot === "ref") {
+          state.pendingImageRowId = target;
+          return $("#hiddenRowImageInput")?.click();
+        }
+        if (many) return triggerBulkProductUpload();
+        state.pendingProductTarget = target;
+        const input = $("#hiddenProductImageInput");
+        if (input) {
+          input.multiple = false;
+          input.click();
+        }
+        return;
+      }
+      if (src === "kol") {
+        return window.KolPicker?.open({
+          hint: target === "bulk" ? "Bấm một KOL để làm ảnh Nhân vật cố định cho mọi luồng" : "Bấm một KOL để gắn vào ô Nhân vật của luồng",
+          onPick: (kol, img) => {
+            if (target === "bulk") return setBulkCharacter(img, kol.name);
+            const row = state.batchRows.find((r) => r.id === target);
+            if (!row) return;
+            row.characterImage = img;
+            saveBatchRows();
+            renderBatchTable();
+            showToast(`Đã gắn KOL [${kol.name}] vào ô Nhân vật của dòng!`);
+          },
+        });
+      }
+      window.KolPicker?.openImages({
+        src,
+        multi: many,
+        hint: many ? "Bấm ảnh để chọn (mỗi ảnh = 1 luồng SP), rồi bấm Thêm" : undefined,
+        onPick: (files) => {
+          if (slot === "character") return applyCharacterFile(files[0], target);
+          if (slot === "ref") return applyRefFile(files[0], target);
+          return applyProductFiles(many ? files : files.slice(0, 1), target);
+        },
+      });
+    }
 
     // Show & Hide Chrome Window buttons
     const showChromeHandler = async () => {
