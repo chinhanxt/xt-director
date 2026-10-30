@@ -590,6 +590,27 @@ def create_router(data: Path, assemble: Callable, probe: Callable, rel: Callable
                     await asyncio.to_thread(make_poster, path, dst, t)
         return FileResponse(dst, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=604800'})
 
+    @router.get('/durations')
+    async def durations(src: list[str] = Query(default=[], max_length=500)):
+        """Thời lượng (giây) các clip cho nhãn ô Nguồn (#175): đo một lần bằng ffprobe, cache cạnh poster theo băm đường
+        dẫn + mtime + cỡ file; không cần nạp <video>. Clip không có / đo lỗi → null."""
+        out = {}
+        for s in dict.fromkeys(src):
+            try:
+                path = source(s)
+                st = path.stat()
+                key = hashlib.sha1(f'dur|{path}|{st.st_mtime_ns}|{st.st_size}'.encode()).hexdigest()[:24]
+                dst = posters / f'{key}.dur'
+                if not dst.is_file():
+                    async with poster_gate:
+                        dur = await asyncio.to_thread(probe, path)
+                    posters.mkdir(parents=True, exist_ok=True)
+                    dst.write_text(f'{float(dur):.3f}')
+                out[s] = round(float(dst.read_text()), 3)
+            except Exception:
+                out[s] = None
+        return out
+
     @router.get('/strip')
     async def strip(src: str):
         """Dải khung hình timeline (#153): mọi khung 54×96 (9:16) xếp ngang, cách đều cả file (≤ 120 khung, ≥ 1 s một

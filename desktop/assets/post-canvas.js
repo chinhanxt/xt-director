@@ -17,11 +17,13 @@
   // ---------- phần thuần (test/post-canvas.test.js) ----------
   // Chỗ hiện tại của một mục: box đã đặt, không có thì chỗ mặc định (khối: box trong library.json; chữ: theo pos như
   // post_hf; lớp chồng: x, y, w + cao theo tỉ lệ ảnh). null = không đặt được (hiệu ứng toàn khung).
-  function boxOf(k, item, lib, measured) {
+  // #174: hiệu ứng có keys: box ở mốc at.t (at = {t, cuts}).
+  function boxOf(k, item, lib, measured, at) {
     if (!item) return null;
     if (k === "fx") {
       const meta = (lib || []).find((it) => it.tab === "hieu-ung" && it.block === item.block);
       if (!meta || meta.fullframe || !meta.box) return null;
+      if (item.keys && item.keys.length && at) return keyBox(item.keys, at.t, at.cuts);
       return item.box ? { rot: 0, ...item.box } : { ...meta.box, rot: 0 };
     }
     if (item.box) return { rot: 0, ...item.box };
@@ -32,6 +34,37 @@
     if (pos === "middle") pos = "center";
     const band = role === "hook" && pos === "top";
     return { x: 0.5, y: r3(TEXT_Y[band ? "top-band" : pos]), w: r3(band ? TEXT_W.band : TEXT_W.plain), h: role === "hook" ? 0.12 : 0.06, rot: 0 };
+  }
+
+  // #174: box theo keys ở mốc t, như post_hf.box_at: hai key cùng cảnh thì trượt đều; chỗ nối clip (cuts) ở giữa thì
+  // giữ key trước tới chỗ nối rồi nhảy; key cut thì nhảy ở mốc của nó. Trước key đầu: key đầu.
+  function keyBox(keys, t, cuts) {
+    const ks = [...keys].sort((a, b) => a.t - b.t);
+    let box = { rot: 0, ...ks[0].box };
+    for (let n = 1; n < ks.length; n++) {
+      const a = ks[n - 1];
+      const b = ks[n];
+      const jump = b.cut ? b.t : (cuts || []).find((c) => a.t < c && c <= b.t);
+      const start = jump != null ? jump : b.t > a.t ? a.t : b.t;
+      if (start > t + 1e-9) break;
+      if (jump != null || b.t <= a.t) box = { rot: 0, ...b.box };
+      else {
+        const u = Math.min(1, (t - a.t) / (b.t - a.t));
+        box = Object.fromEntries(["x", "y", "w", "h", "rot"].map((k) => [k, (a.box[k] || 0) + ((b.box[k] || 0) - (a.box[k] || 0)) * u]));
+      }
+    }
+    return box;
+  }
+
+  // #174: kéo vòng có keys ở mốc t: đang đứng yên theo một key (giữ tới cảnh sau) thì sửa key đó, đang trượt giữa hai key
+  // thì thêm key mới tại t.
+  function withKey(keys, t, b, cuts) {
+    const ks = [...keys].sort((a, c) => a.t - c.t);
+    const g = Math.max(0, ks.reduce((n, k, i) => (k.t <= t + 1e-3 ? i : n), -1));
+    const now = keyBox(ks, t, cuts);
+    const held = ["x", "y", "w", "h"].every((k) => Math.abs(now[k] - ks[g].box[k]) < 1e-6);
+    if (held) return ks.map((k, i) => (i === g ? { ...k, box: b } : k));
+    return [...ks, { t: r3(t), box: b }].sort((a, c) => a.t - c.t);
   }
 
   // điểm p (tỉ lệ khung) nằm trong box đã xoay?
@@ -94,7 +127,12 @@
   const tidy = (b) => ({ x: r3(clamp(b.x, 0, 1)), y: r3(clamp(b.y, 0, 1)), w: r3(clamp(b.w, 0.02, 1.5)), h: r3(clamp(b.h, 0.02, 1.5)), rot: Math.round(clamp(b.rot || 0, -180, 180) * 10) / 10 });
 
   // thay đổi tay gửi PostTimeline.change: lớp chồng dùng x, y, w, rot (cao theo tỉ lệ ảnh), chữ / hiệu ứng dùng box
-  const setOf = (k, b) => (k === "ov" ? { x: b.x, y: b.y, w: r3(clamp(b.w, 0.05, 1)), rot: b.rot } : { box: b });
+  // (#174: hiệu ứng có keys gửi keys đã sửa tại mốc at.t)
+  function setOf(k, b, item, at) {
+    if (k === "ov") return { x: b.x, y: b.y, w: r3(clamp(b.w, 0.05, 1)), rot: b.rot };
+    if (k === "fx" && item && item.keys && item.keys.length && at) return { keys: withKey(item.keys, at.t, b, at.cuts) };
+    return { box: b };
+  }
 
   // Style của khối khi đặt theo box, như post_hf.fx_box_style (xem trước sống trong lúc kéo)
   function fxStyle(b, nat) {
@@ -103,7 +141,7 @@
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { boxOf, inside, snap, resize, rotateTo, tidy, setOf, fxStyle };
+    module.exports = { boxOf, keyBox, withKey, inside, snap, resize, rotateTo, tidy, setOf, fxStyle };
     return;
   }
 
@@ -112,6 +150,8 @@
   const T = () => window.PostTimeline;
   const lib = () => window.PostLibrary?.state?.lib?.items || [];
   const st = { drag: null, live: null }; // live = {k, i, box} đang kéo (vẽ theo box này, không theo edit)
+  // #174: mốc đầu phát + chỗ nối clip (keys nhảy ở đó)
+  const now = () => ({ t: T().state.t, cuts: (T().layout().clips || []).slice(1).map((c) => c.t0) });
 
   function layer() {
     let c = $("#paCanvas");
@@ -169,7 +209,8 @@
       const y = rank[b.i];
       return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
     }).forEach(({ f, i }) => on(f) && out.push({ k: "fx", i, item: f }));
-    return out.map((s) => ({ ...s, box: boxOf(s.k, s.item, lib(), s.item.box ? null : measure(s.k, s.i)) })).filter((s) => s.box);
+    const at = now();
+    return out.map((s) => ({ ...s, box: boxOf(s.k, s.item, lib(), s.item.box ? null : measure(s.k, s.i), at) })).filter((s) => s.box);
   }
 
   const rect = () => layer().getBoundingClientRect();
@@ -236,7 +277,8 @@
   }
 
   function commit(k, i, b) {
-    const ok = T().change({ track: k, index: i, set: setOf(k, tidy(b)) });
+    const item = ((T().state.edit || {})[KIND[k]] || [])[i];
+    const ok = T().change({ track: k, index: i, set: setOf(k, tidy(b), item, now()) });
     if (!ok) window.EmBongUI?.showToast("Agent đang thao tác, bấm Bỏ qua rồi sửa", true);
   }
 

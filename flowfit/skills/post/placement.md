@@ -34,11 +34,14 @@ examples: dời chữ lên trên | khoanh tròn vào sản phẩm | mũi tên ch
 ## 3. Khoanh / chỉ vào vật
 
 1. Lấy khung hình ở mốc đó (giữa hiệu ứng đã có, hoặc mốc đầu phát lúc chinhan nhắn).
-2. Hỏi model xem ảnh trả bbox sát vật `{x0, y0, x1, y1}` (tỉ lệ khung). Không thấy: báo, không đoán.
+2. Hỏi model xem ảnh (model nhẹ, phiên mở sẵn) trả `box_2d` [ymin, xmin, ymax, xmax] 0–1000 trên toàn ảnh. Không thấy: báo, không đoán.
 3. Đặt `box` theo bbox:
    - vòng khoanh / làm nổi: tâm bbox, rộng / cao lớn hơn vật 20 % (motion.md mục 2: elip lớn hơn vật 15–25 %);
    - mũi tên: đầu mũi (góc trên phải của khối) chạm sát góc dưới trái của vật, thân từ vùng trống, giữ cỡ mặc định.
 4. Đã có hiệu ứng cùng loại đang hiện: `fx.update` box; chưa có: `fx.add` 3 s từ mốc đó kèm `box`.
+5. Đầu phát ở 0 / khung đó không thấy vật: dò cả video bằng một lưới khung (một lượt model nhẹ, `box_2d` trên toàn lưới).
+   Vật đổi chỗ giữa các cảnh: `fx.add` kèm `keys: [{t, box, cut}]` (một key mỗi cảnh, `cut` = nhảy ở mốc cắt cảnh);
+   giữa hai key cùng cảnh vòng trượt đều, qua chỗ nối clip thì nhảy. Box luôn nằm trong khung (kẹp mép).
 
 ## 4. Câu chỉ vị trí (không cần xem ảnh)
 
@@ -53,4 +56,4 @@ Mục được nói tới: "chữ / hook / CTA" → chữ đang hiện (hook: ch
 
 ## 5. Trên khung xem trước (người và agent cùng thao tác)
 
-Bấm vào hiệu ứng / chữ / lớp chồng đang hiện → khung chọn có tay cầm (kéo = dời, góc = đổi cỡ giữ tỉ lệ, Shift = tự do, tay cầm tròn trên = xoay); thả tay gửi đúng một `*.update` với `box`. Delete xoá, mũi tên dịch 1 %, hoàn tác như mọi thao tác.
+Bấm vào hiệu ứng / chữ / lớp chồng đang hiện → khung chọn có tay cầm (kéo = dời, góc = đổi cỡ giữ tỉ lệ, Shift = tự do, tay cầm tròn trên = xoay); thả tay gửi đúng một `*.update` với `box` (vòng có `keys`: gửi `keys` đã sửa key ở mốc đầu phát). Delete xoá, mũi tên dịch 1 %, hoàn tác như mọi thao tác.

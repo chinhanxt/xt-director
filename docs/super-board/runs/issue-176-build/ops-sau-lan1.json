@@ -1,0 +1,209 @@
+[
+ {
+  "rev": 1,
+  "op": {
+   "op": "clip.cut_ranges",
+   "index": 1,
+   "ranges": [
+    [
+     1.46,
+     3.583
+    ]
+   ]
+  },
+  "at": "2026-10-30T09:08:38+0700",
+  "by": "agent"
+ },
+ {
+  "rev": 2,
+  "op": {
+   "op": "clip.cut_ranges",
+   "index": 0,
+   "ranges": [
+    [
+     0.0,
+     2.58
+    ],
+    [
+     4.55,
+     4.917
+    ]
+   ]
+  },
+  "at": "2026-10-30T09:08:38+0700",
+  "by": "agent"
+ },
+ {
+  "rev": 3,
+  "op": {
+   "op": "join.set",
+   "index": 0,
+   "type": "cut",
+   "dur": null,
+   "audio_lead": 0.0,
+   "audio_lag": 0.0
+  },
+  "at": "2026-10-30T09:08:38+0700",
+  "by": "agent"
+ },
+ {
+  "rev": 4,
+  "op": {
+   "op": "text.add",
+   "t0": 0.0,
+   "t1": 2.1,
+   "text": "Váy lụa mới mặc mát",
+   "style": {
+    "role": "hook",
+    "preset": "H02",
+    "emph": "mát"
+   },
+   "pos": "top",
+   "track": "",
+   "box": null
+  },
+  "at": "2026-10-30T09:08:38+0700",
+  "by": "agent"
+ },
+ {
+  "rev": 5,
+  "op": {
+   "op": "caption.from_words",
+   "style": "K03",
+   "words": [
+    {
+     "w": "hôm",
+     "t0": 0.26,
+     "t1": 0.4
+    },
+    {
+     "w": "nay",
+     "t0": 0.4,
+     "t1": 0.52
+    },
+    {
+     "w": "em",
+     "t0": 0.52,
+     "t1": 0.68
+    },
+    {
+     "w": "giới",
+     "t0": 0.68,
+     "t1": 0.88
+    },
+    {
+     "w": "thiệu",
+     "t0": 0.88,
+     "t1": 1.04
+    },
+    {
+     "w": "chiếc",
+     "t0": 1.04,
+     "t1": 1.26
+    },
+    {
+     "w": "váy",
+     "t0": 1.26,
+     "t1": 1.44
+    },
+    {
+     "w": "lụa",
+     "t0": 1.44,
+     "t1": 1.68
+    },
+    {
+     "w": "mới.",
+     "t0": 1.68,
+     "t1": 1.92
+    },
+    {
+     "w": "Mặc",
+     "t0": 2.08,
+     "t1": 2.88
+    },
+    {
+     "w": "rất",
+     "t0": 2.88,
+     "t1": 3.04
+    },
+    {
+     "w": "mát.",
+     "t0": 3.04,
+     "t1": 3.38
+    }
+   ]
+  },
+  "at": "2026-10-30T09:08:39+0700",
+  "by": "agent"
+ },
+ {
+  "rev": 6,
+  "op": {
+   "op": "caption.style",
+   "style": {
+    "style": "K03"
+   }
+  },
+  "at": "2026-10-30T09:08:39+0700",
+  "by": "agent"
+ },
+ {
+  "rev": 7,
+  "op": {
+   "op": "audio.set",
+   "music": "music-lofi-chill-loop",
+   "volume_db": null,
+   "duck": true,
+   "whoosh": null,
+   "chime": null,
+   "voice_lock": null,
+   "voice": null
+  },
+  "at": "2026-10-30T09:08:39+0700",
+  "by": "agent"
+ },
+ {
+  "rev": 8,
+  "op": {
+   "op": "text.add",
+   "t0": 0.417,
+   "t1": 3.417,
+   "text": "Xem giỏ hàng nha",
+   "style": {
+    "role": "cta"
+   },
+   "pos": "bottom",
+   "track": "",
+   "box": null
+  },
+  "at": "2026-10-30T09:08:39+0700",
+  "by": "agent"
+ },
+ {
+  "rev": 9,
+  "op": {
+   "op": "sfx.add",
+   "id": "bell-ding",
+   "at": 0.0,
+   "gain_db": 0.0
+  },
+  "at": "2026-10-30T09:08:39+0700",
+  "by": "agent"
+ },
+ {
+  "rev": 10,
+  "op": {
+   "op": "caption.style",
+   "style": {
+    "style": "K03",
+    "keywords": [
+     "váy lụa",
+     "mặc rất mát",
+     "mới"
+    ]
+   }
+  },
+  "at": "2026-10-30T09:08:39+0700",
+  "by": "agent"
+ }
+]
