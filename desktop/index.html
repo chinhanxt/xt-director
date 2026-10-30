@@ -398,6 +398,7 @@
               <span class="table-title">Danh sách luồng</span>
               <span class="hint"><i data-lucide="mouse-pointer-click"></i>Kéo thả ảnh SP vào đây</span>
               <span class="grow"></span>
+              <div id="batchLk"></div>
               <button class="btn btn-ghost sm" id="btnDownloadSelectedBatch" title="Tải video của các luồng đã chọn">
                 <i data-lucide="download"></i><span>Tải video</span>
               </button>
@@ -751,6 +752,7 @@
               <div class="stat-inline"><span><strong id="mediaStatTotal">0</strong> file</span></div>
             </div>
             <div class="topbar-actions">
+              <div id="mediaLk"></div>
               <select id="mediaFilterSelect" class="select" style="width: 130px">
                 <option value="all">Tất cả</option>
                 <option value="video">Video</option>
@@ -840,7 +842,7 @@
                   <span class="muted-badge" id="igLibCount">0 ảnh</span>
                   <span class="grow"></span>
                   <label class="search"><i data-lucide="search"></i><input class="input" id="igSearch" placeholder="Tìm theo tóm tắt, mẫu, prompt…" /></label>
-                  <select class="select" id="igSort" title="Sắp xếp"><option value="new">Mới nhất</option><option value="old">Cũ nhất</option></select>
+                  <select class="select" id="igSort" title="Sắp xếp"><option value="new">Mới nhất</option><option value="old">Cũ nhất</option><option value="name">Tên A–Z</option></select>
                   <button class="icon-btn sm" id="igLibClose" title="Thu gọn Kho ảnh"><i data-lucide="panel-right-close"></i></button>
                 </div>
                 <div class="fchips" id="igChips"></div>
@@ -1128,6 +1130,7 @@
               <div class="stat-inline"><span><strong id="kolStatTotal">0</strong> KOL</span></div>
             </div>
             <div class="topbar-actions">
+              <div id="kolLk"></div>
               <button class="icon-btn" id="btnKolRefresh" title="Làm mới"><i data-lucide="refresh-cw"></i></button>
               <div class="menu-wrap">
                 <button class="btn btn-primary" data-menu-trigger id="btnKolAdd" title="Thêm KOL"><i data-lucide="plus"></i><span>Thêm KOL</span><i data-lucide="chevron-down" class="chev"></i></button>
@@ -1148,6 +1151,7 @@
             <div class="topbar-left">
               <h1 class="view-title">Video mẫu</h1>
               <div class="stat-inline"><span title="Video mẫu đã học thành phong cách"><i data-lucide="palette"></i>Đã học <strong id="rfStDone">0</strong></span></div>
+              <div id="rfLk"></div>
             </div>
             <div class="topbar-actions rf-add">
               <input type="url" id="rfUrl" class="rf-url" placeholder="Dán link video công khai (TikTok, YouTube, Facebook…)" />
@@ -1332,6 +1336,7 @@
             <div class="card sk-list-card">
               <div class="input-row">
                 <input type="search" class="input" id="skSearch" placeholder="Tìm theo tên, mô tả, trigger" />
+                <div id="skLk"></div>
               </div>
               <div class="sk-areas" id="skAreas"></div>
               <div class="sk-list" id="skList"></div>
@@ -1424,6 +1429,7 @@
     </div>
 
     <script src="/assets/ui.js"></script>
+    <script src="/assets/list-kit.js"></script>
     <script src="/assets/ai-quota.js"></script>
     <script src="/renderer.js"></script>
     <script src="/assets/post.js"></script>

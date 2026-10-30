@@ -109,7 +109,8 @@
       return false;
     }
   };
-  const st = { lib: null, tab: "nguon", src: "row", q: "", audio: null, playing: "", loading: null, sugOpen: readOpen() };
+  const st = { lib: null, tab: "nguon", src: "row", q: "", audio: null, playing: "", loading: null, sugOpen: readOpen(),
+    nq: { q: "", sort: "old", limit: 0 }, picked: [], extra: { export: null, ref: null } };
   const byId = (id) => find(st.lib?.items, id);
   const items = (tab) => (st.lib?.items || []).filter((it) => it.tab === tab);
   const edit = () => tl()?.state.edit || null;
@@ -139,8 +140,10 @@
     $("#paLibSearch").placeholder = `Tìm trong ${name.toLowerCase()}…`;
     const body = $("#paLibBody");
     const html = st.tab === "nguon" ? paneNguon() : st.lib ? pane(st.tab) : `<p class="lib-note">Chưa tải được thư viện. Mở lại tab Hậu kỳ khi FlowFit đã chạy.</p>`;
-    if (body.dataset.html !== html) (body.dataset.html = html), (body.innerHTML = html);
+    if (html == null) body.dataset.html = ""; // Nguồn vừa nối thêm ô (ListKit.append): lần vẽ sau dựng lại cả
+    else if (body.dataset.html !== html) (body.dataset.html = html), (body.innerHTML = html);
     if (st.tab === "nguon") loadDurs();
+    body.classList.toggle("picking", st.tab === "nguon" && st.picked.length > 0);
     filter();
     paintChips();
   }
@@ -260,24 +263,62 @@
       });
   }
 
-  // Nguồn: clip của luồng (Sản xuất), video Thư viện, nhập từ máy
+  // Nguồn (#192): clip của luồng (Sản xuất), video Thư viện, bản xuất Hậu kỳ, video mẫu, nhập từ máy.
+  // Danh sách dài: tìm không dấu (ô tìm chung), sắp xếp, đếm "x / tổng", tải dần (ListKit). Tick nhiều clip rồi
+  // "Thêm vào timeline" đúng thứ tự chọn.
+  const SRCS = [["row", "Luồng", "Clip của các luồng Sản xuất"], ["media", "Thư viện", "Video trong Thư viện"], ["export", "Bản xuất", "Bản xuất Hậu kỳ: dựng tiếp từ bản đã xuất"],
+    ["ref", "Mẫu", "Video mẫu: lấy clip mẫu làm nguồn"], ["import", "Máy", "Nhập file từ máy"]];
+  const SORT_OF = { row: "old", media: "new", export: "new", ref: "new" };
+  const LK = () => window.ListKit;
+  async function loadExtra(src) {
+    st.extra[src] = undefined; // đang tải
+    try {
+      if (src === "export") {
+        const jobs = (await (await fetch("/flowfit/api/post/jobs")).json()).jobs || [];
+        const titles = pa()?.state.edits || {};
+        st.extra.export = jobs.filter((j) => j.status === "done" && j.file).map((j) => ({
+          url: `/flowfit${j.file}`, time: j.finished || j.created || 0,
+          name: `${titles[j.edit]?.title || `Bản dựng ${j.edit}`} · ${j.quality === "final" ? "bản cuối" : "bản nháp"}`,
+        }));
+      } else {
+        const refs = await (await fetch("/flowfit/api/references")).json();
+        st.extra.ref = (Array.isArray(refs) ? refs : []).filter((j) => j.status === "done" && !j.legacy).map((j) => ({
+          url: `/flowfit/files/references/${j.id}/source.mp4`, time: j.created || 0, name: j.name || j.title || "Video mẫu",
+        }));
+      }
+    } catch {
+      st.extra[src] = [];
+    }
+    if (st.tab === "nguon" && st.src === src) paint();
+  }
+  const pickNo = (url) => st.picked.findIndex((p) => p.url === url) + 1;
   function paneNguon() {
-    const seg = `<div class="lib-tabs"><div class="seg" role="group" id="paSrcSeg">${[["row", "Luồng"], ["media", "Thư viện"], ["import", "Máy"]]
-      .map(([k, n]) => `<button class="seg-btn${st.src === k ? " is-active" : ""}" data-src="${k}">${n}</button>`)
+    const seg = `<div class="lib-tabs"><div class="seg" role="group" id="paSrcSeg">${SRCS
+      .map(([k, n, t]) => `<button class="seg-btn${st.src === k ? " is-active" : ""}" data-src="${k}" title="${t}">${n}</button>`)
       .join("")}</div></div>`;
     const dir = pa()?.state.mediaDir || "";
     const inEdit = new Set((edit()?.clips || []).map((c) => c.src));
     const ctile = (url, name, row = "") => {
       const on = dir && inEdit.has(pv().sourcePath(url, dir));
-      return `<div class="ctile${on ? " used" : ""}" data-clip="${esc(url)}" data-name="${esc(name)}" data-row="${esc(row)}" title="${esc(name)} · kéo vào track Video">` +
-        `<div class="ph">${face(url, dir)}<span class="d" data-src="${esc(srcOf(url, dir))}">${durTxt(durs.get(srcOf(url, dir)))}</span></div>${on ? `<span class="ok">${ic("check")}</span>` : ""}${GRIP}${ADD}<span class="cn">${esc(name)}</span></div>`;
+      const no = pickNo(url);
+      return `<div class="ctile${on ? " used" : ""}${no ? " picked" : ""}" data-clip="${esc(url)}" data-name="${esc(name)}" data-row="${esc(row)}" title="${esc(name)} · kéo vào track Video">` +
+        `<div class="ph">${face(url, dir)}<span class="d" data-src="${esc(srcOf(url, dir))}">${durTxt(durs.get(srcOf(url, dir)))}</span></div>` +
+        `<button type="button" class="pick" data-pick="${esc(url)}" aria-pressed="${no ? "true" : "false"}" title="${no ? "Bỏ chọn" : "Chọn nhiều, thêm một lần"}">${no || ""}</button>` +
+        `${on ? `<span class="ok">${ic("check")}</span>` : ""}${GRIP}${ADD}<span class="cn">${esc(name)}</span></div>`;
     };
+    const kit = LK();
+    const nq = { ...st.nq, q: st.q };
+    const bar = (n) => (kit ? kit.bar("hk-nguon", nq, { search: false }) : "") + (n ?? "");
     let html = "";
+    let res = null;
+    let inlineFoot = false; // Thư viện / Bản xuất / Video mẫu: "Tải thêm" nằm trong lưới để nối thêm được
     if (st.src === "row") {
       const rows = pv()?.rowsWithClips() || [];
       const cur = pa()?.state.job?.source || "";
+      const get = { name: ({ r, i }) => pv().rowLabel(r, i), text: ({ r, i }) => `${pv().rowLabel(r, i)} ${r.productTitle || ""} ${r.prompt || ""}`, time: ({ i }) => i };
+      res = kit ? kit.query(rows, nq, get) : { list: rows, total: rows.length, matched: rows.length };
       html = rows.length
-        ? rows
+        ? bar() + res.list
             .map(({ r, i }) => {
               const clips = pv().rowClips(r);
               const here = cur === `row:${r.id}`;
@@ -287,20 +328,76 @@
             })
             .join("")
         : `<p class="lib-note">Chưa có luồng nào có clip. Tạo video ở tab Sản xuất, hoặc lấy từ Thư viện / Máy.</p>`;
-    } else if (st.src === "media") {
-      const vids = (pa()?.state.media || []).filter((m) => m.type === "video");
-      html = vids.length
-        ? `<div class="src-grp"><div class="hd">Thư viện <span>· ${vids.length} video</span></div><div class="clips3">${vids.map((m) => ctile(m.url, m.name)).join("")}</div></div>`
-        : `<p class="lib-note">Thư viện chưa có video.</p>`;
-    } else {
+    } else if (st.src === "import") {
       html = `<button class="drop-in" id="paDropIn" title="Chọn file MP4 trên máy">${ic("upload")}Thả file video từ máy vào đây</button>`;
+    } else {
+      const list = st.src === "media"
+        ? (pa()?.state.media || []).filter((m) => m.type === "video").map((m) => ({ url: m.url, name: m.name, time: m.created_at || 0 }))
+        : st.extra[st.src];
+      const label = { media: "Thư viện", export: "Bản xuất Hậu kỳ", ref: "Video mẫu" }[st.src];
+      const none = { media: "Thư viện chưa có video.", export: "Chưa có bản xuất Hậu kỳ nào. Xuất MP4 xong sẽ hiện ở đây để dựng tiếp.", ref: "Chưa có video mẫu đã học. Thêm ở tab Video mẫu." }[st.src];
+      if (list == null) {
+        if (list === null) loadExtra(st.src);
+        html = `<p class="lib-note">Đang tải ${label.toLowerCase()}…</p>`;
+      } else {
+        res = kit ? kit.query(list, nq, { time: (x) => x.time }) : { list, total: list.length, matched: list.length };
+        const tile = (m) => ctile(m.url, m.name);
+        const foot = kit ? kit.foot("hk-nguon", res, { none: "Không có video khớp" }) : "";
+        // "Tải thêm": chỉ nối ô mới vào lưới đang có (vẽ lại cả khung làm cuộn khựng)
+        if (kit?.append(document.querySelector("#paLibBody .clips3"), "hk-nguon", st.nq, res, ".ctile", tile, foot)) {
+          queueMicrotask(() => kit.count("hk-nguon", res));
+          return null;
+        }
+        html = list.length
+          ? bar() + `<div class="src-grp"><div class="hd">${esc(label)} <span>· ${list.length} video</span></div><div class="clips3">${res.list.map(tile).join("")}${foot}</div></div>`
+          : `<p class="lib-note">${none}</p>`;
+        inlineFoot = true;
+      }
     }
-    return seg + html + `<div class="lib-foot"><button class="btn btn-ghost sm" id="btnPaManual" title="Ghép clip, nhạc, khóa giọng bằng tay như trước">${ic("scissors")}<span>Dựng tay kiểu cũ</span></button></div>`;
+    if (res && kit) {
+      if (!inlineFoot) html += kit.foot("hk-nguon", res, { none: "Không có video khớp" });
+      queueMicrotask(() => kit.count("hk-nguon", res));
+    }
+    const picks = st.picked.length
+      ? `<div class="pick-bar" id="paPickBar"><button class="icon-btn sm" data-pick-clear title="Bỏ chọn tất cả">${ic("x")}</button><span>Chọn <b>${st.picked.length}</b></span><span class="grow"></span>` +
+        `<button class="btn btn-primary sm" data-pick-add title="Thêm ${st.picked.length} video đã chọn vào cuối timeline, đúng thứ tự chọn">${ic("plus")}<span>Thêm vào timeline</span></button></div>`
+      : "";
+    return seg + html + picks + `<div class="lib-foot"><button class="btn btn-ghost sm" id="btnPaManual" title="Ghép clip, nhạc, khóa giọng bằng tay như trước">${ic("scissors")}<span>Dựng tay kiểu cũ</span></button></div>`;
   }
 
+  // tick / bỏ tick một clip (giữ thứ tự chọn)
+  function togglePick(node) {
+    const url = node.dataset.clip;
+    const i = st.picked.findIndex((p) => p.url === url);
+    if (i >= 0) st.picked.splice(i, 1);
+    else st.picked.push({ url, name: node.dataset.name, row: node.dataset.row || "" });
+    paint();
+  }
+  async function addPicked() {
+    const list = st.picked.slice();
+    if (!list.length) return;
+    const E = edit();
+    if (!E) {
+      const rows = new Set(list.map((p) => p.row));
+      const row = rows.size === 1 ? [...rows][0] : "";
+      const hit = row && (pv()?.rowsWithClips() || []).find(({ r }) => r.id === row);
+      const title = hit ? hit.r.productTitle || pv().rowLabel(hit.r, hit.i) : list.length > 1 ? `${list[0].name} + ${list.length - 1} video` : list[0].name;
+      st.picked = [];
+      await pa().openClips(list.map(({ url, name }) => ({ url, name })), { title, source: hit ? `row:${row}` : st.src });
+      return paint();
+    }
+    if (!tl().submitOps(list.map((p) => ({ op: "clip.add", src: pv().sourcePath(p.url, pa().state.mediaDir) }))))
+      return toast("Agent đang thao tác, bấm Bỏ qua rồi thêm lại", true);
+    st.picked = [];
+    toast(`Đã thêm ${list.length} video vào timeline`);
+    paint();
+  }
+
+  // tab khác Nguồn: ẩn ô không khớp (không dấu); Nguồn lọc bằng ListKit lúc vẽ
   function filter() {
-    const q = st.q.trim().toLowerCase();
-    document.querySelectorAll("#paLibBody [data-item], #paLibBody [data-clip]").forEach((n) => n.classList.toggle("hidden", Boolean(q) && !n.textContent.toLowerCase().includes(q)));
+    const fold = LK()?.fold || ((x) => String(x).toLowerCase().trim());
+    const q = st.tab === "nguon" ? "" : fold(st.q);
+    document.querySelectorAll("#paLibBody [data-item], #paLibBody [data-clip]").forEach((n) => n.classList.toggle("hidden", Boolean(q) && !fold(n.textContent).includes(q)));
   }
 
   // Menu Gợi ý (#141) thay 5 nút: nút "Gợi ý" mở / đóng bảng chia nhóm (nhớ trong localStorage), đóng thì chỉ hiện
@@ -525,12 +622,31 @@
       paint();
       $("#paLibBody").scrollTop = 0;
     });
-    $("#paLibSearch").addEventListener("input", (e) => ((st.q = e.target.value), filter()));
+    $("#paLibSearch").addEventListener("input", (e) => {
+      st.q = st.nq.q = e.target.value;
+      st.nq.limit = 0;
+      return st.tab === "nguon" ? paint() : filter();
+    });
+    LK()?.register("hk-nguon", st.nq, () => {
+      if (st.q !== st.nq.q) $("#paLibSearch").value = st.q = st.nq.q; // "Xóa tìm" của ListKit
+      paint();
+    });
     const body = $("#paLibBody");
     body.addEventListener("click", (e) => {
       const t = e.target;
       const src = t.closest("[data-src]");
-      if (src) return src.dataset.src === "import" && st.src === "import" ? $("#paImportInput").click() : ((st.src = src.dataset.src), paint());
+      if (src && src.closest("#paSrcSeg")) {
+        if (src.dataset.src === "import" && st.src === "import") return $("#paImportInput").click();
+        if (st.src !== src.dataset.src) Object.assign(st.nq, { sort: SORT_OF[src.dataset.src] || "new", limit: 0 });
+        if (src.dataset.src === "export" || src.dataset.src === "ref") st.extra[src.dataset.src] = null; // mỗi lần mở: danh sách mới
+        st.src = src.dataset.src;
+        $("#paLibBody").scrollTop = 0;
+        return paint();
+      }
+      const pk = t.closest("[data-pick]");
+      if (pk) return togglePick(pk.closest("[data-clip]"));
+      if (t.closest("[data-pick-clear]")) return (st.picked = []), paint();
+      if (t.closest("[data-pick-add]")) return addPicked();
       if (t.closest("#paDropIn")) return $("#paImportInput").click();
       if (t.closest("#btnPaManual")) return pa()?.manual();
       const row = t.closest("[data-open-row]");

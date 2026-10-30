@@ -126,13 +126,17 @@
     return "characterImage";
   }
 
+  // #192: tìm không dấu (mọi từ), sắp mới / cũ / tên (như assets/list-kit.js)
+  const fold = (s) =>
+    String(s ?? "").toLowerCase().replace(/đ/g, "d").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
   function filterLib(items, { filter, q, sort }, names = {}) {
-    const needle = String(q || "").trim().toLowerCase();
-    const out = (items || []).filter(
-      (x) =>
-        (filter === "all" || !filter || x.template === filter) &&
-        (!needle || `${x.summary_vi || ""} ${x.prompt || ""} ${names[x.template] || ""}`.toLowerCase().includes(needle))
-    );
+    const words = fold(q).split(" ").filter(Boolean);
+    const out = (items || []).filter((x) => {
+      if (!(filter === "all" || !filter || x.template === filter)) return false;
+      const t = words.length ? fold(`${x.summary_vi || ""} ${x.prompt || ""} ${names[x.template] || ""}`) : "";
+      return words.every((w) => t.includes(w));
+    });
+    if (sort === "name") return out.sort((a, b) => fold(a.summary_vi || names[a.template]).localeCompare(fold(b.summary_vi || names[b.template]), "vi", { numeric: true }));
     return out.sort((a, b) => (sort === "old" ? a.created - b.created : b.created - a.created));
   }
 
@@ -830,6 +834,12 @@
   }
 
   // ==================== KHO ẢNH ====================
+  // #192: tải dần 60 ảnh một lần (cuộn tới đáy hoặc "Tải thêm", ListKit); đổi tìm / lọc / sắp xếp thì về trang đầu
+  const PAGE = window.ListKit?.PAGE || 60;
+  const libPage = { limit: 0 };
+  const pickPage = { q: "", limit: 0 };
+  window.ListKit?.register("ig-lib", libPage, () => renderLib());
+  window.ListKit?.register("ig-pick", pickPage, () => paintPickBody());
   async function loadLib() {
     try {
       st.lib = await api(API);
@@ -857,11 +867,12 @@
     const counts = {};
     for (const x of st.lib) counts[x.template] = (counts[x.template] || 0) + 1;
     if (st.filter !== "all" && !counts[st.filter]) st.filter = "all";
-    $("#igLibCount").textContent = `${st.lib.length} ảnh`;
+    const all = filterLib(st.lib, st, names);
+    const items = all.slice(0, libPage.limit || PAGE);
+    $("#igLibCount").textContent = `${all.length} / ${st.lib.length} ảnh`;
     $("#igChips").innerHTML = [["all", "Tất cả", st.lib.length], ...Object.entries(counts).map(([k, n]) => [k, names[k] || k, n])]
       .map(([k, nm, n]) => `<button class="fchip ${st.filter === k ? "on" : ""}" data-filter="${esc(k)}">${esc(nm)}<span>${n}</span></button>`)
       .join("");
-    const items = filterLib(st.lib, st, names);
     const fresh = new Set(st.run?.newIds || []);
     const gi = (x) => {
       const nm = x.summary_vi || names[x.template] || "Ảnh";
@@ -887,7 +898,19 @@
       : !items.length
         ? `<div class="empty">${ic("search")}<strong>Không có ảnh khớp</strong><span>Đổi bộ lọc hoặc từ khóa tìm.</span></div>`
         : "";
-    $("#igLibGrid").innerHTML = empty || sec("Hôm nay", today) + sec("Trước đó", older);
+    const more = all.length > items.length
+      ? `<button type="button" class="btn btn-ghost sm lk-more" data-lk-more="ig-lib">${ic("chevrons-down")}Tải thêm<span>còn ${all.length - items.length}</span></button>`
+      : "";
+    // "Tải thêm" (#192): ảnh mới đều thuộc "Trước đó" và khối cuối là "Trước đó" thì chỉ nối thêm, không vẽ lại cả kho
+    const grid = $("#igLibGrid");
+    const g = libPage.grow;
+    const lastSec = [...grid.querySelectorAll(".gsec")].pop();
+    const tail = grid.querySelector(".gal:last-of-type");
+    if (g && !empty && grid.querySelectorAll(".gi").length === g && lastSec?.textContent === "Trước đó" && tail && !items.slice(g).some((x) => isToday(x.created))) {
+      grid.querySelector("[data-lk-more]")?.remove();
+      tail.insertAdjacentHTML("beforeend", items.slice(g).map(gi).join(""));
+      if (more) grid.insertAdjacentHTML("beforeend", more);
+    } else grid.innerHTML = empty || sec("Hôm nay", today) + sec("Trước đó", older) + more;
     renderRun();
     if (st.drawer) renderDrawer();
   }
@@ -1073,33 +1096,48 @@
     if (!p) return (box.innerHTML = "");
     const items =
       p.src === "kol"
-        ? st.kols.map((k) => ({ key: `k:${k.id}`, path: k.image, url: fileUrl(k.thumb || k.image), name: k.name, src: "KOL" }))
+        ? st.kols.map((k) => ({ key: `k:${k.id}`, path: k.image, url: fileUrl(k.thumb || k.image), name: k.name, src: "KOL", created: k.created }))
         : [
-            ...st.lib.map((x) => ({ key: `i:${x.id}`, path: x.file, url: fileUrl(x.file), name: x.summary_vi || tplName(x.template), src: "Kho ảnh" })),
-            ...st.media.map((m) => ({ key: `m:${m.name}`, media: m.url, url: m.url, name: m.name, src: "Thư viện" })),
+            ...st.lib.map((x) => ({ key: `i:${x.id}`, path: x.file, url: fileUrl(x.file), name: x.summary_vi || tplName(x.template), src: "Kho ảnh", created: x.created })),
+            ...st.media.map((m) => ({ key: `m:${m.name}`, media: m.url, url: m.url, name: m.name, src: "Thư viện", created: m.created_at })),
           ];
-    const used = new Set(Object.values(st.zones).flat().map((x) => x.path));
+    p.items = items;
+    if (p.src !== p.lkSrc) Object.assign(pickPage, { q: "", limit: 0 }), (p.lkSrc = p.src); // cửa sổ mới: tìm lại từ đầu
     const r = R[p.role];
+    const kit = window.ListKit;
+    const kinds = p.src === "kol" ? null : [["all", "Mọi nguồn"], ["Kho ảnh", "Kho ảnh"], ["Thư viện", "Thư viện"]];
     box.innerHTML = `<div class="scrim" data-close-pick></div>
       <div class="pick-modal" role="dialog" aria-label="Chọn ảnh">
         <div class="hd">${ic(p.src === "kol" ? "contact-round" : "images")}<b>${p.src === "kol" ? "Chọn chân dung KOL" : "Chọn từ Thư viện / Kho ảnh"}</b>
           <span class="grow"></span><small>Đưa vào ô</small>
           <div class="seg">${slotsOf(curTpl()).map((x) => `<button class="seg-btn ${x.k === p.role ? "is-active" : ""}" data-pick-role="${x.k}">${x.short} ${st.zones[x.k].length}/${x.max}</button>`).join("")}</div>
           <button class="icon-btn sm" data-close-pick title="Đóng (Esc)">${ic("x")}</button></div>
-        <div class="bd">${
-          p.loading
-            ? `<div class="empty">${ic("loader-circle", "spin")}<strong>Đang tải…</strong></div>`
-            : p.err
-              ? `<div class="empty">${ic("circle-alert")}<strong>${esc(p.err)}</strong></div>`
-              : !items.length
-                ? `<div class="empty">${ic("images")}<strong>${p.src === "kol" ? "Chưa có KOL nào" : "Thư viện chưa có ảnh"}</strong><span>${p.src === "kol" ? "Lưu ảnh từ Kho ảnh vào KOL, hoặc chọn ảnh từ Máy." : "Ảnh tạo xong hoặc nhập vào kho sẽ hiện ở đây."}</span></div>`
-                : `<div class="pick-grid">${items
-                    .map((it) => `<button class="pk ${it.path && used.has(it.path) ? "on" : ""}" data-pick="${esc(it.key)}" title="${esc(it.name)} · ${it.src}"><img src="${esc(it.url)}" alt="" loading="lazy" /><span>${esc(it.name)}</span></button>`)
-                    .join("")}</div>`
-        }</div>
+        ${kit && !p.loading && !p.err && items.length ? `<div class="pk-tools">${kit.bar("ig-pick", pickPage, { placeholder: p.src === "kol" ? "Tìm KOL theo tên" : "Tìm ảnh theo tên, tóm tắt", kinds })}</div>` : ""}
+        <div class="bd"></div>
         <div class="ft"><span>Bấm ảnh để thêm vào ô <b>${r.short}</b> (${st.zones[p.role].length}/${maxOf(p.role)})</span><span class="grow"></span><button class="btn btn-primary" data-close-pick>${ic("check")}Xong</button></div>
       </div>`;
-    p.items = items;
+    paintPickBody();
+  }
+
+  // thân cửa sổ chọn ảnh (#192): chỉ vẽ lại phần lưới khi gõ tìm / tải thêm, ô tìm giữ con trỏ
+  function paintPickBody() {
+    const p = st.pick;
+    const bd = $("#igOverlay .pick-modal .bd");
+    if (!p || !bd) return;
+    const items = p.items || [];
+    const kit = window.ListKit;
+    const res = kit ? kit.query(items, pickPage, { kind: (it) => it.src, time: (it) => it.created }) : { list: items, total: items.length, matched: items.length };
+    kit?.count("ig-pick", res);
+    const used = new Set(Object.values(st.zones).flat().map((x) => x.path));
+    const tile = (it) => `<button class="pk ${it.path && used.has(it.path) ? "on" : ""}" data-pick="${esc(it.key)}" title="${esc(it.name)} · ${it.src}"><img src="${esc(it.url)}" alt="" loading="lazy" /><span>${esc(it.name)}</span></button>`;
+    if (kit?.append(bd.querySelector(".pick-grid"), "ig-pick", pickPage, res, ".pk", tile, kit.foot("ig-pick", res, { none: "Không có ảnh khớp" }))) return;
+    bd.innerHTML = p.loading
+      ? `<div class="empty">${ic("loader-circle", "spin")}<strong>Đang tải…</strong></div>`
+      : p.err
+        ? `<div class="empty">${ic("circle-alert")}<strong>${esc(p.err)}</strong></div>`
+        : !items.length
+          ? `<div class="empty">${ic("images")}<strong>${p.src === "kol" ? "Chưa có KOL nào" : "Thư viện chưa có ảnh"}</strong><span>${p.src === "kol" ? "Lưu ảnh từ Kho ảnh vào KOL, hoặc chọn ảnh từ Máy." : "Ảnh tạo xong hoặc nhập vào kho sẽ hiện ở đây."}</span></div>`
+          : `<div class="pick-grid">${res.list.map(tile).join("")}${kit ? kit.foot("ig-pick", res, { none: "Không có ảnh khớp" }) : ""}</div>`;
   }
 
   async function pickItem(key) {
@@ -1258,6 +1296,7 @@
       if (q("#igLibToggle") || q("#igLibClose") || q("#igRail")) return setLibOpen(!st.libOpen);
       if ((el = q("[data-filter]"))) {
         st.filter = el.dataset.filter;
+        libPage.limit = 0;
         return renderLib();
       }
       if (q("[data-run-collapse]")) {
@@ -1310,6 +1349,7 @@
       }
       if (t.id === "igSearch") {
         st.q = t.value;
+        libPage.limit = 0;
         return renderLib();
       }
     });
@@ -1333,6 +1373,7 @@
       }
       if (t.id === "igSort") {
         st.sort = t.value;
+        libPage.limit = 0;
         return renderLib();
       }
       if (t.id === "igFileInput") {

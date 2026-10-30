@@ -1339,10 +1339,33 @@ curl ${baseUrlV1}/videos \\
     if ($("#navBadgeBatch")) $("#navBadgeBatch").textContent = String(total);
   }
 
+  // #192: danh sách luồng dài: tìm không dấu (tên luồng, prompt, sản phẩm), lọc trạng thái, sắp xếp, đếm, tải dần
+  const batchLk = { q: "", sort: "", kind: "all", limit: 0 };
+  const BATCH_KINDS = [["all", "Mọi trạng thái"], ["idle", "Chờ"], ["running", "Đang tạo"], ["done", "Xong"], ["error", "Lỗi"]];
+  const BATCH_SORTS = [["", "Thứ tự luồng"], ["new", "Mới thêm trước"], ["name", "Tên A–Z"]];
+  const batchKind = (row) => (["running", "done", "error"].includes(row.status) ? row.status : "idle");
   function renderBatchTable() {
     updateBatchStats();
     const tbody = $("#batchTableBody");
     if (!tbody) return;
+    const kit = window.ListKit;
+    const lkBox = $("#batchLk");
+    if (kit && lkBox && !lkBox.firstChild) {
+      lkBox.innerHTML = kit.bar("batch", batchLk, { placeholder: "Tìm luồng, prompt, sản phẩm", kinds: BATCH_KINDS, sorts: BATCH_SORTS });
+      kit.register("batch", batchLk, renderBatchTable);
+    }
+    const indexed = state.batchRows.map((row, idx) => ({ row, idx }));
+    const label = ({ row, idx }) => row.streamLabel || `Luồng #${row.streamIndex || idx + 1}`;
+    const res = kit
+      ? kit.query(indexed, batchLk, {
+          name: label,
+          text: (x) => `${label(x)} ${x.row.prompt || ""} ${x.row.productTitle || ""} ${x.row.productImage?.name || ""} ${x.row.filename || ""}`,
+          kind: (x) => batchKind(x.row),
+          time: (x) => x.idx,
+        })
+      : { list: indexed, total: indexed.length, matched: indexed.length };
+    kit?.count("batch", res);
+    const batchFoot = kit ? kit.foot("batch", res, { none: "Không có luồng khớp" }) : "";
 
     if (!state.batchRows.length) {
       tbody.innerHTML = `
@@ -1362,8 +1385,7 @@ curl ${baseUrlV1}/videos \\
       return;
     }
 
-    tbody.innerHTML = state.batchRows
-      .map((row, idx) => {
+    const rowHtml = ({ row, idx }) => {
         const rowDuration = row.duration || "20s";
         const rowQuality = row.quality || "4K";
         const streamText =
@@ -1517,8 +1539,10 @@ curl ${baseUrlV1}/videos \\
           </tr>
           ${window.ClipsView?.panel(row) || ""}
         `;
-      })
-      .join("");
+      };
+    const footRow = batchFoot ? `<tr class="lk-row"><td colspan="11" class="lk-cell">${batchFoot}</td></tr>` : "";
+    if (kit?.append(tbody, "batch", batchLk, res, "tr[data-row-id]", rowHtml, footRow)) return;
+    tbody.innerHTML = res.list.map(rowHtml).join("") + footRow;
   }
 
   async function runSingleRow(row, options = {}) {
@@ -1807,28 +1831,57 @@ curl ${baseUrlV1}/videos \\
     }
   }
 
+  // #192: tìm không dấu, sắp xếp, đếm "x / tổng", tải dần 60 mục (ListKit); video hiện ảnh bìa lười tải (FlowFit
+  // /api/post/poster), rê chuột mới nạp <video>; không có ảnh bìa thì <video preload="none"> như cũ khi rê chuột.
+  const mediaLk = { q: "", sort: "new", limit: 0 };
+  function mediaPoster(url) {
+    const dir = state.status?.media_dir || window.PostAgent?.state.mediaDir || "";
+    return dir && window.PostView?.posterUrl ? window.PostView.posterUrl(url, dir) : "";
+  }
+  function hoverVideo(node) {
+    const v = document.createElement("video");
+    for (const k of ["mediaPreview", "mediaType", "mediaName"]) v.dataset[k] = node.dataset[k];
+    Object.assign(v, { src: node.dataset.video, muted: true, loop: true, className: "media-preview" });
+    v.addEventListener("mouseover", () => v.play().catch(() => {}));
+    v.addEventListener("mouseout", () => v.pause());
+    node.replaceWith(v);
+    return v;
+  }
+
   function renderMediaGallery() {
     const grid = $("#mediaGalleryGrid");
     if (!grid) return;
+    const kit = window.ListKit;
+    const bar = $("#mediaLk");
+    if (kit && bar && !bar.firstChild) {
+      bar.innerHTML = kit.bar("media", mediaLk, { placeholder: "Tìm theo tên file" });
+      kit.register("media", mediaLk, renderMediaGallery);
+    }
     const filter = $("#mediaFilterSelect")?.value || "all";
-    const items = state.media.filter((m) => filter === "all" || m.type === filter);
+    const all = state.media.filter((m) => filter === "all" || m.type === filter);
+    const res = kit ? kit.query(all, mediaLk, { time: (m) => m.created_at }) : { list: all, total: all.length, matched: all.length };
+    const items = res.list;
+    kit?.count("media", res);
 
-    if ($("#mediaStatTotal")) $("#mediaStatTotal").textContent = String(items.length);
+    if ($("#mediaStatTotal")) $("#mediaStatTotal").textContent = String(all.length);
 
-    if (!items.length) {
+    if (!all.length) {
       grid.innerHTML = `<div class="empty card" style="grid-column: 1 / -1">${ic("images")}<strong>Thư viện trống</strong><span>Video và ảnh tạo xong sẽ hiện ở đây.</span></div>`;
       return;
     }
 
-    grid.innerHTML = items
-      .map((item) => {
+    const itemHtml = (item) => {
         const kb = Math.round((item.size || 0) / 1024);
+        const poster = item.type === "video" ? mediaPoster(item.url) : "";
+        const data = `data-media-preview="${escapeHtml(item.url)}" data-media-type="${item.type}" data-media-name="${escapeHtml(item.name)}"`;
         return `
           <div class="media-item">
             ${
               item.type === "video"
-                ? `<video src="${escapeHtml(item.url)}" class="media-preview" muted loop onmouseover="this.play()" onmouseout="this.pause()" data-media-preview="${escapeHtml(item.url)}" data-media-type="video" data-media-name="${escapeHtml(item.name)}"></video>`
-                : `<img src="${escapeHtml(item.url)}" class="media-preview" data-media-preview="${escapeHtml(item.url)}" data-media-type="image" data-media-name="${escapeHtml(item.name)}" />`
+                ? poster
+                  ? `<img src="${escapeHtml(poster)}" class="media-preview is-poster" loading="lazy" decoding="async" alt="" data-video="${escapeHtml(item.url)}" ${data} />`
+                  : `<video src="${escapeHtml(item.url)}" class="media-preview" preload="none" muted loop onmouseover="this.play()" onmouseout="this.pause()" ${data}></video>`
+                : `<img src="${escapeHtml(item.url)}" class="media-preview" loading="lazy" decoding="async" alt="" ${data} />`
             }
             <div class="media-meta">
               <div class="media-name" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>
@@ -1850,8 +1903,10 @@ curl ${baseUrlV1}/videos \\
             </div>
           </div>
         `;
-      })
-      .join("");
+      };
+    const foot = kit ? kit.foot("media", res, { none: "Không có file khớp" }) : "";
+    if (kit?.append(grid, "media", mediaLk, res, ".media-item", itemHtml, foot)) return;
+    grid.innerHTML = items.map(itemHtml).join("") + foot;
   }
 
   // ==================== TASKS & LOGS ====================
@@ -3070,7 +3125,13 @@ curl ${baseUrlV1}/videos \\
     });
 
     // Media Gallery
-    $("#mediaFilterSelect")?.addEventListener("change", () => renderMediaGallery());
+    $("#mediaFilterSelect")?.addEventListener("change", () => ((mediaLk.limit = 0), renderMediaGallery()));
+    const mg = $("#mediaGalleryGrid");
+    mg?.addEventListener("mouseover", (e) => {
+      const img = e.target.closest?.("img.is-poster[data-video]");
+      if (img) hoverVideo(img).play().catch(() => {});
+    });
+    mg?.addEventListener("error", (e) => e.target.matches?.("img.is-poster[data-video]") && hoverVideo(e.target), true); // FlowFit tắt: về <video> như cũ
     $("#btnRefreshMedia")?.addEventListener("click", () => loadMedia());
     $("#mediaGalleryGrid")?.addEventListener("click", async (e) => {
       const go = e.target.closest("[data-goto-view]");

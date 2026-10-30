@@ -1916,3 +1916,40 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 .tl-tracks .track.tr-new { border: 1px dashed var(--outline); border-radius: 6px; box-sizing: border-box; }
 .tl-tracks .track.tr-new.hot, .tl-tracks .track.tr-new:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .tl-labels > div.tr-new { color: var(--faint); font-weight: 500; }
+
+/* #192 bộ danh sách chung (assets/list-kit.js): thanh tìm / lọc / sắp xếp / đếm, "Tải thêm", không khớp */
+.lk-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.lk-q { position: relative; display: block; flex: 1 1 160px; min-width: 120px; }
+.lk-q svg.lucide { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; color: var(--faint); pointer-events: none; }
+.lk-q .input { height: 30px; padding-left: 29px; font-size: 12.5px; width: 100%; }
+.lk-bar .select.sm { height: 30px; font-size: 12px; width: auto; padding-right: 26px; }
+.lk-count { font-size: 11.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lk-count:empty { display: none; }
+.lk-more { grid-column: 1 / -1; align-self: center; justify-self: center; margin: 8px auto; display: flex; gap: 6px; }
+.lk-more span { color: var(--faint); font-weight: 400; }
+.lk-none { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 24px 12px; text-align: center; color: var(--muted); font-size: 12px; }
+.lk-none svg.lucide { width: 22px; height: 22px; color: var(--faint); }
+.lk-none strong { color: var(--ink); font-size: 13px; }
+.lk-cell { padding: 0 !important; }
+.topbar-actions .lk-bar { flex-wrap: nowrap; }
+.topbar-actions .lk-q { width: 220px; flex: 0 1 220px; }
+.table-toolbar .lk-bar { flex: 0 1 auto; flex-wrap: nowrap; }
+.table-toolbar .lk-q { width: 200px; flex: 0 1 200px; }
+
+/* Hậu kỳ Nguồn: chọn nhiều video rồi thêm một lần theo thứ tự chọn */
+.lib-tabs .seg-btn { padding: 0 4px; }
+.lib-body .lk-bar { justify-content: flex-end; }
+.ctile .pick { position: absolute; left: 4px; top: 4px; z-index: 4; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid rgba(255, 255, 255, 0.85); background: rgba(17, 17, 17, 0.35); color: #fff; padding: 0; display: grid; place-items: center; font-size: 10px; font-weight: 700; cursor: pointer; opacity: 0; }
+.ctile:hover .pick, .ctile.picked .pick, .lib-body.picking .ctile .pick { opacity: 1; }
+.ctile.picked .pick { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.ctile.picked .ph { outline: 2px solid var(--primary); outline-offset: -2px; }
+.ctile .ok { top: 26px; }
+.pick-bar { position: sticky; bottom: -14px; z-index: 5; display: flex; align-items: center; gap: 6px; white-space: nowrap; padding: 8px; margin: 0 -4px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--outline); box-shadow: var(--shadow-pop); font-size: 12px; }
+.pick-bar b { font-variant-numeric: tabular-nums; }
+.pick-bar .grow { flex: 1; }
+
+/* Thư viện: ảnh bìa video lười tải, rê chuột mới nạp video */
+.media-item .media-preview.is-poster { object-fit: cover; background: #1b1b1a; }
+#view-image .pick-modal .pk-tools { padding: 10px 16px 0; }
+.kol-pick .kp-tools { padding: 10px 16px 0; }
+#batchTable { table-layout: fixed; min-width: 1240px; } /* #192: bảng dài nối thêm dòng không phải dàn lại cả bảng */
