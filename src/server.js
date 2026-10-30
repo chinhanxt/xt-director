@@ -311,6 +311,8 @@ class MuseServer {
         result = { ok: true, models: await ai.listModels() };
       } else if (pathname === "/admin/ai/proxy" && req.method === "GET") {
         result = { ok: true, ...this.aiProxy.status() };
+      } else if (pathname === "/admin/ai/proxy/stats" && req.method === "GET") {
+        result = { ok: true, ...this.aiProxy.stats() };
       } else if (pathname === "/admin/ai/proxy" && req.method === "POST") {
         const { on } = await this._readJson(req);
         if (on) await this.aiProxy.start();
