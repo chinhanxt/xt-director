@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MOCKUP_IDS = {"combo", "sheet", "look", "thumb", "frame", "bg", "psheet", "studio", "flat", "detail", "poster",
               "banner", "info", "edit", "swap"}
 
-# agy giả: lệnh generate_image thì chép ảnh mẫu thành result.png trong cwd (FAKE_GEN_FAIL lần đầu: không file, trả
+# agy giả: lệnh generate_image thì để ảnh mẫu trong brain/<conversation>/ của state agy (FAKE_GEN_FAIL lần đầu: không file, trả
 # câu FAKE_GEN_REPLY); lệnh viết prompt / tự kiểm thì trả lần lượt từng câu trong writer.json / check.json.
 # Mô tả ảnh (#152): trả describe.json nếu có, không thì một mô tả riêng theo thứ tự gọi.
 # --input-format stream-json: phiên giữ sẵn (#142), ảnh đọc từ khối "# ĐƯỜNG DẪN ẢNH" (đường dẫn tuyệt đối);
@@ -40,7 +40,19 @@ def answer(prompt, files, mode, paths=()):
         time.sleep(float(os.environ.get("FAKE_AGY_SLOW") or 0))
         if n < int(os.environ.get("FAKE_GEN_FAIL") or 0):
             return os.environ.get("FAKE_GEN_REPLY", "done")
-        shutil.copy(os.environ["FAKE_IMG"], "result.png")
+        # agy 1.4.11 (#207): agent riêng `imagegen` chỉ có generate_image; ảnh nằm trong brain/<conversation>/,
+        # không chép vào cwd; brain/.user_uploaded giữ bản ảnh tham chiếu (không được lấy nhầm)
+        assert sys.argv[sys.argv.index("--agent") + 1] == "imagegen"
+        spec = open(os.path.join(".agents", "agents", "imagegen.md")).read()
+        assert "name: imagegen\\n" in spec and "- generate_image\\n" in spec
+        brain = os.path.join(sys.argv[sys.argv.index("--gemini_dir") + 1], "antigravity-cli", "brain", "conv-1")
+        os.makedirs(os.path.join(brain, ".user_uploaded"), exist_ok=True)
+        for f in files:
+            if f.startswith("ref-"):
+                shutil.copy(f, os.path.join(brain, ".user_uploaded", "upload-" + f))
+        shutil.copy(os.environ["FAKE_IMG"], os.path.join(brain, "watch_on_street_1761836700.png"))
+        for f in os.listdir(os.path.join(brain, ".user_uploaded")):  # mới hơn ảnh tạo: lọc sai là lấy nhầm
+            os.utime(os.path.join(brain, ".user_uploaded", f), (time.time() + 60, time.time() + 60))
         return "done"
     if kind == "writer":
         time.sleep(float(os.environ.get("FAKE_WRITER_SLOW") or 0))
@@ -822,3 +834,18 @@ async def test_aidancing_only_for_edit_and_swap(api):
                                                         "engine": "aidancing"})
     assert r.status_code == 422 and "AIDancing" in r.json()["detail"]
     assert calls() == []
+
+
+@pytest.mark.asyncio
+async def test_generate_one_takes_image_from_agy_brain(api, tmp_path):
+    """#207: agy chỉ gọi generate_image (agent `imagegen`), ảnh nằm trong brain/ → app lấy đúng ảnh tạo, không lấy
+    ảnh tham chiếu trong .user_uploaded; một lệnh agy, state tạm được dọn."""
+    module, client, respond, calls = api
+    G = image_gen()
+    ref = module.DATA / "uploads" / "bag.jpg"
+    dest = tmp_path / "out.png"
+    await G.generate_one("A bag on a table.", {"ref-1.jpg": ref}, dest)
+    assert dest.read_bytes() == (tmp_path / "fake.png").read_bytes()
+    [gen] = calls("gen")
+    assert "generate_image" in gen["prompt"] and "result.png" not in gen["prompt"] and "/ref-1.jpg" in gen["prompt"]
+    assert not list(Path(G.tempfile.gettempdir()).glob("kolagy_*/.agy-state/antigravity-cli/brain/conv-1"))

@@ -158,8 +158,12 @@ async def run_agy(prompt: str, files: dict[str, Path], model: str, *, workspace:
 
 
 async def exec_agy(prompt: str, files: dict[str, Path], model: str, *, workspace: Path | None = None,
-                   timeout: int | None = None, mcp_servers: dict | None = None, receipt_path: Path | None = None) -> str:
-    """Thân của `run_agy`, không giữ `_lock`: dịch vụ tạo ảnh tự giới hạn số tiến trình chạy song song."""
+                   timeout: int | None = None, mcp_servers: dict | None = None, receipt_path: Path | None = None,
+                   agent: str | None = None, artifacts: Path | None = None) -> str:
+    """Thân của `run_agy`, không giữ `_lock`: dịch vụ tạo ảnh tự giới hạn số tiến trình chạy song song.
+
+    `agent`: agent riêng trong `<workspace>/.agents/agents/` (`--agent`). `artifacts`: chép ảnh agy lưu trong
+    `brain/<conversation>/` (state tạm, bị xoá khi xong) vào thư mục này trước khi dọn (#207)."""
     with agy_workspace(mcp_servers, receipt_path) as (work, gemini):
         work = workspace.resolve() if workspace is not None else work
         limit = AGY_TIMEOUT if timeout is None else timeout
@@ -170,6 +174,7 @@ async def exec_agy(prompt: str, files: dict[str, Path], model: str, *, workspace
             proc = await asyncio.create_subprocess_exec(
                 AGY_BIN, "--gemini_dir", str(gemini), "--app_data_dir", "antigravity-cli", "-p", prompt, "--model", model_id(model), "--dangerously-skip-permissions",
                 "--output-format", "json", "--print-timeout", f"{limit}s",
+                *(("--agent", agent) if agent else ()),
                 cwd=work, env=agy_env(),
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True,
             )
@@ -200,6 +205,18 @@ async def exec_agy(prompt: str, files: dict[str, Path], model: str, *, workspace
         finally:
             if proc is not None:
                 cleanup_wrapper_marker(proc.pid)
+            if artifacts is not None:
+                save_artifacts(gemini / "antigravity-cli" / "brain", artifacts)
+
+
+def save_artifacts(brain: Path, dest: Path):
+    """Ảnh agy tạo nằm trong brain/<conversation>/ (không tính ảnh tải lên `.user_uploaded` và log hệ thống)."""
+    dest.mkdir(parents=True, exist_ok=True)
+    for src in sorted(brain.rglob("*")) if brain.is_dir() else ():
+        parts = src.relative_to(brain).parts
+        if src.is_file() and src.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") and not \
+                {".user_uploaded", ".system_generated"} & set(parts):
+            shutil.copy2(src, dest / "-".join(parts))
 
 
 async def ask_json(prompt: str, files: dict[str, Path], validate=None, attempts: int = 3, models: list[str] | None = None,
