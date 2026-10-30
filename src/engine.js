@@ -3086,6 +3086,9 @@ foreach ($p in $procs) {
       let stableN = 0;
       let lastTxt = "";
       let txtStable = 0;
+      let textOnlyReloaded = false;
+      let mediaWaitTicks = 0;
+      let mediaReloads = 0;
       let extractedProductTitle = "";
 
       // State for >10s multi-clip & stitching workflow
@@ -3317,7 +3320,7 @@ foreach ($p in $procs) {
           );
 
           if (curCnt > baseAgentCnt && curTxt && !hasStop && newMatchingAtts.length === 0) {
-            const isMediaReport = /\.(?:webp|png|jpe?g|mp4|webm)|imagine_media|deliverable|generated\s+.*image|verified\s+generated|artifact|video/i.test(
+            const isMediaReport = /\.(?:webp|png|jpe?g|mp4|webm)|imagine_media|deliverable|generated\s+.*image|verified\s+generated|artifact|video|render|panel|sheet|\bimage\b|ảnh|bảng/i.test(
               curTxt
             );
             if (!isMediaReport) {
@@ -3327,6 +3330,15 @@ foreach ($p in $procs) {
                 lastTxt = curTxt;
                 txtStable = 0;
               }
+              if (txtStable >= 12 && elapsedSec > 10 && !textOnlyReloaded) {
+                // Muse hay trả lời chữ trước rồi ảnh mới hiện sau khi tải lại luồng: tải lại 1 lần trước khi báo lỗi
+                textOnlyReloaded = true;
+                txtStable = 0;
+                await cdp.send("Page.reload").catch(() => {});
+                await new Promise((r) => setTimeout(r, 3200));
+                await this._waitWsReady(cdp, 18000).catch(() => {});
+                continue;
+              }
               if (txtStable >= 12 && elapsedSec > 10) {
                 throw new Error(
                   `Muse.ai chỉ trả lời văn bản, không tạo ${expect}: "${curTxt.slice(0, 120)}"`
@@ -3334,6 +3346,15 @@ foreach ($p in $procs) {
               }
             } else {
               txtStable = 0;
+              // Muse đã nói về ảnh / bản vẽ mà chưa thấy tệp: tải lại luồng định kỳ (tối đa 3 lần) cho tệp hiện ra
+              mediaWaitTicks += 1;
+              if (mediaWaitTicks >= 12 && mediaReloads < 3) {
+                mediaWaitTicks = 0;
+                mediaReloads += 1;
+                await cdp.send("Page.reload").catch(() => {});
+                await new Promise((r) => setTimeout(r, 3200));
+                await this._waitWsReady(cdp, 18000).catch(() => {});
+              }
             }
           } else {
             txtStable = 0;

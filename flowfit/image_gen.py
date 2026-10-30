@@ -470,7 +470,9 @@ async def write_prompt(tpl: dict, inputs: list[dict], note: str, aspect: str, co
     d = await AI.ask_json(prompt, {}, check, attempts=2, models=[WRITER_MODEL], runner=S.ask_text)
     lines, roles = role_lines(inputs, described)
     return {'template': tpl['id'], 'summary_vi': d['summary_vi'].strip(), 'roles': roles,
-            'prompt': d['scene'].strip() if short else compose(lines, d['scene'], aspect, sensitive), 'aspect': aspect,
+            # 18+ mà AI xếp nhóm "none" (ảnh không nhạy cảm): không gắn câu cố định catalog / ban ngày, khỏi lệch mẫu
+            'prompt': d['scene'].strip() if short else compose(
+                lines, d['scene'], aspect, sensitive and d.get('sensitive_group') != 'none'), 'aspect': aspect,
             'rubric': {k: d['rubric'][k] for k in RUBRIC}, 'attempts': attempt['n'],
             'seconds': round(time.time() - started, 1), 'view_seconds': viewed,
             'write_seconds': round(time.time() - started - viewed, 1),
