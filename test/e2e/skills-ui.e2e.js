@@ -159,6 +159,14 @@ async function main() {
       const hook = await ev(`return document.querySelector('#skList [data-key="post/recipes/R-hook-text"] .sk-row-foot').innerText`);
       assert.match(hook, /3 lần · 1 phút trước/);
       await shot("161-danh-sach.png");
+      // #183 thẻ skill theo khu: ảnh sáng / tối (đang mở 1 skill để thấy đường dẫn file)
+      if (OUT) {
+        await openSkill("post/recipes/R-hook-text");
+        await shot("183-skill-sang.png");
+        await ev(`document.documentElement.setAttribute('data-theme','dark')`);
+        await shot("183-skill-toi.png");
+        await ev(`document.documentElement.setAttribute('data-theme','light')`);
+      }
     });
 
     await check("tìm không dấu + lọc khu", async () => {

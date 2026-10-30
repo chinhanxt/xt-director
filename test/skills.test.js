@@ -17,8 +17,14 @@ test("#161 filterItems: tìm không dấu trên tên / mô tả / triggers, lọ
 });
 
 test("#161 usageText: số lần được chọn + lần gần nhất", () => {
-  assert.strictEqual(S.usageText(items[0], 1000 + 7200), "2 lần · 2 giờ trước");
-  assert.strictEqual(S.usageText(items[1]), "chưa được chọn");
+  assert.strictEqual(S.usageText(items[0], 1000 + 7200), "Chọn 2 lần · 2 giờ trước");
+  assert.strictEqual(S.usageText(items[1]), "Chưa dùng");
+});
+
+test("#183 mỗi khu có icon Lucide riêng (có trong bảng ICONS)", () => {
+  const ui = fs.readFileSync(path.join(__dirname, "../desktop/assets/ui.js"), "utf8");
+  for (const a of ["dao-dien", "hau-ky", "tao-anh", "video-mau"]) assert.ok(ui.includes(`"${S.AREA_ICON[a]}":`), a);
+  assert.ok(ui.includes(`"pin":`) && ui.includes(`"eye-off":`));
 });
 
 test("#161 lintCount + nhãn tầng", () => {

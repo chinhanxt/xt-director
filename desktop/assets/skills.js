@@ -4,6 +4,8 @@
    API: /flowfit/api/skills/catalog · /file (GET, PUT) · /toggle · /try (flowfit/skill_select.py). */
 (() => {
   const TIER = { a: "luật", b: "nhúng", c: "model nhẹ" };
+  // #183 icon + màu nhấn nhẹ theo khu (màu ở styles.css .sk-a-<khu>)
+  const AREA_ICON = { "dao-dien": "clapperboard", "hau-ky": "scissors", "tao-anh": "image-plus", "video-mau": "film" };
 
   // Lọc theo khu + chữ tìm (bỏ dấu, như bộ chọn): tên, key, mô tả, triggers.
   const fold = (s) =>
@@ -17,10 +19,10 @@
 
   // "3 lần · 2 giờ trước" từ {uses, last} (giây epoch)
   function usageText(it, now = Date.now() / 1000) {
-    if (!it.uses) return "chưa được chọn";
+    if (!it.uses) return "Chưa dùng";
     const s = Math.max(0, now - (it.last || now));
     const ago = s < 60 ? "vừa xong" : s < 3600 ? `${Math.floor(s / 60)} phút trước` : s < 86400 ? `${Math.floor(s / 3600)} giờ trước` : `${Math.floor(s / 86400)} ngày trước`;
-    return `${it.uses} lần · ${ago}`;
+    return `Chọn ${it.uses} lần · ${ago}`;
   }
 
   const lintCount = (it) => ({
@@ -29,7 +31,7 @@
   });
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { filterItems, usageText, lintCount, fold, TIER };
+    module.exports = { filterItems, usageText, lintCount, fold, TIER, AREA_ICON };
     return;
   }
 
@@ -74,7 +76,7 @@
   function renderAreas() {
     const count = (a) => st.items.filter((it) => !a || it.area === a).length;
     $("#skAreas").innerHTML = [["", "Tất cả"], ...Object.entries(st.areas)]
-      .map(([k, v]) => `<button class="sk-area ${st.area === k ? "on" : ""}" data-area="${k}">${esc(v)}<span>${count(k)}</span></button>`)
+      .map(([k, v]) => `<button class="sk-area ${k ? `sk-a-${k}` : ""} ${st.area === k ? "on" : ""}" data-area="${k}">${k ? `<i data-lucide="${AREA_ICON[k] || "puzzle"}"></i>` : ""}${esc(v)}<span>${count(k)}</span></button>`)
       .join("");
     $("#skCount").textContent = `${st.items.length} skill`;
   }
@@ -82,15 +84,15 @@
   function row(it) {
     const { errors, warns } = lintCount(it);
     const flags = [
-      it.off ? `<span class="badge badge-idle">Đã tắt</span>` : "",
-      it.load === "always" ? `<span class="badge badge-idle" title="Luôn nạp, không qua bộ chọn">Luôn nạp</span>` : "",
-      errors ? `<span class="badge badge-fail" title="Lỗi chuẩn viết skill">${errors} lỗi</span>` : "",
-      !errors && warns ? `<span class="badge badge-warn">${warns} cảnh báo</span>` : "",
+      it.off ? `<span class="sk-flag" title="Bộ chọn bỏ qua skill này"><i data-lucide="eye-off"></i>Tắt</span>` : "",
+      it.load === "always" ? `<span class="sk-flag" title="Luôn nạp, không qua bộ chọn"><i data-lucide="pin"></i>Luôn nạp</span>` : "",
+      errors ? `<span class="sk-flag err" title="Lỗi chuẩn viết skill">${errors} lỗi</span>` : "",
+      !errors && warns ? `<span class="sk-flag warn" title="Cảnh báo chuẩn viết skill">${warns} cảnh báo</span>` : "",
     ].join("");
-    return `<button class="sk-row ${it.key === st.key ? "on" : ""} ${it.off ? "off" : ""}" data-key="${esc(it.key)}">
-      <span class="sk-row-top"><b>${esc(it.name)}</b>${flags}</span>
+    return `<button class="sk-row sk-a-${esc(it.area)} ${it.key === st.key ? "on" : ""} ${it.off ? "off" : ""}" data-key="${esc(it.key)}" title="${esc(it.key)}.md">
+      <span class="sk-row-top"><span class="sk-ic"><i data-lucide="${AREA_ICON[it.area] || "puzzle"}"></i></span><b>${esc(it.name)}</b></span>
       <span class="sk-row-desc">${esc(it.description)}</span>
-      <span class="sk-row-foot"><code>${esc(it.key)}</code><span>${esc(usageText(it))}</span></span>
+      <span class="sk-row-foot">${flags}<span class="sk-use ${it.uses ? "" : "none"}">${esc(usageText(it))}</span><code>${esc(it.key)}</code></span>
     </button>`;
   }
 
@@ -104,7 +106,7 @@
     for (const it of items) (by[it.area] ||= []).push(it);
     $("#skList").innerHTML = Object.keys(st.areas)
       .filter((a) => by[a])
-      .map((a) => `<div class="sk-group"><div class="sk-group-head">${esc(st.areas[a])}<span>${by[a].length}</span></div>${by[a].map(row).join("")}</div>`)
+      .map((a) => `<div class="sk-group sk-a-${esc(a)}"><div class="sk-group-head">${esc(st.areas[a])}<span>${by[a].length}</span></div><div class="sk-cards">${by[a].map(row).join("")}</div></div>`)
       .join("");
   }
 
