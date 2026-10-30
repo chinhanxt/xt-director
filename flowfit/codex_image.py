@@ -15,7 +15,8 @@
   `resetsAt`). Đọc song song, cache QUOTA_TTL giây, mỗi hồ sơ tối đa QUOTA_TIMEOUT giây. Hết 5h / tuần: nghỉ tới
   `resetsAt`. Chọn hồ sơ: còn nhiều quota 5h đi trước (theo bậc 10%), cùng bậc thì xoay vòng. Đo thật 30/10 (acc mua,
   Plus): 2,75 s, 5h còn 99%, tuần còn 100%.
-- Model (#211): `<data>/codex_settings.json` `{model}`; có model thì `codex exec -m <model>`, trống = mặc định Codex.
+- Model (#211): `<data>/codex_settings.json` `{model, effort}`; có model thì `codex exec -m <model>`, có effort thì
+  `-c model_reasoning_effort=<effort>`; trống = mặc định Codex.
   Danh sách lấy bằng `model/list` của app-server (cache MODELS_TTL).
 - Thêm hồ sơ bằng đăng nhập: `CODEX_HOME=<gốc>/<nhãn> codex login --device-auth`, app hiện link + mã cho chinhan tự đăng
   nhập trên trình duyệt; có `auth.json` thì thêm vào danh sách (và vào `<gốc>/profiles.json` của công cụ codex-profile).
@@ -176,7 +177,7 @@ async def _kill(proc):
 
 
 async def run_once(home: Path, prompt: str, refs: dict[str, Path], aspect: str, dest: Path,
-                   to_png: Callable[[Path, Path], None], model: str = '') -> float:
+                   to_png: Callable[[Path, Path], None], model: str = '', effort: str = '') -> float:
     """Một lượt `codex exec` với CODEX_HOME = `home`. Ảnh mới nhất của thread ghi ra `dest` (PNG). Trả số giây."""
     started = time.time()
     with tempfile.TemporaryDirectory(prefix='kolimg_codex_') as tmp:
@@ -186,6 +187,8 @@ async def run_once(home: Path, prompt: str, refs: dict[str, Path], aspect: str, 
         args = [codex_bin(), 'exec', '--skip-git-repo-check', '-C', str(work), '-s', 'workspace-write', '--json']
         if model:
             args += ['-m', model]
+        if effort:
+            args += ['-c', f'model_reasoning_effort="{effort}"']
         for name in refs:
             args += ['-i', str(work / name)]
         env = {**os.environ, 'CODEX_HOME': str(home)}
@@ -331,7 +334,8 @@ class Store:
             d = json.loads(self.settings_file.read_text())
         except (FileNotFoundError, ValueError):
             d = {}
-        return {'model': str(d.get('model') or '') if isinstance(d, dict) else ''}
+        d = d if isinstance(d, dict) else {}
+        return {'model': str(d.get('model') or ''), 'effort': str(d.get('effort') or '')}
 
     def save_settings(self, **fields) -> dict:
         d = {**self.settings(), **fields}
@@ -375,7 +379,10 @@ class Store:
             except (CodexError, OSError):
                 continue
             models = [{'id': str(m.get('model') or m.get('id')), 'name': str(m.get('displayName') or m.get('model') or m.get('id')),
-                       'default': bool(m.get('isDefault'))} for m in res.get('data') or [] if m.get('model') or m.get('id')]
+                       'default': bool(m.get('isDefault')),
+                       'efforts': [str(e.get('reasoningEffort')) for e in m.get('supportedReasoningEfforts') or []
+                                   if isinstance(e, dict) and e.get('reasoningEffort')],
+                       'default_effort': str(m.get('defaultReasoningEffort') or '')} for m in res.get('data') or [] if m.get('model') or m.get('id')]
             if models:
                 self.models = (time.time(), models)
                 return models
@@ -475,7 +482,7 @@ async def generate(store: Store, prompt: str, refs: dict[str, Path], aspect: str
     reasons: list[str] = []
     kinds: list[str] = []
     await store.refresh_quotas()
-    model = store.settings()['model']
+    cfg = store.settings()
     while True:
         prof = await store.acquire(tried)
         if prof is None:
@@ -487,7 +494,7 @@ async def generate(store: Store, prompt: str, refs: dict[str, Path], aspect: str
         tried.add(prof['id'])
         on_profile(prof)
         try:
-            seconds = await run_once(Path(prof['path']), prompt, refs, aspect, dest, to_png, model)
+            seconds = await run_once(Path(prof['path']), prompt, refs, aspect, dest, to_png, cfg['model'], cfg['effort'])
         except CodexError as exc:
             if exc.kind == 'quota':
                 store.update(prof['id'], rest_until=exc.reset or time.time() + REST_DEFAULT, error=str(exc))
@@ -623,6 +630,7 @@ class ProfilePatch(BaseModel):
 
 class SettingsIn(BaseModel):
     model: str = Field('', max_length=80, pattern=r'^[\w.:/-]*$')
+    effort: str = Field('', max_length=20, pattern=r'^[a-z]*$')
 
 
 class LoginIn(BaseModel):
@@ -641,7 +649,7 @@ def create_router(data: Path) -> APIRouter:
 
     @router.get('/models')
     async def models():
-        return {'models': await store.list_models(), 'model': store.settings()['model']}
+        return {'models': await store.list_models(), **store.settings()}
 
     @router.get('/settings')
     async def get_settings():
@@ -649,7 +657,7 @@ def create_router(data: Path) -> APIRouter:
 
     @router.put('/settings')
     async def put_settings(body: SettingsIn):
-        return store.save_settings(model=body.model.strip())
+        return store.save_settings(model=body.model.strip(), effort=body.effort)
 
     @router.post('/profiles')
     async def add_profile(body: ProfileIn):
