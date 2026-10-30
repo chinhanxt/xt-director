@@ -273,13 +273,17 @@ async function main() {
       };
       metrics.scroll60 = await measure();
       assert.ok(metrics.scroll60.p95 < 50, `khung hình chậm: ${JSON.stringify(metrics.scroll60)}`);
-      await waitFor(`document.querySelectorAll('#pbGrid .pb-tile').length === 60`);
+      const toEnd = async (n) => { for (let i = 0; i < 20 && (await tiles()) < n; i++) await ev(`const g=document.querySelector('#pbGrid'); g.scrollTop=g.scrollHeight; g.dispatchEvent(new Event('scroll')); await new Promise((r)=>requestAnimationFrame(r))`); };
+      await toEnd(60);
+      assert.strictEqual(await tiles(), 60, "cuộn tới cuối đủ 60 ô");
       // 240 mục (nhân bản danh sách trong trang): vẫn chỉ vẽ 48 ô đầu, nối dần khi cuộn, vẫn mượt
       await ev(`const S=window.PublishView.state; window.__ex=S.exports; S.exports=Array.from({length:240},(_, i)=>({...S.exports[i%60], source: S.exports[i%60].source+'?n='+i, title: 'Mục '+i}));
         document.querySelector('[data-pb-src="library"]').click(); document.querySelector('[data-pb-src="export"]').click()`);
       assert.strictEqual(await tiles(), 48);
       metrics.scroll240 = await measure();
-      assert.ok(metrics.scroll240.p95 < 50 && metrics.scroll240.tiles > 96, `240 mục: ${JSON.stringify(metrics.scroll240)}`);
+      assert.ok(metrics.scroll240.p95 < 50 && metrics.scroll240.tiles >= 48, `240 mục: ${JSON.stringify(metrics.scroll240)}`);
+      await toEnd(240);
+      assert.strictEqual(await tiles(), 240, "cuộn tới cuối đủ 240 ô");
       await ev(`const S=window.PublishView.state; S.exports=window.__ex; document.querySelector('[data-pb-src="library"]').click(); document.querySelector('[data-pb-src="export"]').click()`);
     });
 

@@ -72,7 +72,6 @@
 .pb-chip.is-active { background: var(--ink); border-color: var(--ink); color: var(--on-primary); }
 .pb-chip:disabled { opacity: 0.45; cursor: default; }
 .pb-when { display: flex; gap: 10px; flex-wrap: wrap; }
-.pb-when.is-off .pb-when-box { opacity: 0.6; }
 .pb-when-field { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--muted); }
 .pb-when-box { position: relative; display: flex; align-items: center; }
 .pb-when-box .input { width: 150px; height: 34px; padding-right: 34px; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
@@ -95,9 +94,9 @@
 /* Cột phải: xem trước 9:16 + Đăng */
 .pb-side { position: sticky; top: 0; }
 .pb-preview { gap: 12px; }
-.pb-phone { width: 100%; max-width: 240px; margin: 0 auto; aspect-ratio: 9 / 16; border-radius: 18px; overflow: hidden; background: #0d0d0c; border: 1px solid var(--outline); }
-.pb-phone video { width: 100%; height: 100%; object-fit: cover; display: block; background: #0d0d0c; }
-.pb-phone-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #8a8984; font-size: 12.5px; }
+.pb-phone { width: 100%; max-width: 240px; margin: 0 auto; aspect-ratio: 9 / 16; border-radius: 18px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--outline); }
+.pb-phone video { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--surface-2); }
+.pb-phone-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: 12.5px; }
 .pb-phone-empty svg.lucide { width: 24px; height: 24px; }
 .pb-pv-meta { display: flex; flex-direction: column; gap: 6px; }
 .pb-pv-line { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--ink-2); min-width: 0; }
