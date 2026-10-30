@@ -15,11 +15,11 @@ from fastapi.testclient import TestClient
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def clip(path: Path, seconds: float, color: str = 'gray', audio: bool = True):
+def clip(path: Path, seconds: float, color: str = 'gray', audio: bool = True, size: str = '180x320'):
     """Hình màu 24 fps; tiếng giả là sine 220 Hz −12 dB (như giọng nói)."""
     sound = ['-f', 'lavfi', '-i', f'sine=frequency=220:sample_rate=48000:duration={seconds}', '-af', 'volume=-12dB',
              '-c:a', 'aac'] if audio else []
-    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', f'color=c={color}:s=180x320:r=24:d={seconds}',
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', f'color=c={color}:s={size}:r=24:d={seconds}',
                     *sound, '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(path)], check=True)
 
 
@@ -84,6 +84,23 @@ def test_three_clips_trimmed_and_faded_have_formula_length(post, tmp_path):
     out = server.absf(job['file'])
     expected = (2.0 + 2.5 + 3.0) - (0.2 + 0.3 + 0.5 + 0.4) - 2 * 0.25  # 5.6 s
     assert abs(server.probe_duration(out) - expected) <= 0.1
+
+
+def test_clips_of_different_sizes_fade_and_cut_into_one_size(post, tmp_path):
+    """Muse trả clip lúc 2160×3840, lúc 672×1216: xfade / concat phải đưa về cùng cỡ (cỡ clip đầu), không lỗi."""
+    client, server = post
+    clips = [tmp_path / 'a.mp4', tmp_path / 'b.mp4', tmp_path / 'c.mp4']
+    for path, color, size in zip(clips, ('red', 'green', 'blue'), ('180x320', '112x204', '360x640')):
+        clip(path, 2.0, color, size=size)
+    body = {'clips': [{'path': str(clips[0])}, {'path': str(clips[1]), 'join': 'fade'},
+                      {'path': str(clips[2]), 'join': 'cut'}]}
+    job = wait(client, client.post('/api/post/render', json=body).json()['id'])
+    assert job['status'] == 'done', job
+    out = server.absf(job['file'])
+    size = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height',
+                           '-of', 'csv=p=0', str(out)], capture_output=True, text=True, check=True).stdout.strip()
+    assert size == '180,320'
+    assert abs(server.probe_duration(out) - (6.0 - 0.25)) <= 0.1
 
 
 def test_music_bed_gives_audio_at_minus_14_lufs_and_keeps_sources(post, tmp_path):
