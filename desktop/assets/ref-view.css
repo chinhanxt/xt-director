@@ -4,7 +4,7 @@
 .rf-url { width: 340px; height: 34px; padding: 0 10px; border: 1px solid var(--outline); border-radius: var(--r-md, 8px); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
 .rf-url:focus { outline: none; border-color: var(--faint); }
 .rf { flex: 1; display: flex; gap: 14px; min-height: 0; min-width: 0; }
-.rf-grid { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; align-content: start; overflow-y: auto; padding-bottom: 8px; }
+.rf-grid { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; align-content: start; grid-auto-rows: max-content; /* #192: nhiều thẻ hơn khung thì cuộn, không bóp dẹt thẻ */ overflow-y: auto; padding-bottom: 8px; }
 .rf-empty { grid-column: 1 / -1; display: grid; place-items: center; gap: 6px; padding: 60px 0; color: var(--muted); text-align: center; }
 .rf-empty strong { color: var(--ink); font-weight: 600; }
 .rf-card { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-lg, 12px); overflow: hidden; cursor: pointer; display: flex; flex-direction: column; transition: border-color 120ms; }

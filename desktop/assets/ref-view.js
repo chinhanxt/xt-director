@@ -121,7 +121,7 @@
     const facts = j.legacy ? `<span class="rf-old">${ic("history")}Bản cũ</span>` :
       m ? [m.shot_count ? `${m.shot_count} shot` : "", m.music?.bpm ? `${Math.round(m.music.bpm)} BPM` : m.music ? "không nhạc" : ""].filter(Boolean).join(" · ") : "";
     return `<div class="rf-card${st.open === j.id ? " on" : ""}" data-ref="${esc(j.id)}" title="${esc(nameOf(j))}">` +
-      `<div class="rf-poster">${j.poster ? `<img src="${file(j.poster)}" alt="" draggable="false" />` : `<span class="rf-ph">${ic("film")}</span>`}${badge}</div>` +
+      `<div class="rf-poster">${j.poster ? `<img src="${file(j.poster)}" alt="" loading="lazy" decoding="async" draggable="false" />` : `<span class="rf-ph">${ic("film")}</span>`}${badge}</div>` +
       `<div class="rf-meta"><b>${esc(nameOf(j))}</b>` +
       (j.status === "done" ? (facts ? `<small>${facts}</small>` : "") :
         `<div class="rf-steps">${bars}</div><div class="rf-steplbl">${lbl}</div>`) +
@@ -129,11 +129,24 @@
       `</div></div>`;
   }
 
+  // #192: tìm không dấu theo tên, lọc trạng thái, sắp xếp, đếm "x / tổng", tải dần (ListKit)
+  const lk = { q: "", sort: "new", kind: "all", limit: 0 };
+  const KINDS = [["all", "Mọi trạng thái"], ["done", "Đã học"], ["run", "Đang học"], ["bad", "Lỗi / hủy"]];
+  const kindOf = (j) => (j.status === "done" ? "done" : ACTIVE.has(j.status) ? "run" : "bad");
   function paint() {
     const grid = $("#rfGrid");
     if (!grid) return;
     $("#rfStDone").textContent = st.jobs.filter((j) => j.status === "done").length;
-    grid.innerHTML = st.jobs.length ? st.jobs.map(card).join("") :
+    const kit = window.ListKit;
+    const bar = $("#rfLk");
+    if (kit && bar && !bar.firstChild) {
+      bar.innerHTML = kit.bar("ref", lk, { placeholder: "Tìm video mẫu", kinds: KINDS });
+      kit.register("ref", lk, paint);
+    }
+    const res = kit ? kit.query(st.jobs, lk, { name: nameOf, kind: kindOf }) : { list: st.jobs, total: st.jobs.length, matched: st.jobs.length };
+    kit?.count("ref", res);
+    if (kit?.append(grid, "ref", lk, res, ".rf-card", card)) return paintDetail();
+    grid.innerHTML = st.jobs.length ? res.list.map(card).join("") + (kit ? kit.foot("ref", res, { none: "Không có video mẫu khớp" }) : "") :
       `<div class="rf-empty">${ic("clapperboard")}<strong>Chưa có video mẫu</strong><span>Tải video lên hoặc dán link. App đo nhịp cắt, chữ, hiệu ứng, màu, nhạc rồi AI viết thành phong cách dùng ở Hậu kỳ.</span></div>`;
     paintDetail();
   }

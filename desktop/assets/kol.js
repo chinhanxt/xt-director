@@ -53,7 +53,7 @@
         ? `<input class="input kol-name-input" data-kol-name="${esc(k.id)}" value="${esc(k.name)}" maxlength="80" aria-label="Tên KOL" />`
         : `<div class="media-name" title="${esc(k.name)}">${esc(k.name)}</div>`;
     return `<div class="media-item kol-card" data-kol="${esc(k.id)}">
-        <img class="media-preview" src="${esc(KP().thumbUrl(k))}" alt="" loading="lazy" data-kol-view="${esc(k.id)}" />
+        <img class="media-preview" src="${esc(KP().thumbUrl(k))}" alt="" loading="lazy" decoding="async" data-kol-view="${esc(k.id)}" />
         <div class="media-meta">${name}
           <div class="media-sub"><span>${k.description ? "Tạo bằng AI" : "Chân dung"}</span><span>${ago(k.created)}</span></div>
           <div class="media-actions">
@@ -63,9 +63,15 @@
           </div></div></div>`;
   }
 
+  const lk = { q: "", sort: "new", limit: 0 };
   function render() {
     const grid = $("#kolGrid");
     if (!grid) return;
+    const bar = $("#kolLk");
+    if (window.ListKit && bar && !bar.firstChild) {
+      bar.innerHTML = window.ListKit.bar("kol", lk, { placeholder: "Tìm KOL theo tên, mô tả" });
+      window.ListKit.register("kol", lk, render);
+    }
     const ready = st.kols.filter((k) => !k.status).length;
     $("#kolStatTotal").textContent = String(ready);
     const up = st.uploading
@@ -80,7 +86,15 @@
       grid.innerHTML = `<div class="empty card" style="grid-column: 1 / -1">${ic("contact-round")}<strong>Chưa có KOL nào</strong>
           <span>KOL là chân dung dùng lại nhiều video: tải ảnh lên, hoặc mô tả để AI tạo. Bấm Dùng để gắn vào ô Nhân vật ở Sản xuất.</span>
           <div class="empty-actions"><button class="btn" data-kol-add="upload">${ic("upload")}Tải ảnh</button><button class="btn" data-kol-add="ai">${ic("sparkles")}Tạo bằng AI</button></div></div>`;
-    else grid.innerHTML = up + st.kols.map(card).join("");
+    else {
+      // #192: tìm không dấu theo tên / mô tả, sắp xếp, đếm "x / tổng", tải dần (ListKit)
+      const kit = window.ListKit;
+      const res = kit ? kit.query(st.kols, lk, { text: (k) => `${k.name} ${k.description || ""}` }) : { list: st.kols, total: st.kols.length, matched: st.kols.length };
+      kit?.count("kol", res);
+      const foot = kit ? kit.foot("kol", res, { none: "Không có KOL khớp" }) : "";
+      if (!up && kit?.append(grid, "kol", lk, res, ".kol-card", card, foot)) return;
+      grid.innerHTML = up + res.list.map(card).join("") + foot;
+    }
     const input = grid.querySelector("[data-kol-name]");
     if (input) {
       input.focus();

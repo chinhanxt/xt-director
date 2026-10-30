@@ -96,8 +96,22 @@
     </button>`;
   }
 
+  // #192: sắp xếp (thứ tự gốc / tên / dùng gần đây / dùng nhiều), đếm "x / tổng", tải dần (ListKit)
+  const lk = { sort: "", limit: 0, page: 200 }; // dòng skill nhẹ: trang 200 để thấy đủ các khu một lần
+  const SORTS = [["", "Thứ tự gốc"], ["name", "Tên A–Z"], ["new", "Dùng gần đây"], ["uses", "Dùng nhiều"]];
   function renderList() {
-    const items = filterItems(st.items, st.area, st.query);
+    const kit = window.ListKit;
+    const bar = $("#skLk");
+    if (kit && bar && !bar.firstChild) {
+      bar.innerHTML = kit.bar("skills", lk, { search: false, sorts: SORTS });
+      kit.register("skills", lk, renderList);
+    }
+    let found = filterItems(st.items, st.area, st.query);
+    if (lk.sort === "uses") found = found.slice().sort((a, b) => (b.uses || 0) - (a.uses || 0));
+    const res = kit ? kit.query(found, { ...lk, sort: lk.sort === "uses" ? "" : lk.sort }, { time: (it) => it.last || 0 }) : { list: found, all: found, matched: found.length };
+    res.total = st.items.length;
+    kit?.count("skills", res);
+    const items = res.list;
     if (!items.length) {
       $("#skList").innerHTML = `<p class="sk-empty">Không có skill khớp.</p>`;
       return;
@@ -107,7 +121,7 @@
     $("#skList").innerHTML = Object.keys(st.areas)
       .filter((a) => by[a])
       .map((a) => `<div class="sk-group sk-a-${esc(a)}"><div class="sk-group-head">${esc(st.areas[a])}<span>${by[a].length}</span></div><div class="sk-cards">${by[a].map(row).join("")}</div></div>`)
-      .join("");
+      .join("") + (kit ? kit.foot("skills", res) : "");
   }
 
   function renderLint(issues, saved) {
@@ -195,12 +209,14 @@
     $("#skRefresh").addEventListener("click", load);
     $("#skSearch").addEventListener("input", (e) => {
       st.query = e.target.value;
+      lk.limit = 0;
       renderList();
     });
     $("#skAreas").addEventListener("click", (e) => {
       const b = e.target.closest("[data-area]");
       if (!b) return;
       st.area = b.dataset.area;
+      lk.limit = 0;
       renderAreas();
       renderList();
     });

@@ -128,6 +128,17 @@ test("filterLib: lọc theo mẫu, tìm trong tóm tắt / prompt / tên mẫu, 
   assert.deepStrictEqual(G.filterLib(items, { filter: "all", q: "studio", sort: "new" }, names).map((x) => x.id), ["b"]);
 });
 
+test("#192 filterLib: tìm không dấu, nhiều từ; sắp theo tên", () => {
+  const items = [
+    { id: "a", template: "sheet", summary_vi: "Linh nhiều góc", prompt: "", created: 1 },
+    { id: "b", template: "studio", summary_vi: "Áo đỏ đô", prompt: "", created: 3 },
+    { id: "c", template: "sheet", summary_vi: "Linh cận mặt", prompt: "", created: 2 },
+  ];
+  assert.deepStrictEqual(G.filterLib(items, { filter: "all", q: "ao do", sort: "new" }).map((x) => x.id), ["b"]);
+  assert.deepStrictEqual(G.filterLib(items, { filter: "all", q: "linh mat", sort: "new" }).map((x) => x.id), ["c"]);
+  assert.deepStrictEqual(G.filterLib(items, { filter: "all", q: "", sort: "name" }).map((x) => x.id), ["b", "c", "a"]);
+});
+
 test("sidebar: Tạo ảnh nằm giữa Kịch bản AI và Hậu kỳ, có view-panel", () => {
   const views = [...html.matchAll(/class="nav-item[^"]*" data-view="([^"]+)"/g)].map((m) => m[1]);
   assert.deepStrictEqual(views.slice(0, 4), ["batch", "chat", "image", "post"]);
