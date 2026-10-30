@@ -45,3 +45,6 @@ Không có khối. Bước trộn tiếng đặt tiếng theo `audio_lag` như R
 ## Lỗi hay gặp
 - Hình sau có khẩu hình người đang nói câu khác → lệch tiếng rõ.
 - Kéo tiếng quá dài khiến nhịp chậm lại thay vì nhanh lên.
+- Đổi hẳn chủ đề / sản phẩm: cắt thẳng (cả hình lẫn tiếng), J/L-cut chỉ cho chỗ nối trong cùng mạch.
+
+Nguồn tham khảo (viết lại, không chép): OpenMontage `skills/creative/video-editing.md` (J/L-cut, cắt thẳng), giấy phép AGPLv3.

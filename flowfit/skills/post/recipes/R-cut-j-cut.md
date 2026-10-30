@@ -45,3 +45,6 @@ Không có khối. Bước trộn tiếng (`post_render.audio_plan`) đặt ti�
 ## Lỗi hay gặp
 - Lấy tiếng trước `in` nhưng chỗ đó có tiếng ồn/giọng lấy đà → nghe "ơ" lạ.
 - Dùng J-cut ở mọi chỗ nối: chỉ 1–2 chỗ mỗi video, còn lại cắt thẳng.
+- Đổi hẳn chủ đề / sản phẩm: cắt thẳng (cả hình lẫn tiếng), J/L-cut chỉ cho chỗ nối trong cùng mạch.
+
+Nguồn tham khảo (viết lại, không chép): OpenMontage `skills/creative/video-editing.md` (J/L-cut, cắt thẳng), giấy phép AGPLv3.

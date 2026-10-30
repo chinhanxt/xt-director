@@ -135,6 +135,32 @@ def test_api_lists_views_edits_toggles_and_tries(client):
     assert c.get('/api/skills/file', params={'key': '../../server'}).status_code == 404
 
 
+OM_SKILLS = ('R-hook-3s', 'R-structure-hook-cta', 'R-text-mobile', 'R-caption-sync', 'R-broll-plan')  # #176 OpenMontage
+
+
+@pytest.mark.parametrize('key', [f'post/recipes/{k}' for k in OM_SKILLS] + ['post/_pro-pass'])
+def test_openmontage_skills_only_reference_real_ops_items_and_recipes(key):
+    """#176: skill viết lại từ OpenMontage chỉ gọi thao tác post_edit, mục library.json, công thức có thật; lint sạch cả cảnh báo."""
+    import re
+    text = (SS.SKILLS / f'{key}.md').read_text()
+    names = skill_lint.known()
+    assert skill_lint.lint_skill(key, text, names) == []
+    ops = set(re.findall(r'"op":\s*"([a-z_]+\.[a-z_]+)"', text))
+    ops |= {t for t in re.findall(r'`([a-z]+\.[a-z_]+)`', text) if t.split('.')[0] in skill_lint.OP_PREFIX}
+    assert ops and ops <= names['ops'], ops - names['ops']
+    recipes = set(re.findall(r'\bR-[a-z0-9]+(?:-[a-z0-9]+)*', text)) - {'R-x'}
+    assert recipes <= names['recipes'], recipes - names['recipes']
+    items = {t for t in re.findall(r'`([a-z0-9-]+)`', text) if t.split('-')[0] in skill_lint.ITEM_PREFIX}
+    assert items <= names['items'] | names['recipes'], items - names['items']
+    assert 'OpenMontage' in text  # ghi nguồn tham khảo (AGPL: viết lại, không chép)
+
+
+def test_openmontage_skills_have_eval_rows():
+    rows = skill_eval.rows()
+    for k in OM_SKILLS:
+        assert sum(f'post/recipes/{k}' in r['expect'] for r in rows) >= 2, k
+
+
 # --- bộ đánh giá ---
 
 @needs_model
