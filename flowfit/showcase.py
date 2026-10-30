@@ -44,10 +44,10 @@ TEMPLATES = {'cam-may': 'Cầm máy che mặt', 'tao-dang': 'Tạo dáng từng 
 PROPS = {'phone': 'Điện thoại', 'camera': 'Máy ảnh'}
 PROP_EN = {'phone': 'smartphone', 'camera': 'camera'}
 # đúng JoinType của Hậu kỳ; hòa tan 0,3 s mặc định (Q9)
-JOINS = [{'id': 'fade', 'name': 'Hòa tan', 'dur': 0.3}, {'id': 'fade-through', 'name': 'Tối dần', 'dur': None},
-         {'id': 'blur', 'name': 'Nhòe', 'dur': None}, {'id': 'flash', 'name': 'Lóe sáng', 'dur': None},
-         {'id': 'light-leak', 'name': 'Vệt sáng', 'dur': None}, {'id': 'cut', 'name': 'Cắt thẳng', 'dur': None}]
-JOIN_DUR = {j['id']: j['dur'] for j in JOINS}
+JOINS = [{'id': 'fade', 'name': 'Hòa tan', 'dur': 0.3}, {'id': 'fade-through', 'name': 'Tối dần', 'dur': 0.3},
+         {'id': 'blur', 'name': 'Nhòe', 'dur': 0.3}, {'id': 'flash', 'name': 'Lóe sáng', 'dur': 0.3},
+         {'id': 'light-leak', 'name': 'Vệt sáng', 'dur': 0.3}, {'id': 'cut', 'name': 'Cắt thẳng', 'dur': None}]
+JOIN_DUR = 0.3
 ENGINES = {'agy': 'AGY', 'muse': 'Muse', 'aidancing': 'AIDancing', 'codex': 'Codex'}
 LIMITS = {'total': {'min': 10, 'max': 80, 'default': 40}, 'clip_sec': {'min': 5, 'max': 10, 'default': 8},
           'clips': {'min': 2, 'max': 8}}
@@ -525,18 +525,6 @@ class Slots:
 SLOTS = Slots()
 
 
-def join_types(t: str, n: int) -> list[str]:
-    """Kiểu cho n chỗ nối: kiểu đã chọn, nhưng theo luật Hậu kỳ (R-trans-chon-kieu, post_edit.join_rule_error) một kiểu
-    không quá 2 lần liền: lần thứ 3 đổi sang kiểu thay như post_edit.smooth_join (hòa tan → nhòe, khác → hòa tan)."""
-    out: list[str] = []
-    for _ in range(n):
-        x = t
-        if t != 'cut' and out[-2:] == [t, t]:
-            x = 'blur' if t == 'fade' else 'fade'
-        out.append(x)
-    return out
-
-
 def inspect_clip(path: Path, clip_sec: int) -> dict:
     """Kiểm file clip Muse (chạy thật 31/10: có file "done" mà hỏng / trùng / nhỏ): có hình, đủ dài
     (≥ clip_sec − 1,5 s), giải mã 2 giây đầu không lỗi. Trả {ok, width, height, dur, md5, why}."""
@@ -887,8 +875,10 @@ def create_router(data: Path, edits) -> APIRouter:
                 'source': 'showcase', 'job': job['id']}, analyze=False)  # clip im lặng: khỏi chạy Whisper
             for c, ec in zip(job['clips'], edit['clips']):
                 c['dur'] = ec['dur']  # độ dài thật đo bằng ffprobe
-            ops = [{'op': 'join.set', 'index': i, 'type': t, **({'dur': JOIN_DUR[t]} if JOIN_DUR.get(t) else {})}
-                   for i, t in enumerate(join_types(job['join'], len(srcs) - 1))]
+            # mọi chỗ nối đúng kiểu đã chọn, 0,3 s (cắt thẳng: không chồng); meta.source = showcase miễn luật không lặp
+            t = job['join']
+            ops = [{'op': 'join.set', 'index': i, 'type': t, **({} if t == 'cut' else {'dur': JOIN_DUR})}
+                   for i in range(len(srcs) - 1)]
             edit = edits.apply_ops(edit['id'], ops, by='showcase') if ops else edit
             if edit['audio'].get('music') or edit.get('sounds'):
                 raise RuntimeError('bản dựng có nhạc / âm thanh ngoài ý muốn')

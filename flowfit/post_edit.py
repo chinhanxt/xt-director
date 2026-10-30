@@ -1048,7 +1048,8 @@ def apply(edit: Edit, op: Op) -> Edit:
     elif isinstance(op, JoinSet):
         pick(e.joins, op.index, 'join.set')
         e.joins[op.index] = Join(**op.model_dump(exclude={'op', 'index'}))
-        if err := join_rule_error(e.joins, op.index):
+        # #214: bản dựng Khoe đồ nhanh (meta.source = showcase) hòa tan mọi chỗ nối theo ý chinhan, miễn luật không lặp
+        if e.meta.get('source') != 'showcase' and (err := join_rule_error(e.joins, op.index)):
             raise OpError(f'join.set: {err}')
     elif isinstance(op, CaptionSet):
         for cap in op.captions:

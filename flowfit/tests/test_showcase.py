@@ -537,22 +537,29 @@ async def test_all_clips_done_auto_assembles_then_retry_makes_new_edit(env):
 
 
 @pytest.mark.asyncio
-async def test_join_type_cut_has_no_duration(env):
+async def test_chosen_hf_join_used_everywhere_with_0_3(env):
     async with env.client:
         env.node.clip_sec = 10
         job = await ready_job(env, n_total=20, clip_sec=10, join='blur')
         await run_all(env, job['id'], 2)
         await until(lambda: job_file(env, job['id'])['assemble']['status'] == 'done')
-    assert env.edits.ops[0][1] == [{'op': 'join.set', 'index': 0, 'type': 'blur'}]
+    assert env.edits.ops[0][1] == [{'op': 'join.set', 'index': 0, 'type': 'blur', 'dur': 0.3}]
 
 
-def test_join_types_follow_hau_ky_no_three_in_a_row():
+def test_only_showcase_edit_is_exempt_from_no_three_in_a_row():
     import post_edit
-    for t in ('fade', 'blur', 'cut'):
-        types = SC.join_types(t, 4)
-        joins = [post_edit.Join(type=x) for x in types]
-        assert all(post_edit.join_rule_error(joins, i) == '' for i in range(4)), types
-    assert SC.join_types('fade', 4) == ['fade', 'fade', 'blur', 'fade'] and SC.join_types('cut', 4) == ['cut'] * 4
+    clips = [post_edit.Clip(src=f'/c{k}.mp4', out=8, dur=8) for k in range(5)]
+    joins = [post_edit.Join(type='cut') for _ in range(4)]
+    ops = [post_edit.JoinSet(op='join.set', index=i, type='fade', dur=0.3) for i in range(4)]
+    for source, ok in (('showcase', True), ('', False), ('agent', False)):
+        e = post_edit.Edit(id='0123456789', clips=clips, joins=joins, meta={'source': source} if source else {})
+        try:
+            for op in ops:
+                e = post_edit.apply(e, op)
+        except post_edit.OpError as exc:
+            assert not ok and 'lặp quá 2 lần' in str(exc)
+        else:
+            assert ok and [j.type for j in e.joins] == ['fade'] * 4 and all(j.dur == 0.3 for j in e.joins)
 
 
 # ─── (7) khởi động lại ────────────────────────────────────────────────────────
@@ -614,18 +621,18 @@ def colour_clip(path: Path, color: str, audio: bool):
 @pytest.mark.skipif(not FFMPEG, reason='cần ffmpeg')
 @pytest.mark.asyncio
 async def test_real_assemble_fade_silent_1080x1920(env):
-    # 3 clip 2 s: 2 chỗ nối hòa tan (5 clip thì chỗ nối thứ 3 thành nhòe = HyperFrames, nặng)
+    # 5 clip 2 s, 4 chỗ nối hòa tan 0,3 s (bản dựng showcase miễn luật không lặp 3 lần)
     import post_render
     real = post_render.create_router(env.data, lambda *a: (_ for _ in ()).throw(RuntimeError('không dùng')),
                                      SC.probe, lambda p: '/files/' + str(Path(p).relative_to(env.data)),
                                      lambda u: env.data / u.removeprefix('/files/')).edits
     router, client = env.make(real)
     async with client:
-        job = await ready_job(env, n_total=10, clip_sec=5)  # 2 clip theo số; sửa thành 3 clip 2 s bên dưới
+        job = await ready_job(env, n_total=10, clip_sec=5)  # 2 clip theo số; sửa thành 5 clip 2 s bên dưới
         jid = job['id']
         j = job_file(env, jid)
         names = []
-        for k, color in enumerate(('red', 'green', 'blue'), 1):
+        for k, color in enumerate(('red', 'green', 'blue', 'yellow', 'white'), 1):
             name = f'c{k}.mp4'
             colour_clip(env.media / name, color, audio=k == 2)  # clip 2 có tiếng: phải bị tắt
             names.append(name)
@@ -643,7 +650,7 @@ async def test_real_assemble_fade_silent_1080x1920(env):
                                       capture_output=True, text=True, check=True).stdout)
     video = [s for s in probe['streams'] if s['codec_type'] == 'video'][0]
     assert (video['width'], video['height']) == (1080, 1920)
-    assert abs(float(probe['format']['duration']) - (3 * 2 - 2 * 0.3)) < 0.25  # 5,4 s
+    assert abs(float(probe['format']['duration']) - (5 * 2 - 4 * 0.3)) < 0.25  # 8,8 s
     if any(s['codec_type'] == 'audio' for s in probe['streams']):  # Hậu kỳ luôn có track tiếng: phải im lặng
         vol = subprocess.run(['ffmpeg', '-v', 'info', '-i', str(out), '-af', 'volumedetect', '-f', 'null', '-'],
                              capture_output=True, text=True).stderr
