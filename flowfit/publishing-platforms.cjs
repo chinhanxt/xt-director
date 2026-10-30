@@ -13,10 +13,11 @@ async function run(input, { emit, iterator, sha256 }) {
     console.log = () => {}; console.error = () => {};
     context = await chromium.launchPersistentContext(input.profile, {headless: input.action !== 'login',
       viewport:{width:1400,height:1000}, locale:'en-US', timezoneId:'Asia/Ho_Chi_Minh'});
+    if (input.action === 'import') await context.addCookies(input.cookies);
     const page = context.pages()[0] || await context.newPage();
     await page.goto(adapter.url, {waitUntil:'domcontentloaded',timeout:60000});
-    if (input.action === 'login') {
-      const deadline = Date.now() + 300000;
+    if (input.action === 'login' || input.action === 'import') {
+      const deadline = Date.now() + (input.action === 'import' ? 30000 : 300000);
       while (Date.now() < deadline) {
         try {
           const account = await adapter.verify(page, input.username);

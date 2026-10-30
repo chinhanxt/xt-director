@@ -98,6 +98,7 @@ export_receipt.record({'id': 'j191', 'edit': 'e191'}, Path(${JSON.stringify(mp4)
 store = Store(Path(${JSON.stringify(appDir)}) / '.publishing-runtime')
 yt = store.add_account('youtube', 'Kênh thử', ${JSON.stringify(YT)}); store.account_status(yt['id'], 'ready')
 store.add_account('tiktok', 'TikTok thử', 'shop.thu')
+(store.root / 'settings.json').write_text('{"enabled": true}')  # #190: đo tab Đăng bài khi đã bật (nút, ô cookie không bị khóa)
 now = time.time()
 for i, (state, cap, dt, err) in enumerate([('scheduled', 'Chờ lịch: váy hoa', 86400, ''), ('failed', 'Lỗi: giày', -7200, 'Chưa kết nối được nền tảng')]):
     jid = f'{i:012x}'
@@ -227,7 +228,12 @@ function pageAudit(rootSel) {
 // Các trạng thái chính của mỗi tab: mở mặc định + vài popup / bảng mở thêm.
 const EXTRA = {
   publish: [
-    ["hẹn giờ (ô ngày giờ)", `document.querySelector('[data-pb-when="later"]')?.click()`],
+    // #190: bố cục mới — nút nhanh + ô ngày giờ kiểu Việt + lịch tháng, bước Tài khoản mở, nguồn Thư viện / Máy, tab Hàng đợi
+    ["hẹn giờ + lịch tháng", `document.querySelector('[data-pb-quick="tomorrow"]')?.click(); document.querySelector('#pbCalBtn')?.click()`],
+    ["bước Tài khoản mở (nhập cookie)", `document.querySelector('[data-pb-open="account"]')?.click()`],
+    ["nguồn Thư viện", `document.querySelector('[data-pb-src="library"]')?.click()`],
+    ["nguồn Máy", `document.querySelector('[data-pb-src="upload"]')?.click()`],
+    ["tab Hàng đợi", `document.querySelector('[data-pb-tab="queue"]')?.click()`],
   ],
   post: [
     ["timeline luồng mở", `document.querySelector('[data-open-row="r1"]')?.click()`],

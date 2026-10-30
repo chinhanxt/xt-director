@@ -75,9 +75,12 @@ async function main() {
   const first = await iterator.next();
   const input = JSON.parse(first.value);
   const identities = { tiktok: /^[a-z0-9._]{2,24}$/, instagram: /^[a-z0-9._]{1,30}$/, youtube: /^UC[A-Za-z0-9_-]{22}$/ };
-  if (!['login', 'publish', 'reconcile'].includes(input.action) || !identities[input.platform]
+  // import (#190): nạp cookie từ file Cookie-Editor vào profile, kiểm đăng nhập không mở cửa sổ
+  const connecting = input.action === 'login' || input.action === 'import';
+  if (!['login', 'import', 'publish', 'reconcile'].includes(input.action) || !identities[input.platform]
       || !/^[a-f0-9]{12}$/.test(input.account_id)
-      || !(identities[input.platform].test(input.username) || (input.action === 'login' && input.username === ''))) throw new Error('input');
+      || (input.action === 'import' && !Array.isArray(input.cookies))
+      || !(identities[input.platform].test(input.username) || (connecting && input.username === ''))) throw new Error('input');
   if (input.platform !== 'tiktok') {
     try { emit(await require('./publishing-platforms.cjs').run(input, {emit,iterator,sha256})); }
     finally { lines.close(); }
@@ -95,10 +98,11 @@ async function main() {
     console.error = () => {};
     context = await chromium.launchPersistentContext(input.profile, { headless: input.action !== 'login',
       viewport: { width: 1400, height: 1000 }, locale: 'en-US', timezoneId: 'Asia/Ho_Chi_Minh' });
+    if (input.action === 'import') await context.addCookies(input.cookies);
     const page = context.pages()[0] || await context.newPage();
     await page.goto('https://www.tiktok.com/tiktokstudio/upload', { waitUntil: 'domcontentloaded', timeout: 60000 });
-    if (input.action === 'login') {
-      const deadline = Date.now() + 300000;
+    if (connecting) {
+      const deadline = Date.now() + (input.action === 'import' ? 30000 : 300000);
       while (Date.now() < deadline) {
         try {
           const identity = await verifyAccount(page, input.username);

@@ -77,6 +77,13 @@ class Store:
             raise Conflict('Tài khoản này đã có') from exc
         return self.account(account_id)
 
+    def remove_account(self, account_id):
+        """Chỉ gỡ tài khoản vừa tạo khi nhập cookie hỏng: chưa có lệnh đăng, không ai giữ profile."""
+        with self.transaction() as db:
+            if db.execute('SELECT 1 FROM jobs WHERE account_id=? UNION SELECT 1 FROM claims WHERE account_id=?',
+                          (account_id, account_id)).fetchone(): return False
+            return db.execute('DELETE FROM accounts WHERE id=?', (account_id,)).rowcount == 1
+
     def set_username(self, account_id, username):
         try:
             with self.connect() as db:
