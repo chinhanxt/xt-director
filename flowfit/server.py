@@ -149,12 +149,19 @@ def assemble(segments: list[tuple[Path, str]], dst: Path):
     fr, xd = 1 / FPS, 0.25
     inputs, fc = [], []
     durs = []
+    # clip khác cỡ: xfade / concat đòi cùng cỡ → đưa hết về cỡ clip đầu (phủ kín, cắt giữa)
+    sizes = [subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                             "stream=width,height", "-of", "csv=p=0", str(p)],
+                            capture_output=True, text=True, check=True).stdout.strip() for p, _ in segments]
+    w, h = sizes[0].split(",")
+    fit = (f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1,"
+           if len(set(sizes)) > 1 else "")
     for i, (path, join) in enumerate(segments):
         inputs += ["-i", str(path)]
         skip = i > 0 and join == "trim"
         d = probe_duration(path) - (fr if skip else 0)
         durs.append(d)
-        fc.append(f"[{i}:v]{'trim=start_frame=1,' if skip else ''}setpts=PTS-STARTPTS,fps={FPS},format=yuv420p,"
+        fc.append(f"[{i}:v]{'trim=start_frame=1,' if skip else ''}setpts=PTS-STARTPTS,{fit}fps={FPS},format=yuv420p,"
                   f"settb=1/{FPS}[v{i}]")
         fc.append(f"[{i}:a]{f'atrim=start={fr:.5f},' if skip else ''}asetpts=PTS-STARTPTS,aresample=48000,"
                   f"afade=t=in:d=0.03,afade=t=out:st={max(0, d - 0.03):.3f}:d=0.03[a{i}]")

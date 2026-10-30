@@ -141,6 +141,11 @@ def audio_plan(clips: list[ClipIn], cuts: list[tuple[float, float, float]]) -> t
     return segs, total
 
 
+def video_size(path: Path) -> str:
+    return subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height',
+                           '-of', 'csv=p=0', str(path)], capture_output=True, text=True, check=True).stdout.strip()
+
+
 def assemble_smooth(paths: list[Path], clips: list[ClipIn], cuts: list[tuple[float, float, float]], dst: Path,
                     audio_only: bool = False):
     """Ghép kiểu #120: hình như server.assemble (fade = xfade đúng `xfade` giây), tiếng đặt theo audio_plan rồi trộn
@@ -155,11 +160,16 @@ def assemble_smooth(paths: list[Path], clips: list[ClipIn], cuts: list[tuple[flo
     for path in paths:
         inputs += ['-i', str(path)]
     first_a = 0 if audio_only else len(paths)
+    # clip khác cỡ (Muse trả lúc 2160×3840, lúc 672×1216): xfade / concat đòi cùng cỡ → đưa hết về cỡ clip đầu
+    sizes = [] if audio_only else [video_size(p) for p in paths]
+    w, h = (sizes[0].split(',') if sizes else ('', ''))
+    fit = (f'scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1,'
+           if len(set(sizes)) > 1 else '')
     for i, (path, c, (pre, keep, _)) in enumerate(zip(paths, clips, cuts)):
         skip = fr if i and c.join == 'trim' else 0.0
         d = keep - skip
         if not audio_only:
-            fc.append(f'[{i}:v]trim=start={pre + skip:.5f}:duration={d:.5f},setpts=PTS-STARTPTS,fps={FPS},'
+            fc.append(f'[{i}:v]trim=start={pre + skip:.5f}:duration={d:.5f},setpts=PTS-STARTPTS,{fit}fps={FPS},'
                       f'format=yuv420p,settb=1/{FPS}[v{i}]')
         if audio_only:
             pass
@@ -338,9 +348,7 @@ class Part:
 def fit_frame(path: Path, w: int, h: int):
     """Bản xuất không qua HyperFrames giữ cỡ clip gốc (vd 720×1280): đưa về đúng khung xem trước ghi (1080×1920 /
     nháp 540×960), phủ kín rồi cắt giữa như lớp nền HyperFrames; tiếng giữ nguyên."""
-    size = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height',
-                           '-of', 'csv=p=0', str(path)], capture_output=True, text=True, check=True).stdout.strip()
-    if size == f'{w},{h}':
+    if video_size(path) == f'{w},{h}':
         return
     tmp = path.with_name(path.stem + '.fit' + path.suffix)
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(path),
