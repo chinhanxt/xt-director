@@ -232,9 +232,11 @@ def agent_api(server, fakes, monkeypatch, tmp_path):  # noqa: F811
         yield client, server, r.json()['id'], seen
 
 
-def chat(client, server, eid, text, at=None, n=1):
+def chat(client, server, eid, text, at=None, n=1, model=None):
     from test_post_agent import wait_agent
     body = {'text': text} if at is None else {'text': text, 'at': at}
+    if model:
+        body['model'] = model
     assert client.post(f'/api/post/edits/{eid}/chat', json=body).status_code == 200
     wait_agent(server, eid, n)
     return client.get(f'/api/post/edits/{eid}').json()
@@ -318,8 +320,19 @@ def test_grid_span_picks_longest_run_and_times():
     t0, t1, b = placement.span([c(1, 0.1), c(4, 0.3), c(5, 0.5), c(6, 0.4)], 8, 12.0)
     assert (t0, t1) == (4.5, 9.0) and b == {'x0': 0.4, 'y0': 0.2, 'x1': 0.6, 'y1': 0.4}
     assert placement.span([], 8, 12.0) is None
-    assert placement.valid_grid(8)({'cells': [{'cell': 9, 'x0': 0, 'y0': 0, 'x1': 1, 'y1': 1}]})
+    assert placement.valid_grid(8)({'cells': [{'cell': 2, 'box_2d': [500, 0, 400, 100]}]})  # ymin > ymax
+    assert placement.valid_grid(8)({'cells': [{'cell': 2, 'x0': 0, 'y0': 0, 'x1': 1, 'y1': 1}]})  # thiếu box_2d
     assert placement.valid_grid(8)({'cells': []}) == []
+
+
+def test_grid_box_2d_on_whole_image_maps_to_the_cell_under_its_center():
+    """#174: lưới 13 ô (4 cột × 4 hàng); box_2d trên toàn ảnh → ô chứa tâm + toạ độ trong ô."""
+    cells = placement.grid_cells([{'cell': 1, 'box_2d': [31, 18, 108, 133]},  # ô 1: y 0,125–0,43, x 0,074–0,53
+                                  {'cell': 7, 'box_2d': [400, 570, 470, 740]},  # tâm ở hàng 2, cột 3 → ô 7
+                                  {'cell': 14, 'box_2d': [800, 800, 900, 900]}], 13)  # ô 16 không có: bỏ
+    assert cells == [{'cell': 1, 'x0': 0.072, 'y0': 0.124, 'x1': 0.532, 'y1': 0.432},
+                     {'cell': 7, 'x0': 0.28, 'y0': 0.6, 'x1': 0.96, 'y1': 0.88}]
+    assert placement.grid_shape(13) == (4, 4) and placement.grid_shape(3) == (3, 1)
 
 
 def ops_of(server, eid) -> list[dict]:
@@ -381,3 +394,143 @@ def test_loading_warms_viewer_session_and_prebuilds_grid(server, fakes, monkeypa
         assert ((post_agent.POST_MODEL,), 'viewer') in warmed, warmed
         chat(client, server, eid, 'khoanh tròn vào sản phẩm', at=0)
     assert builds == [1] and built == [grid.stat().st_mtime_ns]
+
+
+# --- #174: vòng khoanh bám vật theo cảnh (Fx.keys) ---
+
+def kbox(x, y, w=0.3, h=0.2):
+    return {'x': x, 'y': y, 'w': w, 'h': h, 'rot': 0.0}
+
+
+def test_fx_keys_are_saved_sorted_box_only_update_drops_them_and_undo_restores(api, clips):
+    client, _ = api
+    eid = new_edit(client, clips)
+    keys = [{'t': 4.0, 'box': kbox(0.7, 0.6), 'cut': True}, {'t': 0.5, 'box': kbox(0.3, 0.3)}]
+    e = ops(client, eid, {'op': 'fx.add', 't0': 0.5, 't1': 5.5, 'block': 'fx-circle', 'box': kbox(0.3, 0.3), 'keys': keys})
+    assert [k['t'] for k in e['fx'][0]['keys']] == [0.5, 4.0] and e['fx'][0]['keys'][1]['cut'] is True
+    e = ops(client, eid, {'op': 'fx.update', 'index': 0, 'keys': keys[:1]})
+    assert e['fx'][0]['keys'] == [{'t': 4.0, 'box': kbox(0.7, 0.6), 'cut': True}]
+    e = ops(client, eid, {'op': 'fx.update', 'index': 0, 'box': kbox(0.5, 0.5)})  # box đứng yên: bỏ keys
+    assert 'keys' not in e['fx'][0] and e['fx'][0]['box'] == kbox(0.5, 0.5)
+    e = ops(client, eid, {'op': 'undo'})
+    assert len(e['fx'][0]['keys']) == 1
+    bad_key = {'t': 1, 'box': {'x': 1.3, 'y': 0.5, 'w': 0.3, 'h': 0.2}}
+    r = client.post(f'/api/post/edits/{eid}/ops', json={'ops': [{'op': 'fx.update', 'index': 0, 'keys': [bad_key]}]})
+    assert r.status_code == 422
+    e = ops(client, eid, {'op': 'fx.add', 't0': 0, 't1': 1, 'block': 'fx-arrow'})
+    assert 'keys' not in e['fx'][1]  # bản không keys: edit.json như cũ
+
+
+def test_keys_slide_inside_a_shot_and_jump_at_clip_joins_and_cut_keys():
+    keys = [{'t': 1.0, 'box': kbox(0.2, 0.2)}, {'t': 2.0, 'box': kbox(0.4, 0.2)},
+            {'t': 4.0, 'box': kbox(0.8, 0.8)}, {'t': 8.0, 'box': kbox(0.5, 0.5), 'cut': True}]
+    cuts = [3.0]  # nối clip ở 3 s
+    at = lambda t: post_hf.box_at(keys, t, cuts)  # noqa: E731
+    assert at(0.0)['x'] == 0.2 and abs(at(1.5)['x'] - 0.3) < 1e-9  # trước key đầu: key đầu; trong cảnh: trượt
+    assert at(2.9)['x'] == 0.4 and at(3.0)['x'] == 0.8  # giữ tới chỗ nối rồi nhảy, không trượt qua cảnh khác
+    assert at(7.9)['x'] == 0.8 and at(8.0)['x'] == 0.5 and at(30)['x'] == 0.5  # key cut: nhảy ở mốc của nó
+    e = post_edit.Edit.model_validate({'id': '0123456789', 'clips': [
+        {'src': 'a.mp4', 'in': 0, 'out': 3, 'dur': 3}, {'src': 'b.mp4', 'in': 0, 'out': 6, 'dur': 6}], 'joins': [{'type': 'cut'}],
+        'fx': [{'t0': 0.5, 't1': 9, 'block': 'fx-circle', 'box': kbox(0.2, 0.2), 'keys': keys}]})
+    assert post_hf.clip_cuts(e) == [3.0]
+    doc, _ = post_hf.composition(e, 9.0)
+    nat = post_hf.block_meta()['fx-circle']['box']
+    assert '<div id="fxbox-0" class="fxbox"' in doc and 'transform: translate' not in doc.split('id="fxbox-0"')[1][:400]
+    js = [x for x in doc.splitlines() if '"#fxbox-0"' in x]
+    assert js[0].startswith('tl.set("#fxbox-0", {xPercent: ') and js[0].endswith(', 0.5);')
+    assert js[1].startswith('tl.fromTo("#fxbox-0"') and 'duration: 1, ease: "none"' in js[1] and js[1].endswith(', 1);')
+    assert js[2].startswith('tl.set("#fxbox-0"') and js[2].endswith(', 3);') and js[3].endswith(', 8);') and len(js) == 4
+    assert f'xPercent: {post_hf.num((0.8 - nat["x"]) * 100)},' in js[2]
+
+
+def test_circle_box_never_overflows_the_frame():
+    for bbox in ({'x0': 0.55, 'y0': 0.4, 'x1': 1.0, 'y1': 0.97}, {'x0': 0.0, 'y0': 0.0, 'x1': 0.3, 'y1': 0.2},
+                 {'x0': 0.0, 'y0': 0.0, 'x1': 1.0, 'y1': 1.0}, {'x0': 0.85, 'y0': 0.85, 'x1': 1.0, 'y1': 1.0}):
+        for block in ('fx-circle', 'fx-spotlight', 'fx-arrow'):
+            b = placement.box_around(block, bbox)
+            assert b['x'] - b['w'] / 2 >= -1e-9 and b['x'] + b['w'] / 2 <= 1 + 1e-9, (block, bbox, b)
+            assert b['y'] - b['h'] / 2 >= -1e-9 and b['y'] + b['h'] / 2 <= 1 + 1e-9, (block, bbox, b)
+
+
+SCENES = ((0, 7, (30, 60, 110, 130)), (7, 14, (220, 420, 110, 130)), (14, 20, (120, 250, 110, 130)))  # px trên 360×640
+
+
+def scenes_clip(path: Path):
+    """Video tự dựng 20 s: 3 cảnh (nền khác màu), "sản phẩm" cam đổi chỗ mỗi cảnh."""
+    draws = ','.join(f"drawbox=x={x}:y={y}:w={w}:h={h}:color=orange:t=fill:enable='between(t,{a},{b - 0.001})'"
+                     for a, b, (x, y, w, h) in SCENES)
+    bg = ','.join(f"drawbox=x=0:y=0:w=360:h=640:color={c}:t=fill:enable='between(t,{a},{b - 0.001})'"
+                  for (a, b, _), c in zip(SCENES, ('gray', 'navy', 'darkgreen')))
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', f'color=c=gray:s=360x640:r=24:d=20,{bg},{draws}',
+                    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(path)], check=True)
+
+
+def test_scan_builds_one_key_per_scene_cut_at_the_real_scene_change(server, fakes, monkeypatch, tmp_path):  # noqa: F811
+    """#174: 1 lượt xem lưới (giả, đọc điểm ảnh) → vòng khoanh 1 key / cảnh, nhảy đúng chỗ cắt, IoU mỗi cảnh ≥ 0,4."""
+    import post_agent
+    calls = []
+
+    async def locate_grid(image, thing, n, model):
+        calls.append(model)
+        raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(image), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                             capture_output=True, check=True).stdout
+        w, h = post_agent.CELL
+        cols = min(placement.GRID_COLS, n)
+        img = np.frombuffer(raw, np.uint8).reshape(-(-n // cols) * h, cols * w, 3).astype(int)
+        out = []
+        for k in range(n):
+            c = img[(k // cols) * h:(k // cols + 1) * h, (k % cols) * w:(k % cols + 1) * w]
+            ys, xs = np.nonzero((c[..., 0] > 200) & (c[..., 1] > 100) & (c[..., 1] < 200) & (c[..., 2] < 80))
+            if len(xs) > 50:
+                out.append({'cell': k + 1, 'x0': xs.min() / w, 'y0': ys.min() / h, 'x1': (xs.max() + 1) / w,
+                            'y1': (ys.max() + 1) / h})
+        return out
+
+    monkeypatch.setattr(post_agent, 'locate_grid', locate_grid)
+    a = tmp_path / 'ba-canh.mp4'
+    scenes_clip(a)
+    with TestClient(make_app(server)) as client:
+        eid = client.post('/api/post/edits', json={'clips': [{'src': str(a)}]}).json()['id']
+        e = chat(client, server, eid, 'khoanh tròn vào sản phẩm', at=0, model='gemini-3.8-flash-medium')
+    assert calls == [post_agent.BBOX_MODEL]  # model chat nặng không dùng cho bbox
+    f = e['fx'][0]
+    assert (f['t0'], f['t1']) == (0.0, 20.0) and len(f['keys']) == 3, f
+    assert [k['t'] for k in f['keys']] == [0.0, 7.0, 14.0] and [k.get('cut') for k in f['keys']] == [False, True, True]
+    keys = post_edit.Edit.model_validate(e).fx[0].keys
+    for a0, b0, (x, y, w, h) in SCENES:
+        truth = {'x0': x / 360, 'y0': y / 640, 'x1': (x + w) / 360, 'y1': (y + h) / 640}
+        box = post_hf.box_at(keys, (a0 + b0) / 2)
+        assert iou(box, truth) >= 0.4, (a0, box, truth)
+        assert box['x'] + box['w'] / 2 <= 1 and box['y'] + box['h'] / 2 <= 1
+
+
+def test_moving_a_keyed_circle_moves_every_key():
+    e = post_edit.Edit.model_validate({'id': '0123456789', 'fx': [
+        {'t0': 0, 't1': 9, 'block': 'fx-circle', 'box': kbox(0.3, 0.3),
+         'keys': [{'t': 0, 'box': kbox(0.3, 0.3)}, {'t': 5, 'box': kbox(0.6, 0.6), 'cut': True}]}]})
+    import asyncio
+    (op,), _ = asyncio.run(placement.plan(e, 'vòng khoanh to hơn', 1.0, None, None))
+    assert op['box']['w'] > 0.3 and len(op['keys']) == 2 and op['keys'][1]['cut'] is True
+    assert op['keys'][1]['box']['w'] == op['box']['w'] and op['keys'][1]['box']['x'] == 0.6
+
+
+@pytest.mark.slow
+@needs_cli
+def test_draft_render_moves_keyed_circle_to_each_scene(tmp_path, clips):
+    """#174: vòng khoanh có keys: render nháp thấy vòng đỏ ở chỗ cảnh 1 rồi nhảy sang chỗ cảnh 2 sau chỗ nối clip."""
+    nat = post_hf.block_meta()['fx-circle']['box']
+    h = round(0.3 * nat['h'] / nat['w'], 4)
+    keys = [{'t': 0.2, 'box': {'x': 0.3, 'y': 0.3, 'w': 0.3, 'h': h}}, {'t': 4.0, 'box': {'x': 0.65, 'y': 0.65, 'w': 0.3, 'h': h}}]
+    e = post_edit.Edit.model_validate({'id': 'abcdef0123', 'joins': [{'type': 'cut'}], 'clips': [
+        {'src': str(clips[0]), 'in': 0, 'out': 3, 'dur': 3}, {'src': str(clips[1]), 'in': 0, 'out': 3, 'dur': 3}],
+        'fx': [{'t0': 0.2, 't1': 5.8, 'block': 'fx-circle', 'box': keys[0]['box'], 'keys': keys}]})
+    base = tmp_path / 'base.mp4'
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(clips[0]), '-i', str(clips[1]), '-filter_complex',
+                    '[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]', '-map', '[v]', '-map', '[a]', str(base)], check=True)
+    project = post_hf.build(e, base, 6.0, tmp_path / 'hf', scale=post_hf.DRAFT_SCALE, warn=lambda m: None)
+    out = post_hf.render(project, tmp_path / 'nhap.mp4', True, lambda *a: None)
+    for t, want in ((2.0, 0.3), (4.5, 0.65)):  # 2,0 s: cảnh 1 (trượt chưa bắt đầu); 4,5 s: đã nhảy qua chỗ nối 3 s
+        png = tmp_path / f'k{t}.png'
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', str(t), '-i', str(out), '-frames:v', '1', str(png)], check=True)
+        x, y, w, _ = red_box(png)
+        assert abs(x - want) <= 0.02 and abs(y - want) <= 0.02 and abs(w - 0.3) <= 0.02, (t, x, y, w)

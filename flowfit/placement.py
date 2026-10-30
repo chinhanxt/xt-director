@@ -83,6 +83,12 @@ def fit(box: dict) -> dict:
     return {'x': r3(clamp(x, 0, 1)), 'y': r3(clamp(y, 0, 1)), 'w': r3(w), 'h': r3(h), 'rot': box.get('rot', 0.0)}
 
 
+def shift(b: dict, old: dict, new: dict) -> dict:
+    """#174: dời / co một key theo đúng thay đổi old → new của box chung."""
+    return in_frame({'x': b['x'] + new['x'] - old['x'], 'y': b['y'] + new['y'] - old['y'],
+                     'w': b['w'] * new['w'] / old['w'], 'h': b['h'] * new['h'] / old['h'], 'rot': new.get('rot', 0.0)})
+
+
 def moves(text: str) -> list[str]:
     low, out = norm(text), []
     for pat, what in MOVES:
@@ -178,6 +184,13 @@ def object_ask(text: str) -> Optional[tuple[str, str]]:
     return (block, thing) if thing and rest.strip(' .,!?') else None
 
 
+def in_frame(box: dict) -> dict:
+    """#174: kẹp box trong khung (mép 0–1): cỡ tối đa cả khung, tâm dời vào để không tràn mép."""
+    w, h = min(box['w'], 1.0), min(box['h'], 1.0)
+    return {**box, 'x': r3(clamp(box['x'], w / 2, 1 - w / 2)), 'y': r3(clamp(box['y'], h / 2, 1 - h / 2)),
+            'w': r3(w), 'h': r3(h)}
+
+
 def box_around(block: str, bbox: dict, margin: float = 0.2) -> dict:
     """Khung hiệu ứng theo bbox vật {x0, y0, x1, y1} (tỉ lệ khung). Vòng khoanh / làm nổi: bao vật, lớn hơn 15–25%
     (motion.md mục 2); mũi tên: đầu mũi (góc trên phải của khối) chạm góc dưới trái của vật, thân từ vùng trống."""
@@ -187,10 +200,9 @@ def box_around(block: str, bbox: dict, margin: float = 0.2) -> dict:
         nat = post_hf.block_meta()['fx-arrow']['box']
         tip = (x0 + 0.1 * bw, y1 - 0.1 * bh)
         b = {'x': tip[0] - nat['w'] / 2, 'y': tip[1] + nat['h'] / 2, 'w': nat['w'], 'h': nat['h'], 'rot': 0.0}
-        return {k: r3(clamp(v, 0, 1)) if k in ('x', 'y') else r3(v) for k, v in b.items()}
+        return in_frame(b)
     k = 1 + margin
-    return {'x': r3((x0 + x1) / 2), 'y': r3((y0 + y1) / 2), 'w': r3(min(1.5, bw * k)), 'h': r3(min(1.5, bh * k)),
-            'rot': 0.0}
+    return in_frame({'x': (x0 + x1) / 2, 'y': (y0 + y1) / 2, 'w': bw * k, 'h': bh * k, 'rot': 0.0})
 
 
 LOCATE_PROMPT = """Ảnh `khung.jpg` là một khung hình video dọc 9:16 (toạ độ: góc trên trái 0,0 · góc dưới phải 1,1).
@@ -216,12 +228,17 @@ def valid_bbox(d) -> list[str]:
 
 GRID_STEP, GRID_MAX, GRID_COLS = 1.5, 16, 4  # #168: lưới dò cả video, ~1 khung / 1,5 s, tối đa 16 ô, 4 cột
 
-GRID_PROMPT = """Ảnh `luoi.jpg` là lưới {n} ô, mỗi ô là một khung hình của CÙNG một video dọc 9:16, xếp theo thời gian (trái
-sang phải, trên xuống dưới). Góc trên trái mỗi ô có nhãn "số ô · mốc giờ". Tìm vật: "{thing}" trong từng ô.
-"sản phẩm" = món hàng chính đang được giới thiệu. Trả về DUY NHẤT một khối ```json:
-{{"cells": [{{"cell": số ô 1..{n}, "x0": 0..1, "y0": 0..1, "x1": 0..1, "y1": 0..1}}, ...]}}
-Chỉ liệt kê ô THẤY vật; x0, y0 = góc trên trái, x1, y1 = góc dưới phải khung bao sát vật, tính theo tỉ lệ của RIÊNG ô đó
-(góc trên trái ô 0,0 · góc dưới phải ô 1,1). Không ô nào có thì "cells": []."""
+GRID_PROMPT = """Ảnh `luoi.jpg` là lưới {n} ô ({cols} cột × {rows} hàng), mỗi ô là một khung hình của CÙNG một video dọc
+9:16, xếp theo thời gian (trái sang phải, trên xuống dưới). Góc trên trái mỗi ô có nhãn "số ô · mốc giờ". Tìm vật:
+"{thing}" trong từng ô. "sản phẩm" = món hàng chính đang được giới thiệu. Trả về DUY NHẤT một khối ```json:
+{{"cells": [{{"cell": số ô 1..{n}, "box_2d": [ymin, xmin, ymax, xmax]}}, ...]}}
+box_2d = khung bao sát vật, chuẩn hoá 0–1000 trên TOÀN ẢNH luoi.jpg (góc trên trái ảnh 0,0 · góc dưới phải 1000,1000),
+không phải trên riêng ô. Mỗi ô thấy vật: một phần tử. Không ô nào có thì "cells": []."""
+
+
+def grid_shape(n: int) -> tuple[int, int]:
+    cols = min(GRID_COLS, n)
+    return cols, -(-n // cols)
 
 
 def grid_times(dur: float) -> list[float]:
@@ -236,12 +253,31 @@ def valid_grid(n: int) -> Callable[[object], list[str]]:
         if not isinstance(cells, list):
             return ['cần trường cells là danh sách']
         for c in cells:
-            if not isinstance(c, dict) or not isinstance(c.get('cell'), int) or not 1 <= c['cell'] <= n:
-                return [f'mỗi phần tử cells cần "cell" là số nguyên 1..{n}']
-            if valid_bbox({**c, 'found': True}):
-                return [f'ô {c["cell"]}: cần 0 ≤ x0 < x1 ≤ 1 và 0 ≤ y0 < y1 ≤ 1']
+            b = c.get('box_2d') if isinstance(c, dict) else None
+            if not (isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) for v in b)
+                    and 0 <= b[0] < b[2] <= 1000 and 0 <= b[1] < b[3] <= 1000):
+                return ['mỗi phần tử cells cần "box_2d": [ymin, xmin, ymax, xmax] số 0..1000, ymin < ymax, xmin < xmax']
         return []
     return check
+
+
+def grid_cells(cells: list[dict], n: int) -> list[dict]:
+    """#174: box_2d trên toàn lưới → {cell, x0, y0, x1, y1} theo tỉ lệ của riêng ô chứa tâm khung (đo thật 30/10: model
+    trả toạ độ "theo ô" thì lẫn trục y theo cả lưới; toạ độ trên toàn ảnh thì đúng)."""
+    cols, rows = grid_shape(n)
+    out = []
+    for c in cells:
+        y0, x0, y1, x1 = (float(v) / 1000 for v in c['box_2d'])
+        col, row = int(clamp((x0 + x1) / 2 * cols, 0, cols - 1)), int(clamp((y0 + y1) / 2 * rows, 0, rows - 1))
+        k = row * cols + col + 1
+        if k > n:
+            continue
+        rel = lambda v, i, m: r3(clamp(v * m - i, 0, 1))  # noqa: E731
+        box = {'cell': k, 'x0': rel(x0, col, cols), 'y0': rel(y0, row, rows), 'x1': rel(x1, col, cols),
+               'y1': rel(y1, row, rows)}
+        if box['x1'] > box['x0'] and box['y1'] > box['y0']:
+            out.append(box)
+    return out
 
 
 def span(cells: list[dict], n: int, dur: float) -> Optional[tuple[float, float, dict]]:
@@ -266,6 +302,53 @@ def span(cells: list[dict], n: int, dur: float) -> Optional[tuple[float, float, 
     return r3((best[0] - 1) * step), r3(best[-1] * step), bbox
 
 
+SAME_SHOT, STILL = 0.3, 0.08  # #174: hai ô liền nhau IoU bbox < 0,3 = đã cắt cảnh; tâm lệch ≤ 8 % khung = vật đứng yên
+
+
+def bbox_iou(a: dict, b: dict) -> float:
+    ix = max(0.0, min(a['x1'], b['x1']) - max(a['x0'], b['x0']))
+    iy = max(0.0, min(a['y1'], b['y1']) - max(a['y0'], b['y0']))
+    inter = ix * iy
+    area = lambda r: (r['x1'] - r['x0']) * (r['y1'] - r['y0'])  # noqa: E731
+    return inter / max(area(a) + area(b) - inter, 1e-9)
+
+
+def track(cells: list[dict], n: int, dur: float, block: str,
+          cut_at: Optional[Callable[[float, float], float]] = None) -> Optional[tuple[float, float, dict, list[dict]]]:
+    """#174: (t0, t1, box, keys) cho vòng khoanh bám vật, lấy từ các ô lưới đã có (không thêm lượt model).
+    Đoạn ô liền nhau dài nhất có vật (như span); chia cảnh ở chỗ bbox hai ô liền nhau khác hẳn (IoU < SAME_SHOT), mốc
+    cắt = cut_at(mốc ô trước, mốc ô sau) (mặc định giữa hai ô). Mỗi cảnh: vật đứng yên thì 1 key bbox trung bình (khỏi
+    rung theo sai số model), vật chạy thì 1 key mỗi ô. Mọi box kẹp trong khung. box = key đầu (bản cũ đọc box)."""
+    got = span(cells, n, dur)
+    if not got:
+        return None
+    t0, t1, _ = got
+    by = {}
+    for c in cells:
+        by.setdefault(int(c['cell']), c)
+    step = dur / n
+    first = round(t0 / step) + 1
+    run = list(range(first, first + round((t1 - t0) / step)))
+    mid = lambda k: r3((k - 0.5) * step)  # noqa: E731
+    shots = [[run[0]]]
+    for a, b in zip(run, run[1:]):
+        if bbox_iou(by[a], by[b]) < SAME_SHOT:
+            shots.append([b])
+        else:
+            shots[-1].append(b)
+    keys = []
+    for s, shot in enumerate(shots):
+        start = t0 if s == 0 else r3((cut_at or (lambda a, b: (a + b) / 2))(mid(shot[0] - 1), mid(shot[0])))
+        boxes = [box_around(block, by[k]) for k in shot]
+        avg = in_frame({k: sum(b[k] for b in boxes) / len(boxes) for k in ('x', 'y', 'w', 'h', 'rot')})
+        if all(abs(b['x'] - avg['x']) <= STILL and abs(b['y'] - avg['y']) <= STILL for b in boxes):
+            keys.append({'t': start, 'box': avg, 'cut': s > 0})
+            continue
+        keys.append({'t': start, 'box': boxes[0], 'cut': s > 0})
+        keys += [{'t': mid(k), 'box': b} for k, b in zip(shot, boxes) if mid(k) > start + 1e-3]
+    return t0, t1, keys[0]['box'], keys
+
+
 VERB_SAY = {'fx-circle': 'khoanh', 'fx-arrow': 'chỉ mũi tên vào', 'fx-spotlight': 'làm nổi'}
 
 
@@ -275,11 +358,11 @@ def vn(t: float) -> str:
 
 async def plan(edit, text: str, at: Optional[float], frame: Callable[[float], Awaitable],
                locate: Callable[[object, str], Awaitable[Optional[dict]]],
-               scan: Optional[Callable[[str], Awaitable[Optional[tuple[float, float, dict]]]]] = None
+               scan: Optional[Callable[[str, str], Awaitable[Optional[tuple]]]] = None
                ) -> Optional[tuple[list[dict], str]]:
     """(ops, câu trả lời) cho câu đặt vị trí; None khi câu không phải việc đặt vị trí (để bộ chọn skill làm).
-    frame(t) → ảnh khung hình ở mốc timeline t; locate(ảnh, vật) → bbox hoặc None; scan(vật) → (t0, t1, bbox) của đoạn
-    có vật trên cả video (#168, 1 lượt xem lưới khung) hoặc None."""
+    frame(t) → ảnh khung hình ở mốc timeline t; locate(ảnh, vật) → bbox hoặc None; scan(vật, khối) → (t0, t1, box, keys)
+    của đoạn có vật trên cả video (#168 1 lượt xem lưới khung, #174 keys theo cảnh) hoặc None."""
     ask = object_ask(text)
     if ask:
         block, thing = ask
@@ -298,14 +381,16 @@ async def plan(edit, text: str, at: Optional[float], frame: Callable[[float], Aw
             t0 = round(at, 3)
             return [{'op': 'fx.add', 't0': t0, 't1': round(t0 + 3.0, 3), 'block': block,
                      'box': box_around(block, bbox)}], f'Đã thêm {name.lower()} vào {thing} ở {vn(t0)} s.'
-        got = await scan(thing) if scan else None
+        got = await scan(thing, block) if scan else None
         if not got:
             where = 'trong video' if scan else f'trong khung ở {vn(at or 0.0)} s'
             return [], (f'Không thấy {thing} {where}, chưa đặt {name.lower()}. Thử gọi tên khác (vd. "túi", "giày") '
                         'hoặc dời đầu đọc tới chỗ có vật rồi nói lại.')
-        t0, t1, bbox = got
-        return [{'op': 'fx.add', 't0': t0, 't1': t1, 'block': block, 'box': box_around(block, bbox)}], \
-            f'Đã {VERB_SAY.get(block, "thêm " + name.lower() + " vào")} {thing} ở {vn(t0)}–{vn(t1)} s.'
+        t0, t1, box, keys = got
+        op = {'op': 'fx.add', 't0': t0, 't1': t1, 'block': block, 'box': box}
+        if len(keys) > 1:  # #174: vật đổi chỗ giữa các cảnh: vòng bám theo
+            op['keys'] = keys
+        return [op], f'Đã {VERB_SAY.get(block, "thêm " + name.lower() + " vào")} {thing} ở {vn(t0)}–{vn(t1)} s.'
     acts = moves(text)
     if not acts or not only_placement(text):
         return None
@@ -318,4 +403,7 @@ async def plan(edit, text: str, at: Optional[float], frame: Callable[[float], Aw
         return None
     new = nudge(box, acts)
     say = {'text': 'chữ', 'fx': 'hiệu ứng', 'overlay': 'lớp chồng'}[kind]
-    return [box_op(kind, index, new)], f'Đã dời {say} tới x {new["x"]:.2f}, y {new["y"]:.2f}, rộng {new["w"]:.2f}.'
+    op = box_op(kind, index, new)
+    if kind == 'fx' and getattr(item, 'keys', None):  # #174: dời / co cả vòng bám vật, giữ keys
+        op['keys'] = [{'t': k.t, 'cut': k.cut, 'box': shift(k.box.model_dump(), box, new)} for k in item.keys]
+    return [op], f'Đã dời {say} tới x {new["x"]:.2f}, y {new["y"]:.2f}, rộng {new["w"]:.2f}.'

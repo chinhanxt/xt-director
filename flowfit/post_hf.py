@@ -619,13 +619,94 @@ def fx_box_style(f) -> str:
     (box trong library.json) trùng khung đã đặt. Không có khung / hiệu ứng toàn khung: '' (HTML như cũ)."""
     meta = block_meta().get(f.block) or {}
     box, nat = getattr(f, 'box', None), meta.get('box')
-    if box is None or not nat or meta.get('fullframe'):
+    keyed = bool(getattr(f, 'keys', None))
+    if (box is None and not keyed) or not nat or meta.get('fullframe'):
         return ''
+    head = (f'position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; '
+            f'transform-origin: {num(nat["x"] * 100)}% {num(nat["y"] * 100)}%')
+    if keyed:  # #174: chỗ theo thời gian do GSAP đặt (fx_keys_js)
+        return head
     sx, sy = box.w / nat['w'], box.h / nat['h']
-    return (f'position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; '
-            f'transform-origin: {num(nat["x"] * 100)}% {num(nat["y"] * 100)}%; '
+    return (f'{head}; '
             f'transform: translate({num((box.x - nat["x"]) * 100)}%, {num((box.y - nat["y"]) * 100)}%) '
             f'rotate({num(box.rot)}deg) scale({num(sx)}, {num(sy)})')
+
+
+def clip_cuts(edit) -> list[float]:
+    """#174: mốc nối clip trên timeline: vòng khoanh theo keys nhảy ở đây, không trượt qua cảnh khác."""
+    if len(getattr(edit, 'clips', None) or []) < 2:
+        return []
+    from post_edit import starts
+    return [round(t, 3) for t in starts(edit)[1:]]
+
+
+def _key(k) -> tuple[float, dict, bool]:
+    if isinstance(k, dict):
+        return float(k['t']), dict(k['box']), bool(k.get('cut'))
+    return k.t, k.box.model_dump(), k.cut
+
+
+def key_plan(keys, cuts=()) -> list[tuple]:
+    """#174: keys → các bước ("set", t, box) / ("to", t, t_end, box_from, box_to). Hai key liền nhau cùng cảnh: trượt
+    đều; có chỗ nối clip ở giữa: giữ key trước tới chỗ nối rồi nhảy; key `cut`: giữ tới mốc của nó rồi nhảy."""
+    ks = [_key(k) for k in keys]
+    if not ks:
+        return []
+    out = [('set', ks[0][0], ks[0][1])]
+    for (ta, a, _), (tb, b, cut) in zip(ks, ks[1:]):
+        at = tb if cut else next((c for c in cuts if ta < c <= tb), None)
+        if at is not None:
+            out.append(('set', at, b))
+        elif tb > ta:
+            out.append(('to', ta, tb, a, b))
+        else:
+            out.append(('set', tb, b))
+    return out
+
+
+def box_at(keys, t: float, cuts=()) -> dict:
+    """#174: box của hiệu ứng theo keys ở mốc t (đúng như composition vẽ). Trước key đầu: key đầu."""
+    plan = key_plan(keys, cuts)
+    box = dict(plan[0][2])
+    for step in plan:
+        if step[1] > t + 1e-9:
+            break
+        if step[0] == 'set':
+            box = dict(step[2])
+        else:
+            _, ta, tb, a, b = step
+            u = min(1.0, (t - ta) / (tb - ta))
+            box = {k: a[k] + (b[k] - a[k]) * u for k in ('x', 'y', 'w', 'h', 'rot')}
+    return box
+
+
+def key_vars(box: dict, nat: dict) -> str:
+    """GSAP vars đặt lớp khối theo box (như fx_box_style: dời theo % khung, xoay, co giãn quanh chỗ khối tự vẽ)."""
+    return (f'{{xPercent: {num((box["x"] - nat["x"]) * 100)}, yPercent: {num((box["y"] - nat["y"]) * 100)}, '
+            f'rotation: {num(box.get("rot", 0.0))}, scaleX: {num(box["w"] / nat["w"])}, '
+            f'scaleY: {num(box["h"] / nat["h"])}}}')
+
+
+def fx_keys_js(edit) -> list[str]:
+    """#174: lệnh GSAP cho hiệu ứng có keys: đặt / trượt / nhảy #fxbox-i theo key_plan. Không keys: [] (HTML như cũ)."""
+    js, cuts = [], None
+    for i in fx_order(edit):
+        f = edit.fx[i]
+        meta = block_meta().get(f.block) or {}
+        nat = meta.get('box')
+        if not getattr(f, 'keys', None) or not nat or meta.get('fullframe') or f.block not in installed_blocks():
+            continue
+        cuts = clip_cuts(edit) if cuts is None else cuts
+        sel = f'#fxbox-{i}'
+        for n, step in enumerate(key_plan(f.keys, cuts)):
+            if step[0] == 'set':
+                at = min(f.t0, step[1]) if n == 0 else step[1]
+                js.append(f'tl.set("{sel}", {key_vars(step[2], nat)}, {num(at)});')
+            else:
+                _, ta, tb, a, b = step
+                js.append(f'tl.fromTo("{sel}", {key_vars(a, nat)}, {key_vars(b, nat)[:-1]}, duration: {num(tb - ta)}, '
+                          f'ease: "none", immediateRender: false}}, {num(ta)});')
+    return js
 
 
 def fx_parts(edit, width: int, height: int, warn: Callable[[str], None]) -> tuple[list[str], set[str]]:
@@ -902,7 +983,7 @@ def composition(edit, duration: float, scale: float = 1.0, warn: Callable[[str],
 window.__timelines = window.__timelines || {{}};
 const tl = gsap.timeline({{ paused: true }});
 tl.to({{}}, {{ duration: {d} }}, 0);
-{chr(10).join(media_js + ovl_js + cap_js + text_js)}
+{chr(10).join(media_js + ovl_js + cap_js + text_js + fx_keys_js(edit))}
 window.__timelines["main"] = tl;
 </script>
 </body>

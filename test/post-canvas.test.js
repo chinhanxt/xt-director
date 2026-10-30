@@ -62,3 +62,30 @@ test("fxStyle khớp post_hf.fx_box_style (xem trước sống = bản xuất)",
   const s = C.fxStyle({ x: 0.3, y: 0.4, w: 0.287, h: 0.106, rot: 0 }, { x: 0.506, y: 0.489, w: 0.574, h: 0.212 });
   assert.ok(s.includes("transform-origin: 50.6% 48.9%") && s.includes("translate(-20.6%, -8.9%) rotate(0deg) scale(0.5, 0.5)"), s);
 });
+
+test("#174 keyBox: trượt trong cảnh, nhảy ở chỗ nối clip và key cut (như post_hf.box_at)", () => {
+  const b = (x, y) => ({ x, y, w: 0.3, h: 0.2, rot: 0 });
+  const keys = [{ t: 1, box: b(0.2, 0.2) }, { t: 2, box: b(0.4, 0.2) }, { t: 4, box: b(0.8, 0.8) }, { t: 8, box: b(0.5, 0.5), cut: true }];
+  const at = (t) => C.keyBox(keys, t, [3]).x;
+  assert.strictEqual(at(0), 0.2);
+  near(at(1.5), 0.3);
+  assert.deepStrictEqual([at(2.9), at(3), at(7.9), at(8), at(30)], [0.4, 0.8, 0.8, 0.5, 0.5]);
+  const lib = LIB;
+  assert.strictEqual(C.boxOf("fx", { block: "fx-circle", box: b(0.1, 0.1), keys }, lib, null, { t: 3.5, cuts: [3] }).x, 0.8);
+  assert.strictEqual(C.boxOf("fx", { block: "fx-circle", box: b(0.1, 0.1), keys }, lib).x, 0.1); // không mốc: box chung
+});
+
+test("#174 setOf / withKey: kéo vòng có keys sửa key đang giữ, đang trượt thì thêm key tại mốc", () => {
+  const b = (x) => ({ x, y: 0.5, w: 0.3, h: 0.2, rot: 0 });
+  const keys = [{ t: 0, box: b(0.2) }, { t: 7, box: b(0.7), cut: true }, { t: 9, box: b(0.9) }];
+  const item = { block: "fx-circle", box: b(0.2), keys };
+  // 3 s: đang giữ key 0 (key sau là cut) → sửa key 0
+  const s1 = C.setOf("fx", b(0.25), item, { t: 3, cuts: [] });
+  assert.deepStrictEqual(Object.keys(s1), ["keys"]);
+  assert.deepStrictEqual(s1.keys.map((k) => [k.t, k.box.x, Boolean(k.cut)]), [[0, 0.25, false], [7, 0.7, true], [9, 0.9, false]]);
+  // 8 s: đang trượt 0,7 → 0,9 → thêm key ở 8 s
+  const s2 = C.setOf("fx", b(0.75), item, { t: 8, cuts: [] });
+  assert.deepStrictEqual(s2.keys.map((k) => [k.t, k.box.x]), [[0, 0.2], [7, 0.7], [8, 0.75], [9, 0.9]]);
+  // không keys: như cũ
+  assert.deepStrictEqual(C.setOf("fx", b(0.3), { block: "fx-circle" }, { t: 1, cuts: [] }), { box: b(0.3) });
+});
