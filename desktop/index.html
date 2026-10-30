@@ -482,6 +482,10 @@
                   <textarea id="accCookieInput" class="textarea" rows="3" placeholder="JSON từ Cookie-Editor hoặc chuỗi hatch_sess=...; hatch_vml=...; hatch_gw=..."></textarea>
                 </label>
                 <div class="row-actions end">
+                  <input type="file" id="accCookieFile" accept=".json,.txt,application/json,text/plain" hidden />
+                  <button class="btn" id="btnAccCookieFile" title="Chọn file cookie (JSON từ Cookie-Editor / tiện ích xuất cookie) — tự lưu và kiểm tra">
+                    <i data-lucide="upload"></i><span class="lbl">Nhập từ file</span>
+                  </button>
                   <button class="btn btn-primary" id="btnAddAccountManual">
                     <i data-lucide="save"></i><span class="lbl">Lưu &amp; kiểm tra</span>
                   </button>
