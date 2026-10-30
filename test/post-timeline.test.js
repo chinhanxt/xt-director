@@ -285,6 +285,21 @@ test("lanes: khối trùng giờ xếp dòng con như post_hf.lanes, không trù
   assert.deepStrictEqual(T.lanes([]), { lane: [], n: 1 });
 });
 
+test("#175 lanes: khối ghim lane ở đúng hàng con khi không trùng giờ, trùng thì tự xếp lại, hàng trống tự gọn", () => {
+  assert.deepStrictEqual(T.lanes([{ t0: 0, t1: 2 }, { t0: 1, t1: 3 }, { t0: 4, t1: 5, lane: 1 }]), { lane: [0, 1, 1], n: 2 });
+  assert.deepStrictEqual(T.lanes([{ t0: 0, t1: 2 }, { t0: 3, t1: 4, lane: 5 }]), { lane: [0, 1], n: 2 });
+  assert.deepStrictEqual(T.lanes([{ t0: 0, t1: 2, lane: 0 }, { t0: 1, t1: 3, lane: 0 }]), { lane: [0, 1], n: 2 });
+  assert.deepStrictEqual(T.lanes([{ t0: 0, t1: 2, lane: 1 }]), { lane: [0], n: 1 });
+});
+
+test("#175 manual: kéo sang hàng con khác gửi lane trong text.update, không đổi thì không gửi", () => {
+  const E = { ...tracked(), texts: [{ t0: 0, t1: 1, text: "A", track: "text-1" }] };
+  const m = T.manual(E, { track: "txt", index: 0, t0: 0, t1: 1, lane: 1 });
+  assert.deepStrictEqual(m.op, { op: "text.update", index: 0, lane: 1 });
+  assert.strictEqual(m.edit.texts[0].lane, 1);
+  assert.deepStrictEqual(T.manual(m.edit, { track: "txt", index: 0, t0: 0, t1: 1, lane: 1 }).op, { op: "text.update", index: 0 });
+});
+
 test("rowsOf: track hiệu ứng từ edit.tracks (fx-1, fx-2); libName: tên tiếng Việt của khối / mục tiếng", () => {
   const E = { ...tracked(), tracks: [...tracked().tracks, { id: "fx-1", kind: "fx", name: "Hiệu ứng" }, { id: "fx-2", kind: "fx", name: "Hiệu ứng 2" }] };
   assert.deepStrictEqual(T.rowsOf(E).filter((r) => r.k === "fx").map((r) => r.tid), ["fx-1", "fx-2"]);

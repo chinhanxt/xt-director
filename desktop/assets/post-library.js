@@ -140,6 +140,7 @@
     const body = $("#paLibBody");
     const html = st.tab === "nguon" ? paneNguon() : st.lib ? pane(st.tab) : `<p class="lib-note">Chưa tải được thư viện. Mở lại tab Hậu kỳ khi FlowFit đã chạy.</p>`;
     if (body.dataset.html !== html) (body.dataset.html = html), (body.innerHTML = html);
+    if (st.tab === "nguon") loadDurs();
     filter();
     paintChips();
   }
@@ -234,6 +235,30 @@
     if (!src) return `<video src="${esc(url)}#t=0.5" muted preload="metadata"></video>`;
     return `<img class="pst${shown.has(src) ? " on" : ""}" src="${esc(src)}" alt="" loading="lazy" decoding="async" draggable="false" />${ic("film")}`;
   };
+  // #175: nhãn thời lượng ô Nguồn từ API (ffprobe một lần, cache cạnh poster), một lần gọi cho cả lưới; không nạp <video>.
+  const durs = new Map(); // đường dẫn file → giây (null = đo lỗi)
+  const srcOf = (url, dir) => {
+    const p = pv()?.posterUrl ? pv().posterUrl(url, dir) : "";
+    return p ? new URLSearchParams(p.split("?")[1]).get("src") : "";
+  };
+  const durTxt = (d) => (Number.isFinite(d) ? `${d.toFixed(1).replace(".", ",")}s` : "");
+  let durAsk = null;
+  function loadDurs() {
+    const want = [...new Set([...document.querySelectorAll("#paLibBody .ctile [data-src]")].map((n) => n.dataset.src))].filter((s) => s && !durs.has(s));
+    if (!want.length || durAsk) return;
+    const q = want.map((s) => `src=${encodeURIComponent(s)}`).join("&");
+    durAsk = fetch(`/flowfit/api/post/durations?${q}`)
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch(() => ({}))
+      .then((got) => {
+        want.forEach((s) => durs.set(s, got[s] ?? null));
+        durAsk = null;
+        document.querySelectorAll("#paLibBody .ctile [data-src]").forEach((n) => {
+          const d = durs.get(n.dataset.src);
+          if (d != null) n.textContent = durTxt(d);
+        });
+      });
+  }
 
   // Nguồn: clip của luồng (Sản xuất), video Thư viện, nhập từ máy
   function paneNguon() {
@@ -245,7 +270,7 @@
     const ctile = (url, name, row = "") => {
       const on = dir && inEdit.has(pv().sourcePath(url, dir));
       return `<div class="ctile${on ? " used" : ""}" data-clip="${esc(url)}" data-name="${esc(name)}" data-row="${esc(row)}" title="${esc(name)} · kéo vào track Video">` +
-        `<div class="ph">${face(url, dir)}<span class="d"></span></div>${on ? `<span class="ok">${ic("check")}</span>` : ""}${GRIP}${ADD}<span class="cn">${esc(name)}</span></div>`;
+        `<div class="ph">${face(url, dir)}<span class="d" data-src="${esc(srcOf(url, dir))}">${durTxt(durs.get(srcOf(url, dir)))}</span></div>${on ? `<span class="ok">${ic("check")}</span>` : ""}${GRIP}${ADD}<span class="cn">${esc(name)}</span></div>`;
     };
     let html = "";
     if (st.src === "row") {
