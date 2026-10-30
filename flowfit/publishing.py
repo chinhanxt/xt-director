@@ -9,12 +9,13 @@ import shutil
 import signal
 import time
 import uuid
+from urllib.parse import quote
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -25,7 +26,42 @@ ID = r'^[a-f0-9]{12}$'
 SHA = r'^[a-f0-9]{64}$'
 HANDLES = {'tiktok': r'[a-z0-9._]{2,24}', 'instagram': r'[a-z0-9._]{1,30}', 'youtube': r'UC[A-Za-z0-9_-]{22}'}
 PENDING = '?'  # tài khoản vừa bấm Kết nối, chưa đọc được ID / username: username = '?' + mã ngẫu nhiên
+NAMES = {'tiktok': 'TikTok', 'youtube': 'YouTube', 'instagram': 'Instagram'}
+COOKIE_DOMAINS = {'tiktok': ('tiktok.com',), 'youtube': ('youtube.com', 'google.com'), 'instagram': ('instagram.com',)}
+SAMESITE = {'no_restriction': 'None', 'none': 'None', 'lax': 'Lax', 'strict': 'Strict'}
+MAX_VIDEO = 300 * 1024 * 1024
 logger = logging.getLogger(__name__)
+
+
+def browser_cookies(raw, platform):
+    """File Cookie-Editor (mảng {domain, name, value, expirationDate, sameSite…}) → cookie Playwright
+    của đúng nền tảng. Không có cookie đúng domain → 422. Câu lỗi không bao giờ chứa giá trị cookie."""
+    if isinstance(raw, str):
+        try: raw = json.loads(raw)
+        except ValueError: raw = None
+    if isinstance(raw, dict): raw = raw.get('cookies')
+    if not isinstance(raw, list) or not raw or len(raw) > 1000:
+        raise HTTPException(422, 'File cookie không đọc được: cần file JSON xuất từ tiện ích Cookie-Editor')
+    domains = COOKIE_DOMAINS[platform]
+    out = []
+    for c in raw:
+        if not isinstance(c, dict): continue
+        name, value, domain = c.get('name'), c.get('value'), str(c.get('domain') or '').strip().lower()
+        if not isinstance(name, str) or not name or not isinstance(value, str) or len(value) > 8192: continue
+        host = domain.lstrip('.')
+        if not any(host == d or host.endswith('.' + d) for d in domains): continue
+        cookie = {'name': name, 'value': value, 'domain': domain, 'path': str(c.get('path') or '/'),
+                  'httpOnly': c.get('httpOnly') is True, 'secure': c.get('secure') is True}
+        exp = c.get('expirationDate', c.get('expires'))
+        if isinstance(exp, (int, float)) and not isinstance(exp, bool) and exp > 0: cookie['expires'] = float(exp)
+        same = SAMESITE.get(str(c.get('sameSite') or '').lower())
+        if same: cookie['sameSite'] = same
+        if same == 'None': cookie['secure'] = True  # Chromium bỏ cookie SameSite=None thiếu Secure
+        out.append(cookie)
+    if not out:
+        raise HTTPException(422, f'File cookie không có cookie của {NAMES[platform]} ({", ".join(domains)}). '
+                                 f'Mở {domains[0]} đã đăng nhập, xuất cookie bằng Cookie-Editor rồi nhập lại.')
+    return out
 
 
 def digest(path):
@@ -96,14 +132,30 @@ class PublishIn(BaseModel):
         return self
 
 
+class CookieImportIn(BaseModel):
+    # extra='ignore' + cookies: Any: lỗi kiểm dữ liệu của FastAPI không bao giờ in lại nội dung file cookie
+    model_config = ConfigDict(str_strip_whitespace=True, extra='ignore')
+    platform: Literal['tiktok', 'instagram', 'youtube'] = 'tiktok'
+    label: str = Field(default='', max_length=60)
+    account_id: str | None = Field(default=None, pattern=ID)
+    cookies: Any = None
+
+
+class PickIn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    library: str = Field(min_length=1, max_length=255)
+
+
 class SettingsIn(BaseModel):
     model_config = ConfigDict(extra='forbid')
     enabled: bool = Field(strict=True)
 
 
 class Publishing:
-    def __init__(self, data: Path, source_receipt, *, worker_path=None, enabled=False, exports=None):
+    def __init__(self, data: Path, source_receipt, *, worker_path=None, enabled=False, exports=None, library=None):
         self.data = data.resolve()
+        self.library = Path(library or self.data.parent / 'media').resolve()  # Thư viện của Studio (/v1/media)
+        self.cover_gate = asyncio.Semaphore(2)
         self.root = self.data.parent / '.publishing-runtime'
         self.store = Store(self.root)
         self.source_receipt = source_receipt
@@ -121,6 +173,9 @@ class Publishing:
         self.router = APIRouter(prefix='/api/publishing', tags=['publishing'])
         for path, handler, methods in [('/accounts', self.accounts, ['GET']),
             ('/accounts', self.add_account, ['POST']), ('/accounts/{id}/login', self.login, ['POST']),
+            ('/accounts/import', self.import_cookies, ['POST']), ('/library', self.library_videos, ['GET']),
+            ('/library/cover', self.library_cover, ['GET']), ('/picks', self.pick, ['POST']),
+            ('/picks/upload', self.upload, ['POST']),
             ('/jobs', self.jobs, ['GET']), ('/jobs', self.create, ['POST']),
             ('/jobs/{id}', self.get, ['GET']), ('/jobs/{id}/cancel', self.cancel, ['POST']),
             ('/jobs/{id}/video', self.video, ['GET']), ('/jobs/{id}/cover', self.cover, ['GET']),
@@ -207,9 +262,12 @@ class Publishing:
         self.tasks['login:' + id] = task
         return self.shown(self.store.account(id))
 
-    async def login_worker(self, account, token):
+    async def login_worker(self, account, token, action='login', cookies=None):
+        fail = 'Cookie không đăng nhập được (có thể đã hết hạn). Xuất cookie mới rồi nhập lại' if action == 'import' \
+            else 'Chưa xác nhận đúng tài khoản; đăng nhập lại'
         try:
-            receipt = await self.run_worker(account, token, 'login')
+            receipt = await (self.run_worker(account, token, action, cookies=cookies) if cookies is not None
+                             else self.run_worker(account, token, action))
             name = receipt.get('username')
             good = receipt.get('status') == 'ready' and name == account['username']
             if (receipt.get('status') == 'ready' and account['username'].startswith(PENDING)
@@ -220,13 +278,92 @@ class Publishing:
                 except Conflict:
                     self.store.account_status(account['id'], 'disconnected', 'Tài khoản này đã có trong danh sách')
                     return
-            self.store.account_status(account['id'], 'ready' if good else 'disconnected',
-                                      '' if good else 'Chưa xác nhận đúng tài khoản; đăng nhập lại')
+            self.store.account_status(account['id'], 'ready' if good else 'disconnected', '' if good else fail)
         except (Exception, asyncio.CancelledError):
-            self.store.account_status(account['id'], 'disconnected', 'Phiên đăng nhập đã đóng')
+            self.store.account_status(account['id'], 'disconnected', fail if action == 'import' else 'Phiên đăng nhập đã đóng')
         finally:
             if token not in self.blocked: self.store.release(token)
             self.tasks.pop('login:' + account['id'], None)
+
+    async def import_cookies(self, body: CookieImportIn):
+        """Kết nối bằng file cookie: nạp vào profile Playwright của tài khoản (mới hoặc có sẵn), worker kiểm
+        đăng nhập, đọc ID / tên. Cookie chỉ đi qua stdin của worker, không ghi file / log nào của FlowFit."""
+        self.require_enabled()
+        cookies = browser_cookies(body.cookies, body.platform)
+        new = not body.account_id
+        if new:
+            account = self.store.add_account(body.platform, body.label or f'{NAMES[body.platform]} mới',
+                                             PENDING + uuid.uuid4().hex[:12])
+        else:
+            account = self.account(body.account_id)
+            if account['platform'] != body.platform: raise HTTPException(409, f'Tài khoản này không phải {NAMES[body.platform]}')
+        token = self.store.claim(account_id=account['id'])
+        if not token: raise HTTPException(409, 'Tài khoản đang được sử dụng')
+        self.store.account_status(account['id'], 'connecting')
+        await self.login_worker(account, token, 'import', cookies)
+        after = self.store.account(account['id'])
+        if after['status'] == 'ready': return self.shown(after)
+        if new:
+            self.store.remove_account(account['id'])
+            shutil.rmtree(self.root / 'profiles' / account['id'], ignore_errors=True)
+        raise HTTPException(409 if 'đã có' in after['error'] else 422, after['error'])
+
+    def library_file(self, name):
+        path = self.library / Path(name).name
+        if (Path(name).name != name or path.suffix.lower() != '.mp4' or path.is_symlink() or not path.is_file()
+                or not path.resolve().is_relative_to(self.library)):
+            raise HTTPException(404, 'Không thấy video này trong Thư viện')
+        return path
+
+    async def library_videos(self):
+        def scan():
+            found = []
+            for path in self.library.glob('*.mp4') if self.library.is_dir() else []:
+                if path.is_symlink() or not path.is_file(): continue
+                st = path.stat()
+                found.append({'name': path.name, 'url': f'/v1/media/{quote(path.name)}', 'size': st.st_size,
+                              'created_at': st.st_mtime, 'cover': f'/api/publishing/library/cover?name={quote(path.name)}'})
+            return sorted(found, key=lambda v: v['created_at'], reverse=True)
+        return {'videos': await asyncio.to_thread(scan)}
+
+    async def library_cover(self, name: str):
+        """Ảnh bìa nhỏ của video Thư viện, dựng khi lưới cuộn tới (lazy), lưu cache theo tên + giờ sửa."""
+        path = self.library_file(name)
+        st = path.stat()
+        cache = self.root / 'library-covers' / (hashlib.sha1(f'{name}:{st.st_mtime_ns}:{st.st_size}'.encode()).hexdigest() + '.jpg')
+        if not cache.is_file():
+            import export_receipt
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            async with self.cover_gate:
+                if not cache.is_file() and not await asyncio.to_thread(export_receipt.make_cover, path, cache):
+                    raise HTTPException(404, 'Chưa dựng được ảnh bìa')
+        return FileResponse(cache, media_type='image/jpeg', headers={'Cache-Control': 'max-age=86400'})
+
+    async def pick(self, body: PickIn):
+        """Chọn video Thư viện: ghi biên nhận (sha256, nguồn, thời gian) để vẫn kiểm toàn vẹn lúc đăng."""
+        import export_receipt
+        path = self.library_file(body.library)
+        return await asyncio.to_thread(export_receipt.record_pick, self.data, path, 'library', path.name)
+
+    async def upload(self, request: Request, name: str = 'video.mp4'):
+        """Tải video từ máy: thân request là nội dung file .mp4."""
+        import export_receipt
+        title = Path(name).name[:200]
+        if Path(title).suffix.lower() != '.mp4': raise HTTPException(400, 'Chỉ nhận video .mp4')
+        incoming = self.data / 'picks' / '.incoming'
+        incoming.mkdir(parents=True, exist_ok=True)
+        tmp = incoming / (uuid.uuid4().hex + '.mp4')
+        try:
+            size = 0
+            with tmp.open('wb') as out:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > MAX_VIDEO: raise HTTPException(413, 'Video lớn hơn 300 MB')
+                    out.write(chunk)
+            if not size: raise HTTPException(400, 'File rỗng')
+            return await asyncio.to_thread(export_receipt.record_pick, self.data, tmp, 'upload', title)
+        finally:
+            tmp.unlink(missing_ok=True)
 
     async def jobs(self):
         return [self.public(j) for j in self.store.jobs()]
@@ -254,7 +391,7 @@ class Publishing:
             approval = self.source_receipt(body.source)
             if asyncio.iscoroutine(approval): approval = await approval
             path = Path(approval['path']).resolve()
-            if (not any(path.is_relative_to(self.data / d) for d in ('out', 'post')) or not path.is_file() or path.suffix.lower() != '.mp4'
+            if (not any(path.is_relative_to(self.data / d) for d in ('out', 'post', 'picks')) or not path.is_file() or path.suffix.lower() != '.mp4'
                     or path.stat().st_size > 300 * 1024 * 1024):
                 raise HTTPException(400, 'Chọn video hợp lệ đã duyệt')
             if any(not isinstance(approval.get(k), str) or len(approval[k]) != 64
@@ -366,12 +503,13 @@ class Publishing:
             if token not in self.blocked: self.store.release(token)
             self.tasks.pop(id, None)
 
-    async def run_worker(self, account, token, action, job=None):
+    async def run_worker(self, account, token, action, job=None, cookies=None):
         profile = self.root / 'profiles' / account['id']
         profile.mkdir(parents=True, exist_ok=True, mode=0o700)
         username = '' if account['username'].startswith(PENDING) else account['username']
         payload = {'action': action, 'profile': str(profile), 'username': username,
                    'platform': account['platform'], 'account_id': account['id'], 'token': token}
+        if cookies is not None: payload['cookies'] = cookies
         if job:
             payload.update(video=str(self.root / 'jobs' / job['id'] / 'video.mp4'),
                            video_sha256=job['payload']['video_sha256'], caption=job['payload']['caption'],
@@ -402,7 +540,7 @@ class Publishing:
             process.stdin.write((encoded(payload) + '\n').encode())
             await process.stdin.drain()
             receipt = None
-            async with asyncio.timeout(360 if action == 'login' else 600):
+            async with asyncio.timeout({'login': 360, 'import': 90}.get(action, 600)):
                 while line := await process.stdout.readline():
                     event = json.loads(line)
                     if event.get('phase') == 'submitting':

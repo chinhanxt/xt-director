@@ -83,3 +83,52 @@ test("proxy FlowFit: chỉ Origin của chính Studio được đổi sang origi
   assert.strictEqual(evil.origin, "https://evil.example");
   assert.ok(!("origin" in flowfitHeaders({ host: "127.0.0.1:18638" }, 41000)));
 });
+
+test("#190 ngày giờ kiểu Việt: dd/mm/yyyy 24 giờ, ngày không có thật bị loại", () => {
+  assert.strictEqual(P.parseVN("30/10/2026", "20:05"), "2026-10-30T20:05");
+  assert.strictEqual(P.parseVN("1/2/2027", "7:30"), "2027-02-01T07:30");
+  assert.strictEqual(P.parseVN("31/02/2027", "10:00"), "");
+  assert.strictEqual(P.parseVN("10/30/2026", "10:00"), "", "kiểu Mỹ mm/dd bị loại");
+  assert.strictEqual(P.parseVN("30/10/2026", "24:00"), "");
+  assert.strictEqual(P.parseVN("30/10/2026", "8:00 PM"), "");
+  assert.strictEqual(P.vnDate("2026-10-30T20:05"), "30/10/2026");
+  assert.strictEqual(P.vnTime("2026-10-30T20:05"), "20:05");
+  assert.strictEqual(P.localISO(new Date(2026, 0, 5, 9, 3)), "2026-01-05T09:03");
+});
+
+test("#190 nút nhanh: Ngay, +1 giờ, Tối nay 20:00 (đã qua thì khóa), Mai 11:00", () => {
+  const morning = new Date(2026, 9, 30, 9, 41, 27);
+  assert.strictEqual(P.quickTime("now", morning), "");
+  assert.strictEqual(P.quickTime("hour", morning), "2026-10-30T10:41");
+  assert.strictEqual(P.quickTime("tonight", morning), "2026-10-30T20:00");
+  assert.strictEqual(P.quickTime("tomorrow", morning), "2026-10-31T11:00");
+  const late = new Date(2026, 9, 31, 21, 0);
+  assert.strictEqual(P.quickTime("tonight", late), null);
+  assert.strictEqual(P.quickTime("tomorrow", late), "2026-11-01T11:00");
+  assert.strictEqual(P.quickTime("hour", new Date(2026, 11, 31, 23, 30)), "2027-01-01T00:30");
+});
+
+test("#190 lịch tháng bắt đầu thứ Hai", () => {
+  const nov = P.monthDays(2026, 10); // 1/11/2026 là Chủ nhật
+  assert.strictEqual(nov.filter((d) => d === null).length, 6);
+  assert.strictEqual(nov.at(-1), 30);
+});
+
+test("#190 danh sách dài: tìm bỏ dấu, sắp xếp mới nhất / tên, 200+ mục", () => {
+  const items = Array.from({ length: 240 }, (_, i) => ({ title: i % 2 ? `Váy hoa ${i}` : `Áo len ${i}`, time: i }));
+  const vay = P.filterVideos(items, { q: "vay HOA" });
+  assert.strictEqual(vay.length, 120);
+  assert.strictEqual(vay[0].title, "Váy hoa 239", "mới nhất trước");
+  assert.deepStrictEqual(P.filterVideos(items, { q: "áo LEN 198" }).map((v) => v.title), ["Áo len 198"]);
+  const byName = P.filterVideos([{ title: "b 10" }, { title: "b 2" }, { title: "a" }], { sort: "name" }).map((v) => v.title);
+  assert.deepStrictEqual(byName, ["a", "b 2", "b 10"]);
+  assert.strictEqual(P.fold("Đăng Bài"), "dang bai");
+});
+
+test("#190 hẹn giờ sai dạng / trống thì chưa cho Đăng", () => {
+  const acc = { id: "a".repeat(12), platform: "tiktok", status: "ready" };
+  const base = { enabled: true, source: "s", account: acc.id, accounts: [acc], kids: null, when: "", scheduleOn: true };
+  assert.match(P.missing({ ...base, whenBad: true }), /dd\/mm\/yyyy/);
+  assert.match(P.missing(base), /Chọn giờ đăng/);
+  assert.strictEqual(P.missing({ ...base, scheduleOn: false }), "");
+});
