@@ -318,6 +318,8 @@
     st.promptDirty = false;
     st.inputs = { dressed: "", person: "", outfits: [] };
     st.set.bgRef = "";
+    st.set.bg = "keep"; // job mới: bối cảnh về mặc định "Giữ bối cảnh của ảnh"
+    saveSet();
     $("#scMasterPrompt").value = "";
     localStorage.removeItem(JOB_KEY);
     paintSettings();
@@ -537,10 +539,12 @@
     if (m.status === "error") return { cls: "bad", icon: "circle-alert", text: `Tạo ảnh gốc lỗi: ${m.error || "không rõ"}` };
     if (m.status === "done" && m.path) return { cls: "ok", icon: "circle-check", text: "Đã có ảnh gốc, xem bên phải" };
     const c = st.job?.check;
-    if (c && (c.reason || "ok" in c)) {
+    if (c && (c.reason || typeof c.ok === "boolean")) {
       const ok = c.ok === true;
       return { cls: ok ? "ok" : "warn", icon: ok ? "circle-check" : "triangle-alert", text: c.reason || (ok ? "Ảnh đã khớp mẫu, dùng luôn" : "Ảnh chưa khớp mẫu, cần tạo ảnh gốc") };
     }
+    const d = st.job?.decision; // chưa kiểm (vd đổi bối cảnh / ghép đồ): lý do theo bảng quyết định của FlowFit
+    if (d && d.reason) return { cls: d.need ? "warn" : "ok", icon: d.need ? "triangle-alert" : "circle-check", text: d.reason };
     if (st.set.swap) return { cls: "warn", icon: "triangle-alert", text: "Ghép trang phục, cần tạo ảnh gốc" };
     if (st.set.bg !== "keep") return { cls: "warn", icon: "triangle-alert", text: "Đổi bối cảnh, cần tạo ảnh gốc" };
     return { cls: "", icon: "info", text: "Chưa kiểm ảnh" };

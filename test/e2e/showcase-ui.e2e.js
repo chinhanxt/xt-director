@@ -426,6 +426,13 @@ async function main() {
       await waitFor(`window.ShowcaseView.state.job?.id===${JSON.stringify(jobId)} && document.querySelectorAll('#scClips video').length===5`);
     });
 
+    await check("Job mới: bối cảnh về Giữ bối cảnh của ảnh, ô ảnh trống", async () => {
+      await ev(`const s = document.querySelector('#scBg'); s.value = 'phong-ngu'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1`);
+      await click("#scNew");
+      await waitFor(`document.querySelector('#scBg').value === 'keep'`);
+      assert.ok((await text("#scCheck")).includes("Thêm ảnh"));
+    });
+
     await check("về Prompt cố định: bảng luồng cũ hiện lại, Khoe đồ nhanh ẩn", async () => {
       await click('#showcaseView [data-dir-mode="prompt"]');
       assert.ok(await visible("#batchTable"));
