@@ -34,7 +34,7 @@ examples: dời chữ lên trên | khoanh tròn vào sản phẩm | mũi tên ch
 ## 3. Khoanh / chỉ vào vật
 
 1. Lấy khung hình ở mốc đó (giữa hiệu ứng đã có, hoặc mốc đầu phát lúc chinhan nhắn).
-2. Hỏi model xem ảnh trả bbox sát vật `{x0, y0, x1, y1}` (tỉ lệ khung). Không thấy: báo, không đoán.
+2. Hỏi model xem ảnh (model nhẹ, phiên mở sẵn) trả `box_2d` [ymin, xmin, ymax, xmax] 0–1000 trên toàn ảnh. Không thấy: báo, không đoán.
 3. Đặt `box` theo bbox:
    - vòng khoanh / làm nổi: tâm bbox, rộng / cao lớn hơn vật 20 % (motion.md mục 2: elip lớn hơn vật 15–25 %);
    - mũi tên: đầu mũi (góc trên phải của khối) chạm sát góc dưới trái của vật, thân từ vùng trống, giữ cỡ mặc định.

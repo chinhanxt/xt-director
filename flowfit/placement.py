@@ -205,25 +205,32 @@ def box_around(block: str, bbox: dict, margin: float = 0.2) -> dict:
     return in_frame({'x': (x0 + x1) / 2, 'y': (y0 + y1) / 2, 'w': bw * k, 'h': bh * k, 'rot': 0.0})
 
 
-LOCATE_PROMPT = """Ảnh `khung.jpg` là một khung hình video dọc 9:16 (toạ độ: góc trên trái 0,0 · góc dưới phải 1,1).
-Tìm vật: "{thing}". Trả về DUY NHẤT một khối ```json:
-{{"found": true/false, "x0": 0..1, "y0": 0..1, "x1": 0..1, "y1": 0..1}}
-x0, y0 = góc trên trái, x1, y1 = góc dưới phải của khung bao sát vật (tỉ lệ bề rộng / chiều cao ảnh).
-"sản phẩm" = món hàng chính đang được giới thiệu. Không thấy thì "found": false."""
+LOCATE_PROMPT = """Ảnh `khung.jpg` là một khung hình video dọc 9:16. Tìm vật: "{thing}". Trả về DUY NHẤT một khối ```json:
+{{"found": true/false, "box_2d": [ymin, xmin, ymax, xmax]}}
+box_2d = khung bao sát vật, chuẩn hoá 0–1000 trên toàn ảnh (góc trên trái 0,0 · góc dưới phải 1000,1000).
+"sản phẩm" = món hàng chính đang được giới thiệu. Không thấy thì "found": false, bỏ box_2d."""
+
+
+def good_box_2d(b) -> bool:
+    return (isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) for v in b)
+            and 0 <= b[0] < b[2] <= 1000 and 0 <= b[1] < b[3] <= 1000)
 
 
 def valid_bbox(d) -> list[str]:
+    """#174: một khung dùng box_2d như lưới (toạ độ tỉ lệ kiểu x0..y1 model hay lẫn trục)."""
     if not isinstance(d, dict) or not isinstance(d.get('found'), bool):
         return ['cần trường found true/false']
-    if not d['found']:
-        return []
-    try:
-        x0, y0, x1, y1 = (float(d[k]) for k in ('x0', 'y0', 'x1', 'y1'))
-    except (KeyError, TypeError, ValueError):
-        return ['cần x0, y0, x1, y1 là số 0..1']
-    if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
-        return ['cần 0 ≤ x0 < x1 ≤ 1 và 0 ≤ y0 < y1 ≤ 1']
+    if d['found'] and not good_box_2d(d.get('box_2d')):
+        return ['cần "box_2d": [ymin, xmin, ymax, xmax] số 0..1000, ymin < ymax, xmin < xmax']
     return []
+
+
+def frame_bbox(d: dict) -> Optional[dict]:
+    """Câu trả lời một khung (đã qua valid_bbox) → bbox {x0, y0, x1, y1} tỉ lệ khung; None khi không thấy."""
+    if not d.get('found'):
+        return None
+    y0, x0, y1, x1 = (float(v) / 1000 for v in d['box_2d'])
+    return {'x0': r3(x0), 'y0': r3(y0), 'x1': r3(x1), 'y1': r3(y1)}
 
 
 GRID_STEP, GRID_MAX, GRID_COLS = 1.5, 16, 4  # #168: lưới dò cả video, ~1 khung / 1,5 s, tối đa 16 ô, 4 cột
@@ -253,9 +260,7 @@ def valid_grid(n: int) -> Callable[[object], list[str]]:
         if not isinstance(cells, list):
             return ['cần trường cells là danh sách']
         for c in cells:
-            b = c.get('box_2d') if isinstance(c, dict) else None
-            if not (isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) for v in b)
-                    and 0 <= b[0] < b[2] <= 1000 and 0 <= b[1] < b[3] <= 1000):
+            if not good_box_2d(c.get('box_2d') if isinstance(c, dict) else None):
                 return ['mỗi phần tử cells cần "box_2d": [ymin, xmin, ymax, xmax] số 0..1000, ymin < ymax, xmin < xmax']
         return []
     return check

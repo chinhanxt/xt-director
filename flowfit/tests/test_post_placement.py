@@ -534,3 +534,38 @@ def test_draft_render_moves_keyed_circle_to_each_scene(tmp_path, clips):
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', str(t), '-i', str(out), '-frames:v', '1', str(png)], check=True)
         x, y, w, _ = red_box(png)
         assert abs(x - want) <= 0.02 and abs(y - want) <= 0.02 and abs(w - 0.3) <= 0.02, (t, x, y, w)
+
+
+def test_single_frame_asks_light_model_for_box_2d_and_maps_it(server, fakes, monkeypatch, tmp_path):  # noqa: F811
+    """#174: đầu đọc > 0 → một khung qua agy viewer (giả) bằng BBOX_MODEL dù model chat nặng; box_2d 0–1000 trên toàn
+    ảnh → box đúng vật (IoU ≥ 0,4) và trong khung; trả sai định dạng thì hỏi lại kèm lỗi."""
+    import agy_session
+    import post_agent
+    asks = []
+
+    async def ask_files(prompt, files, model, timeout=None, agent='viewer'):
+        asks.append((prompt, model))
+        if len(asks) == 1:
+            return '```json\n{"found": true, "x0": 0.5, "y0": 0.4, "x1": 0.9, "y1": 0.7}\n```'  # kiểu cũ: phải hỏi lại
+        raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(files['khung.jpg']), '-f', 'rawvideo', '-pix_fmt',
+                              'rgb24', '-'], capture_output=True, check=True).stdout
+        img = np.frombuffer(raw, np.uint8).reshape(640, 360, 3).astype(int)
+        ys, xs = np.nonzero((img[..., 0] > 200) & (img[..., 1] > 100) & (img[..., 1] < 200) & (img[..., 2] < 80))
+        box = [round(ys.min() / 640 * 1000), round(xs.min() / 360 * 1000), round((ys.max() + 1) / 640 * 1000),
+               round((xs.max() + 1) / 360 * 1000)]
+        return '```json\n' + json.dumps({'found': True, 'box_2d': box}) + '\n```'
+
+    monkeypatch.setattr(agy_session, 'ask_files', ask_files)
+    monkeypatch.setattr(post_agent, 'PAUSE', 0.01)
+    a = tmp_path / 'sp.mp4'
+    product_clip(a)
+    with TestClient(make_app(server)) as client:
+        eid = client.post('/api/post/edits', json={'clips': [{'src': str(a)}]}).json()['id']
+        e = chat(client, server, eid, 'khoanh tròn vào sản phẩm', at=1.0, model='gemini-3.8-flash-medium')
+    assert [m for _, m in asks] == [post_agent.BBOX_MODEL] * 2
+    assert 'box_2d' in asks[0][0] and 'box_2d' in asks[1][0] and 'LẦN TRƯỚC BẠN TRẢ SAI' in asks[1][0]
+    f = e['fx'][0]
+    assert (f['block'], f['t0']) == ('fx-circle', 1.0) and iou(f['box'], TRUTH) >= 0.4, f
+    assert f['box']['x'] + f['box']['w'] / 2 <= 1 and f['box']['y'] + f['box']['h'] / 2 <= 1
+    assert placement.frame_bbox({'found': False}) is None
+    assert placement.valid_bbox({'found': True, 'box_2d': [500, 0, 400, 100]})

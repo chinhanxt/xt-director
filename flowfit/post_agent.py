@@ -137,7 +137,7 @@ async def locate(image: Path, thing: str, model: str) -> Optional[dict]:
     data = await AI.ask_json(placement.LOCATE_PROMPT.format(thing=thing), {'khung.jpg': image}, placement.valid_bbox,
                              attempts=2, models=[model],
                              runner=lambda p, f, m: S.ask_files(p, f, m, PLACE_TIMEOUT))
-    return {k: float(data[k]) for k in ('x0', 'y0', 'x1', 'y1')} if data.get('found') else None
+    return placement.frame_bbox(data)
 
 
 def source_at(edit, t: float, source: Callable) -> tuple[Path, float]:
