@@ -13,7 +13,7 @@ const QUOTA_COOLDOWN_MS = 5 * 60 * 1000;
 const ERROR_COOLDOWN_MS = 60 * 1000;
 // Hết giờ chờ header từ upstream (#204): quá giờ thì huỷ, tài khoản nghỉ ngắn, thử tài khoản kế.
 // Chỉ tính tới header đầu; luồng đang chảy không bị cắt. generateContent (không stream) trả header khi xong.
-const HEADER_TIMEOUTS = { short: 10 * 1000, stream: 25 * 1000, generate: 120 * 1000 };
+const HEADER_TIMEOUTS = { short: 10 * 1000, stream: 40 * 1000, generate: 120 * 1000 };
 const TIMEOUT_COOLDOWN_MS = 30 * 1000;
 const TOKEN_REFRESH_EVERY_MS = 60 * 1000;
 const TOKEN_FRESH_MS = 5 * 60 * 1000; // refresh nền khi token còn dưới 5 phút
