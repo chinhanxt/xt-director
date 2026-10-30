@@ -228,6 +228,18 @@ async function main() {
       await sleep(100);
       assert.equal(await counts("batch"), `40 / ${N}`);
       await page.select("#batchLk [data-lk-kind]", "all");
+      // #197: icon hàng luồng vẽ bằng CSS mask (không chép path vào từng hàng), vẫn là svg.lucide đủ cỡ, màu theo chữ
+      const ics = await page.$$eval("#batchTableBody tr[data-row-id] svg.lucide", (n) => n.map((s) => {
+        const cs = getComputedStyle(s);
+        return { kids: s.childElementCount, mask: cs.webkitMaskImage || cs.maskImage, bg: cs.backgroundColor, color: cs.color, w: s.getBoundingClientRect().width };
+      }));
+      assert.ok(ics.length >= 5 * 60, `chỉ ${ics.length} icon`);
+      for (const i of ics) {
+        assert.equal(i.kids, 0, "icon hàng còn chép path");
+        assert.match(i.mask, /^url\("data:image\/svg\+xml/);
+        assert.equal(i.bg, i.color, "icon không theo màu chữ");
+        assert.ok(i.w >= 12 && i.w <= 16, `cỡ icon ${i.w}`);
+      }
     });
 
     await check("Thư viện: 200 file mở < 500 ms, ảnh bìa video lazy, tìm không dấu", async () => {

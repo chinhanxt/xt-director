@@ -154,6 +154,7 @@ function pageAudit(rootSel) {
     for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
       const cs = getComputedStyle(e);
       opacity *= Number(cs.opacity);
+      if (e === el && e.matches("svg.lum")) continue; // #197: icon vẽ bằng CSS mask: nền của nó chính là màu icon
       if (cs.backgroundImage !== "none" && !/^url\("data:image\/svg/.test(cs.backgroundImage)) return { img: true, opacity };
       if (e !== el && e.querySelector(`:scope > :is(${MEDIA})`) && cs.position !== "static") {
         // phần tử nằm đè lên ảnh / video cùng khung

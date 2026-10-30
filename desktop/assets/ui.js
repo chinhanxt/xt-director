@@ -16,8 +16,29 @@
     svg.setAttribute("stroke-linejoin", "round");
     svg.setAttribute("aria-hidden", "true");
     svg.setAttribute("class", `lucide lucide-${name}${el.className ? " " + el.className : ""}`);
-    svg.innerHTML = body;
+    // #197: hàng bảng Sản xuất lặp hàng trăm icon: vẽ bằng CSS mask một màu (currentColor), 1 quy tắc mỗi icon,
+    // không chép path vào từng hàng; vẫn là <svg class="lucide …"> nên cỡ / màu / xoay của CSS giữ nguyên
+    if (el.closest(MASK_IN)) svg.setAttribute("class", `${svg.getAttribute("class")} ${maskClass(name, body)}`);
+    else svg.innerHTML = body;
     el.replaceWith(svg);
+  }
+
+  const MASK_IN = "#batchTableBody";
+  let maskCss = null;
+  const masked = new Set();
+  function maskClass(name, body) {
+    const cls = `lum-${name}`;
+    if (!masked.has(name)) {
+      masked.add(name);
+      if (!maskCss) {
+        maskCss = document.createElement("style");
+        maskCss.textContent = "svg.lum{background:currentColor;-webkit-mask:var(--lum) center/100% 100% no-repeat;mask:var(--lum) center/100% 100% no-repeat}";
+        document.head.append(maskCss);
+      }
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${body.replace(/currentColor/g, "#000")}</svg>`;
+      maskCss.textContent += `.${cls}{--lum:url("data:image/svg+xml,${encodeURIComponent(svg)}")}`;
+    }
+    return `lum ${cls}`;
   }
 
   function hydrate(root) {
