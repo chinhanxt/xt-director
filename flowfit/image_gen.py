@@ -563,7 +563,9 @@ async def generate_one(prompt: str, refs: dict[str, Path], dest: Path) -> float:
     started = time.time()
     with tempfile.TemporaryDirectory(prefix='kolimg_') as tmp:
         work = Path(tmp)
-        listing = (f"Reference images, in this order: {', '.join(refs)}." if refs else 'Use no reference images.')
+        # generate_image chỉ nhận đường dẫn tuyệt đối (chạy thật 30/10: "ref-1.jpg must be an absolute path")
+        listing = (f"Reference images (ImagePaths), in this order: {', '.join(str(work / n) for n in refs)}." if refs
+                   else 'Use no reference images.')
         text = GEN_PROMPT.format(refs=listing, prompt=prompt)
         agents = work / '.agents' / 'agents'
         agents.mkdir(parents=True)

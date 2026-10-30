@@ -847,5 +847,5 @@ async def test_generate_one_takes_image_from_agy_brain(api, tmp_path):
     await G.generate_one("A bag on a table.", {"ref-1.jpg": ref}, dest)
     assert dest.read_bytes() == (tmp_path / "fake.png").read_bytes()
     [gen] = calls("gen")
-    assert "generate_image" in gen["prompt"] and "result.png" not in gen["prompt"] and "ref-1.jpg" in gen["prompt"]
+    assert "generate_image" in gen["prompt"] and "result.png" not in gen["prompt"] and "/ref-1.jpg" in gen["prompt"]
     assert not list(Path(G.tempfile.gettempdir()).glob("kolagy_*/.agy-state/antigravity-cli/brain/conv-1"))
