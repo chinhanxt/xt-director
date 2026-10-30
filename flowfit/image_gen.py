@@ -481,16 +481,19 @@ async def write_prompt(tpl: dict, inputs: list[dict], note: str, aspect: str, co
 
 # ─── Tạo ảnh + tự kiểm ────────────────────────────────────────────────────────
 
-GEN_PROMPT = """Use the generate_image tool exactly once to create the image described below.
+# #207: agy 1.4.11 đưa generate_image sang subagent `image-generator` (tự viết prompt, thử 3 lần) → agent chính dò
+# tìm công cụ ~55 lượt. Agent riêng `imagegen` chỉ có generate_image; ảnh nằm ở brain/<conversation>/, app tự lấy ra.
+GEN_AGENT = 'imagegen'
+GEN_AGENT_FILE = Path(__file__).resolve().parent / 'agy_agents' / 'imagegen.md'
+GEN_PROMPT = """Generate exactly one image with the generate_image tool, then stop. Do not run commands, read files or retry.
 {refs}
-Save the generated image as `result.png` in the current folder. Do not create or change any other file.
-Reply only with the word done.
 
 IMAGE PROMPT:
 {prompt}"""
 
 
 def find_output(work: Path, refs: dict[str, Path]) -> Path | None:
+    """Ảnh mới nhất trong workspace (gồm ảnh chép từ brain/ của agy), bỏ ảnh tham chiếu."""
     named = work / 'result.png'
     if named.is_file():
         return named
@@ -560,13 +563,18 @@ async def generate_one(prompt: str, refs: dict[str, Path], dest: Path) -> float:
     started = time.time()
     with tempfile.TemporaryDirectory(prefix='kolimg_') as tmp:
         work = Path(tmp)
-        listing = (f"Give the tool these reference images, in this order: {', '.join(refs)}." if refs
-                   else 'Use no reference images.')
+        listing = (f"Reference images, in this order: {', '.join(refs)}." if refs else 'Use no reference images.')
         text = GEN_PROMPT.format(refs=listing, prompt=prompt)
+        agents = work / '.agents' / 'agents'
+        agents.mkdir(parents=True)
+        shutil.copy(GEN_AGENT_FILE, agents / GEN_AGENT_FILE.name)
         try:
-            answer = await AI.exec_agy(text, refs, IMAGE_MODEL, workspace=work, timeout=GEN_TIMEOUT)
+            answer = await AI.exec_agy(text, refs, IMAGE_MODEL, workspace=work, timeout=GEN_TIMEOUT,
+                                       agent=GEN_AGENT, artifacts=work / 'brain')
         except AI.DirectorError as exc:
-            raise no_image_error(str(exc), failed=True) from exc
+            if find_output(work, refs) is None:  # agy báo lỗi / hết giờ nhưng ảnh đã có thì vẫn dùng
+                raise no_image_error(str(exc), failed=True) from exc
+            answer = ''
         out = find_output(work, refs)
         if out is None:
             raise no_image_error(answer)
