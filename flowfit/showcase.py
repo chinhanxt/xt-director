@@ -1,0 +1,1214 @@
+"""Khoe đồ nhanh (#214, docs/PLAN-khoe-do-nhanh.md): 1 bộ đồ → ảnh gốc → N prompt chuyển động → N clip Muse → tự ghép.
+
+- Job: `<data>/showcase/<id>/job.json` (ghi atomic) + `events.jsonl` (SSE, như bản dựng Hậu kỳ). Router /api/showcase.
+- Ảnh gốc: bảng quyết định (mục 2 bước 3) + kiểm "khớp mẫu" bằng agy (DESCRIBE_MODEL, 30 s, lỗi = không khớp);
+  prompt do agy viết từ `skills/showcase/master.md` (sửa được); vẽ bằng `image_gen.draw_one` (agy / muse / aidancing /
+  codex), 9:16, ảnh vào Kho ảnh.
+- Chuyển động: một lượt agy trả {"clips": [{k, title, prompt}]} theo `_motion.md` + `motion-<mẫu>.md`; sai thì viết
+  lại 1 lần, vẫn sai thì viết từng clip song song; "Viết lại" một clip k.
+- Clip: mỗi clip một lệnh Node POST /admin/generate (async) rồi hỏi GET /admin/generate/job/<id>; mỗi tài khoản Muse live
+  (/admin/accounts) chạy tối đa một clip, accountId xoay vòng, chung cho mọi job. Không tự thử lại.
+- Ghép: đủ clip thì tạo bản dựng Hậu kỳ (post_edit.create_edit / apply_ops), join.set mọi chỗ nối, không nhạc / SFX,
+  clip không tiếng, render bản cuối (biên nhận Xuất tự ghi), chép MP4 vào Thư viện qua POST /admin/media/upload.
+  Thử lại clip sau khi đã ghép: bản dựng mới + file mới, bản cũ giữ trong `assemble.history`.
+- Khởi động lại: `resume()` (lifespan) theo dõi lại clip đang chạy; mất job ở Node thì tìm theo rowId trong /admin/tasks.
+"""
+import asyncio
+import base64
+import functools
+import hashlib
+import json
+import math
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import traceback
+import uuid
+from pathlib import Path
+from typing import Literal, Optional
+
+import httpx
+from fastapi import APIRouter, Header, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field, field_validator
+
+import agy_session as S
+import director as AI
+import image_gen as IG
+from post_edit import Events, write_json
+
+SKILLS = AI.SKILLS_DIR / 'showcase'
+TEMPLATES = {'cam-may': 'Cầm máy che mặt', 'tao-dang': 'Tạo dáng từng góc'}
+PROPS = {'phone': 'Điện thoại', 'camera': 'Máy ảnh'}
+PROP_EN = {'phone': 'smartphone', 'camera': 'camera'}
+# đúng JoinType của Hậu kỳ; hòa tan 0,3 s mặc định (Q9)
+JOINS = [{'id': 'fade', 'name': 'Hòa tan', 'dur': 0.3}, {'id': 'fade-through', 'name': 'Tối dần', 'dur': None},
+         {'id': 'blur', 'name': 'Nhòe', 'dur': None}, {'id': 'flash', 'name': 'Lóe sáng', 'dur': None},
+         {'id': 'light-leak', 'name': 'Vệt sáng', 'dur': None}, {'id': 'cut', 'name': 'Cắt thẳng', 'dur': None}]
+JOIN_DUR = {j['id']: j['dur'] for j in JOINS}
+ENGINES = {'agy': 'AGY', 'muse': 'Muse', 'aidancing': 'AIDancing', 'codex': 'Codex'}
+LIMITS = {'total': {'min': 10, 'max': 80, 'default': 40}, 'clip_sec': {'min': 5, 'max': 10, 'default': 8},
+          'clips': {'min': 2, 'max': 8}}
+ASPECT = '9:16'
+CHECK_TIMEOUT = 30  # kiểm khớp mẫu: quá giờ = không khớp, tạo ảnh (an toàn hơn bỏ qua)
+WRITE_TIMEOUT = 90
+MOTION_MIN, MOTION_MAX = 300, 1500
+POLL = 3.0  # giây giữa hai lần hỏi Node
+NODE_FAILS = 20  # Node không trả lời chừng này lần liền thì báo lỗi clip
+CLIP_TIMEOUT = 45 * 60
+FIRST_FRAME = ('Use the attached image as the exact first frame: same person, same outfit, same background, '
+               'same framing. Static camera.')
+CAMERA = 'Camera Behavior: static, locked-off, eye-level, no zoom, no pan.'
+SILENT = 'Audio: silent video, no music, no dialogue, no voice.'
+FACE_RULE = '{Prop} stays locked in front of the face, face 100% hidden at all times.'
+LOST = 'Mất theo dõi clip này ở Muse, bấm Thử lại'
+FETCH_FAILED = 'Muse tạo xong nhưng tải về lỗi, bấm Thử lại'
+BAD_FILE = 'File video Muse tải về bị lỗi, bấm Thử lại'
+# chạy thật 31/10: gửi dồn nhiều clip một lúc thì Muse trả file hỏng / trùng nhau → mỗi lần gửi cách nhau chừng này giây
+SUBMIT_GAP = 60.0
+ID = re.compile(r'^[0-9a-f]{10}$')
+IMAGE_EXT = IG.IMAGE_EXT
+
+
+def clip_count(total: int, clip_sec: int) -> int:
+    return max(LIMITS['clips']['min'], min(LIMITS['clips']['max'], math.ceil(total / clip_sec)))
+
+
+def backgrounds() -> list[dict]:
+    return json.loads((SKILLS / 'backgrounds.json').read_text())
+
+
+def skill_body(name: str) -> str:
+    text = (SKILLS / name).read_text()
+    m = re.match(r'^---\n.*?\n---\n(.*)$', text, re.S)
+    return (m.group(1) if m else text).strip()
+
+
+def block(name: str) -> str:
+    m = re.search(rf'```{re.escape(name)}\n(.*?)\n```', (SKILLS / 'master.md').read_text(), re.S)
+    if not m:
+        raise AI.DirectorError(f'master.md thiếu khối {name}')
+    return m.group(1).strip()
+
+
+# ─── Đầu vào ──────────────────────────────────────────────────────────────────
+
+class InputsIn(BaseModel):
+    dressed: Optional[str] = None  # 1 ảnh đã mặc đồ
+    person: Optional[str] = None  # hoặc Ghép trang phục: nhân vật + 1–3 ảnh trang phục
+    outfits: list[str] = Field(default_factory=list, max_length=3)
+
+    @field_validator('outfits')
+    @classmethod
+    def _drop_empty(cls, v):
+        return [x for x in v if x]
+
+
+class BackgroundIn(BaseModel):
+    id: str = 'keep'
+    ref: Optional[str] = None
+
+
+TemplateId = Literal['cam-may', 'tao-dang']
+PropId = Literal['phone', 'camera']
+JoinId = Literal['fade', 'fade-through', 'blur', 'flash', 'light-leak', 'cut']
+EngineId = Literal['agy', 'muse', 'aidancing', 'codex']
+Total = Field(None, ge=LIMITS['total']['min'], le=LIMITS['total']['max'])
+ClipSec = Field(None, ge=LIMITS['clip_sec']['min'], le=LIMITS['clip_sec']['max'])
+
+
+class JobIn(BaseModel):
+    template: TemplateId = 'cam-may'
+    prop: Optional[PropId] = None  # mẫu tạo dáng: UI gửi null
+    inputs: InputsIn
+    background: BackgroundIn = BackgroundIn()
+    total: int = Field(LIMITS['total']['default'], ge=LIMITS['total']['min'], le=LIMITS['total']['max'])
+    clip_sec: int = Field(LIMITS['clip_sec']['default'], ge=LIMITS['clip_sec']['min'], le=LIMITS['clip_sec']['max'])
+    join: JoinId = 'fade'
+    engine: EngineId = 'agy'
+
+
+class OptionsIn(BaseModel):
+    """Giao diện gửi kèm tùy chọn hiện tại khi bấm Kiểm / AI viết prompt / Phân tích (§5.1 không có route sửa tùy
+    chọn): trường nào có thì cập nhật job trước khi chạy."""
+    inputs: Optional[InputsIn] = None
+    template: Optional[TemplateId] = None
+    prop: Optional[PropId] = None
+    background: Optional[BackgroundIn] = None
+    total: Optional[int] = Total
+    clip_sec: Optional[int] = ClipSec
+    join: Optional[JoinId] = None
+    engine: Optional[EngineId] = None
+
+
+class MasterIn(BaseModel):
+    engine: Optional[Literal['agy', 'muse', 'aidancing', 'codex']] = None
+    prompt: Optional[str] = Field(None, max_length=8000)
+
+
+class MasterPathIn(BaseModel):
+    path: str
+
+
+class PromptIn(BaseModel):
+    prompt: Optional[str] = Field(None, max_length=8000)
+
+
+class MotionIn(OptionsIn):
+    k: Optional[int] = None
+
+
+class ClipEditIn(BaseModel):
+    prompt: str = Field(max_length=4000)
+
+
+class ClipsIn(BaseModel):
+    k: Optional[int] = None
+
+
+def check_inputs(data: Path, ins: 'InputsIn', bg: 'BackgroundIn'):
+    if ins.dressed:
+        if ins.person or ins.outfits:
+            raise HTTPException(422, 'Chọn một ảnh đã mặc đồ, hoặc bật Ghép trang phục (nhân vật + trang phục)')
+        local_image(data, ins.dressed, 'Ảnh đã mặc đồ')
+    else:
+        if not ins.person or not ins.outfits:
+            raise HTTPException(422, 'Chưa có ảnh: thêm ảnh đã mặc đồ, hoặc ảnh nhân vật + ảnh trang phục')
+        local_image(data, ins.person, 'Ảnh nhân vật')
+        for n, u in enumerate(ins.outfits, 1):
+            local_image(data, u, f'Ảnh trang phục {n}')
+    if bg.id not in {b['id'] for b in backgrounds()}:
+        raise HTTPException(422, f'Không có bối cảnh «{bg.id}»')
+    if bg.id == 'ref':
+        if not bg.ref:
+            raise HTTPException(422, 'Chưa chọn ảnh nền tham chiếu')
+        local_image(data, bg.ref, 'Ảnh nền tham chiếu')
+
+
+def new_clip(jid: str, k: int) -> dict:
+    return {'k': k, 'title': '', 'prompt': '', 'status': 'idle', 'muse_job': None, 'row': f'showcase-{jid}-{k}',
+            'file': None, 'url': None, 'error': None, 'tries': 0, 'account': None, 'progress': 0, 'progress_text': '',
+            'started': None, 'finished': None, 'dur': None, 'width': None, 'height': None, 'md5': None}
+
+
+def job_status(job: dict) -> str:
+    """Trạng thái gộp cho lịch sử: done | error | running | draft."""
+    a, clips = job['assemble']['status'], job['clips']
+    if a in ('editing', 'waiting', 'rendering') or any(c['status'] in ('queued', 'running') for c in clips):
+        return 'running'
+    if a == 'done':
+        return 'done'
+    if a == 'error' or any(c['status'] == 'error' for c in clips):
+        return 'error'
+    return 'draft'
+
+
+def local_image(data: Path, url: str, what: str) -> Path:
+    """Ảnh trong Studio (/files/…) → đường dẫn; sai thì 400 tiếng Việt."""
+    if not isinstance(url, str) or not url.startswith('/files/') or '?' in url or '#' in url or '\\' in url:
+        raise HTTPException(400, f'{what}: phải là ảnh trong Studio (/files/…)')
+    path = (data / url.removeprefix('/files/')).resolve()
+    if not path.is_relative_to(data.resolve()) or not path.is_file() or path.suffix.lower() not in IMAGE_EXT:
+        raise HTTPException(400, f'{what}: không tìm thấy ảnh hợp lệ')
+    return path
+
+
+def two_images(job: dict) -> bool:
+    return not job['inputs'].get('dressed')
+
+
+def decide(job: dict) -> dict:
+    """Bảng quyết định ảnh gốc (plan mục 2 bước 3). Trả {need: True/False/None (chưa kiểm), variant, reason}."""
+    keep = job['background']['id'] == 'keep'
+    if two_images(job):
+        return {'need': True, 'variant': 'swap' if keep else 'swap-scene',
+                'reason': 'Có ảnh nhân vật + trang phục, cần tạo ảnh gốc (ghép đồ' + ('' if keep else ' + đổi bối cảnh') + ')'}
+    if not keep:
+        return {'need': True, 'variant': 'scene', 'reason': 'Đã chọn bối cảnh khác, cần tạo ảnh gốc (đổi bối cảnh)'}
+    check = job.get('check') or {}
+    if check.get('ok') is True:
+        return {'need': False, 'variant': None, 'reason': 'Ảnh đã khớp mẫu, dùng luôn làm ảnh gốc'}
+    if check.get('ok') is False:
+        return {'need': True, 'variant': 'fix', 'reason': check.get('reason') or 'Ảnh chưa khớp mẫu, cần tạo ảnh gốc'}
+    return {'need': None, 'variant': 'fix', 'reason': 'Chưa kiểm ảnh có khớp mẫu không'}
+
+
+# ─── Kiểm khớp mẫu ────────────────────────────────────────────────────────────
+
+CHECK_SPEC = ('{"prop": "phone|camera|none", "face_covered": true, "full_body": true, "standing": true, '
+              '"facing": "front|side|back", "background": "mô tả ngắn"}')
+
+
+def check_prompt() -> str:
+    return f"""# KIỂM ẢNH KHOE ĐỒ
+
+Xem ảnh `input` (ảnh người mẫu mặc đồ). Trả lời đúng những gì nhìn thấy, không đoán:
+- prop: người mẫu đang cầm gì trước mặt: "phone" (điện thoại), "camera" (máy ảnh), "none" (không cầm / cầm thứ khác).
+- face_covered: true nếu đạo cụ che kín mặt (không thấy mắt, mũi, miệng).
+- full_body: true nếu thấy toàn thân hoặc ít nhất từ đầu gối trở lên.
+- standing: true nếu đang đứng thẳng (không ngồi, không nằm, không đang bước dài).
+- facing: thân người hướng về máy: "front" (chính diện), "side" (nghiêng), "back" (sau lưng).
+- background: mô tả ngắn bối cảnh (tiếng Việt).
+
+Trả duy nhất một khối ```json:
+{CHECK_SPEC}"""
+
+
+def validate_check(d: dict) -> list[str]:
+    problems = []
+    if d.get('prop') not in ('phone', 'camera', 'none'):
+        problems.append('prop phải là phone, camera hoặc none')
+    for k in ('face_covered', 'full_body', 'standing'):
+        if not isinstance(d.get(k), bool):
+            problems.append(f'{k} phải là true/false')
+    if d.get('facing') not in ('front', 'side', 'back'):
+        problems.append('facing phải là front, side hoặc back')
+    return problems
+
+
+def match(template: str, prop: str, raw: dict) -> tuple[bool, str]:
+    """Ảnh có khớp mẫu không, kèm lý do tiếng Việt khi không khớp."""
+    why = []
+    if template == 'cam-may':
+        if raw['prop'] != prop or not raw['face_covered']:
+            why.append(f'Ảnh chưa cầm {PROPS[prop].lower()} che mặt')
+    elif raw['facing'] != 'front':
+        why.append('Ảnh chưa đứng chính diện')
+    if not raw['full_body']:
+        why.append('ảnh chưa thấy toàn thân')
+    if not raw['standing']:
+        why.append('người mẫu chưa đứng thẳng')
+    if not why:
+        return True, 'Ảnh đã khớp mẫu, dùng luôn làm ảnh gốc'
+    text = ', '.join(why)
+    return False, f'{text[0].upper()}{text[1:]}, cần tạo ảnh gốc'
+
+
+async def check_image(template: str, prop: str, image: Path) -> dict:
+    """agy xem ảnh (DESCRIBE_MODEL). Lỗi / quá CHECK_TIMEOUT giây ⇒ không khớp (sẽ tạo ảnh)."""
+    name = 'input' + ('.jpg' if image.suffix.lower() == '.jpeg' else image.suffix.lower())
+    try:
+        raw = await asyncio.wait_for(AI.ask_json(
+            check_prompt().replace('`input`', f'`{name}`'), {name: image}, validate_check, attempts=1,
+            models=[IG.DESCRIBE_MODEL], runner=functools.partial(S.ask_files, agent='describe', timeout=CHECK_TIMEOUT)),
+            CHECK_TIMEOUT)
+    except (AI.DirectorError, asyncio.TimeoutError, TimeoutError) as exc:
+        return {'ok': False, 'raw': None, 'error': str(exc) or 'quá giờ',
+                'reason': f'Không kiểm được ảnh (agy lỗi hoặc quá {CHECK_TIMEOUT} giây), cần tạo ảnh gốc'}
+    ok, reason = match(template, prop, raw)
+    return {'ok': ok, 'reason': reason, 'raw': raw}
+
+
+# ─── Prompt ảnh gốc ───────────────────────────────────────────────────────────
+
+def master_refs(data: Path, job: dict) -> dict[str, Path]:
+    """Ảnh tham chiếu theo thứ tự ref-1 (người / ảnh đã mặc đồ), ref-2.. (trang phục), cuối: ảnh nền tham chiếu."""
+    ins = job['inputs']
+    urls = [ins['dressed']] if ins.get('dressed') else [ins['person'], *ins.get('outfits', [])]
+    if job['background']['id'] == 'ref':
+        urls.append(job['background']['ref'])
+    out = {}
+    for n, url in enumerate(urls, 1):
+        p = local_image(data, url, f'Ảnh {n}')
+        out[f"ref-{n}{'.jpg' if p.suffix.lower() == '.jpeg' else p.suffix.lower()}"] = p
+    return out
+
+
+def pose_key(job: dict) -> str:
+    return f"pose-{job['prop']}" if job['template'] == 'cam-may' else 'pose-b'
+
+
+def master_draft(job: dict, refs: dict[str, Path]) -> str:
+    """Khung prompt của kiểu ảnh (master.md) đã điền tư thế / bối cảnh / ảnh trang phục."""
+    variant = decide(job)['variant'] or 'fix'
+    names = [n.split('.')[0] for n in refs]
+    outfits = names[1:len(names) - (job['background']['id'] == 'ref')] if two_images(job) else []
+    bg = next((b for b in backgrounds() if b['id'] == job['background']['id']), {'prompt': ''})
+    background = bg['prompt'] if job['background']['id'] != 'ref' else f'the exact background from {names[-1]}'
+    return block(f'variant-{variant}').format(
+        pose=block(pose_key(job)), negative=block('negative'), background=background,
+        outfit=(' and '.join(outfits) + (' are' if len(outfits) > 1 else ' is')) if outfits else 'ref-2 is')
+
+
+MASTER_SPEC = '{"prompt": "English image prompt, 80-220 words", "summary_vi": "một câu tiếng Việt"}'
+
+
+def master_writer_prompt(job: dict, refs: dict[str, Path]) -> str:
+    roles = []
+    for n, name in enumerate(refs, 1):
+        if n == 1:
+            roles.append(f'- `{name}`: ' + ('ảnh người mẫu đã mặc bộ đồ' if not two_images(job) else 'ảnh nhân vật'))
+        elif job['background']['id'] == 'ref' and n == len(refs):
+            roles.append(f'- `{name}`: ảnh nền tham chiếu (chỉ lấy bối cảnh)')
+        else:
+            roles.append(f'- `{name}`: ảnh trang phục (chỉ lấy đồ)')
+    return f"""{skill_body('master.md')}
+
+# NHIỆM VỤ
+
+Mẫu video: {TEMPLATES[job['template']]}{' · đạo cụ ' + PROPS[job['prop']] if job['template'] == 'cam-may' else ''}.
+Ảnh đính kèm:
+{chr(10).join(roles)}
+
+Khung prompt đã chọn (giữ cấu trúc, câu lệnh và tư thế; thay chữ chung chung bằng chi tiết thật thấy trong ảnh: màu, chất
+liệu, kiểu đồ, phụ kiện, bối cảnh; không thêm chữ, biển hiệu, tên cửa hàng):
+
+{master_draft(job, refs)}
+
+Trả duy nhất một khối ```json:
+{MASTER_SPEC}"""
+
+
+def validate_master(d: dict, job: dict) -> list[str]:
+    p = d.get('prompt')
+    if not isinstance(p, str) or not 50 <= len(p.split()) <= 320:
+        return ['prompt phải là đoạn tiếng Anh 80–220 từ']
+    problems = []
+    if '{' in p or '}' in p:
+        problems.append('prompt còn chỗ trống {…} chưa điền')
+    if job['template'] == 'cam-may' and PROP_EN[job['prop']] not in p.lower() and job['prop'] not in p.lower():
+        problems.append(f"prompt phải giữ tư thế cầm {PROP_EN[job['prop']]} che mặt")
+    if '9:16' not in p:
+        problems.append('prompt phải ghi khung dọc 9:16')
+    return problems
+
+
+async def write_master(job: dict, refs: dict[str, Path]) -> str:
+    d = await AI.ask_json(master_writer_prompt(job, refs), refs, lambda d: validate_master(d, job), attempts=2,
+                          models=[IG.WRITER_MODEL], runner=functools.partial(S.ask_files, timeout=WRITE_TIMEOUT))
+    return d['prompt'].strip()
+
+
+# ─── Prompt chuyển động ───────────────────────────────────────────────────────
+
+def motion_rules(job: dict) -> str:
+    name = 'motion-' + job['template'] + '.md'
+    return f"{skill_body('_motion.md')}\n\n---\n\n{skill_body(name)}"
+
+
+def motion_task(job: dict, ks: list[int]) -> str:
+    n = len(job['clips'])
+    prop = f" Đạo cụ: {PROP_EN[job['prop']]}." if job['template'] == 'cam-may' else ''
+    others = '\n'.join(f"- Clip {c['k']}: {c['prompt'][:300]}" for c in job['clips'] if c['k'] not in ks and c['prompt'])
+    which = f'cả {n} clip (k = 1..{n})' if len(ks) == n else 'chỉ clip ' + ', '.join(map(str, ks))
+    return f"""{motion_rules(job)}
+
+# NHIỆM VỤ
+
+Ảnh `master` là ảnh gốc (khung đầu của mọi clip). Video gồm {n} clip, mỗi clip {job['clip_sec']} giây, mẫu
+«{TEMPLATES[job['template']]}».{prop} Xem ảnh, gọi đúng tên chi tiết đồ thấy được, rồi viết prompt cho {which}.
+{('Các clip khác đã có (không lặp động tác):' + chr(10) + others) if others else ''}
+
+Mỗi prompt {MOTION_MIN}–{MOTION_MAX} ký tự, có đủ mục Starting Pose, Hand Actions, Body Movement, Dress Interaction,
+Camera Behavior, Ending Pose, chia nhịp theo giây đủ {job['clip_sec']} giây. `title` là tên ngắn tiếng Việt.
+Trả duy nhất một khối ```json:
+{{"clips": [{{"k": {ks[0]}, "title": "...", "prompt": "..."}}]}}"""
+
+
+def clip_problems(c, k: int) -> list[str]:
+    if not isinstance(c, dict) or not isinstance(c.get('prompt'), str):
+        return [f'clip {k}: thiếu prompt']
+    p = c['prompt'].strip()
+    out = []
+    if not MOTION_MIN <= len(p) <= MOTION_MAX:
+        out.append(f'clip {k}: prompt dài {len(p)} ký tự (cần {MOTION_MIN}–{MOTION_MAX})')
+    if 'ending pose' not in p.lower():
+        out.append(f'clip {k}: thiếu mục Ending Pose')
+    return out
+
+
+def validate_motion(d: dict, ks: list[int]) -> list[str]:
+    clips = d.get('clips')
+    if not isinstance(clips, list):
+        return ['clips phải là danh sách']
+    got = {c.get('k'): c for c in clips if isinstance(c, dict)}
+    if sorted(k for k in got if isinstance(k, int)) != sorted(ks) or len(clips) != len(ks):
+        return [f"clips phải có đúng {len(ks)} phần tử, k = {', '.join(map(str, ks))}"]
+    return [p for k in ks for p in clip_problems(got[k], k)]
+
+
+async def ask_motion(job: dict, master: Path, ks: list[int]) -> dict[int, dict]:
+    name = 'master' + ('.jpg' if master.suffix.lower() == '.jpeg' else master.suffix.lower())
+    d = await AI.ask_json(motion_task(job, ks).replace('`master`', f'`{name}`'), {name: master},
+                          lambda d: validate_motion(d, ks), attempts=2, models=[IG.WRITER_MODEL],
+                          runner=functools.partial(S.ask_files, timeout=WRITE_TIMEOUT))
+    return {c['k']: {'title': str(c.get('title') or '').strip(), 'prompt': c['prompt'].strip()} for c in d['clips']}
+
+
+def muse_prompt(job: dict, clip: dict) -> str:
+    """Prompt gửi Muse = prompt chuyển động (+ luật che mặt mẫu A) + đuôi cố định đã chạy thật 31/10: camera tĩnh,
+    im lặng, câu khung đầu."""
+    p = clip['prompt'].strip()
+    parts = [p]
+    if job['template'] == 'cam-may' and 'face 100% hidden' not in p.lower():
+        parts.append(FACE_RULE.format(Prop=PROP_EN[job['prop']].capitalize()))
+    return '\n'.join([*parts, CAMERA, SILENT, FIRST_FRAME])
+
+
+# ─── Node (Muse, Thư viện) ────────────────────────────────────────────────────
+
+def node() -> httpx.AsyncClient:
+    """Cổng Node của app (như engine Muse của image_gen); test thay IG.MUSE_TRANSPORT bằng Node giả."""
+    return httpx.AsyncClient(base_url=IG.MUSE_URL, transport=IG.MUSE_TRANSPORT, timeout=120)
+
+
+async def live_accounts() -> list[str] | None:
+    """Id các tài khoản Muse "live" (GET /admin/accounts). Node không trả lời: None."""
+    try:
+        async with node() as c:
+            r = await c.get('/admin/accounts')
+            accounts = r.json().get('accounts') if r.status_code == 200 else None
+    except (httpx.HTTPError, ValueError):
+        accounts = None
+    if not isinstance(accounts, list):
+        return None
+    return [str(a['id']) for a in accounts if a.get('status') == 'live' and a.get('id')]
+
+
+class Slots:
+    """Chỗ chạy clip Muse chung cho mọi job: mỗi tài khoản live chạy tối đa MỘT clip Khoe đồ một lúc (chạy thật 31/10:
+    5 clip cùng lúc thì engine dồn 4 tab vào một tài khoản, 2 clip lỗi lúc tải về). Clip sau lấy tài khoản rảnh lâu
+    nhất (xoay vòng). Không có tài khoản live / Node không trả lời: một chỗ, không chỉ định tài khoản."""
+
+    ANY = ''
+
+    def __init__(self):
+        self.loop, self.cond, self.busy, self.last = None, None, set(), {}
+        self.turn, self.submitted = None, 0.0
+
+    def _cond(self) -> asyncio.Condition:
+        loop = asyncio.get_running_loop()
+        if self.loop is not loop:
+            self.loop, self.cond, self.busy, self.last = loop, asyncio.Condition(), set(), {}
+            self.turn, self.submitted = asyncio.Lock(), 0.0
+        return self.cond
+
+    async def wait_turn(self):
+        """Lần gửi Muse kế tiếp cách lần trước ít nhất SUBMIT_GAP giây (chung mọi job)."""
+        self._cond()
+        async with self.turn:
+            wait = self.submitted + SUBMIT_GAP - time.monotonic()
+            if self.submitted and wait > 0:
+                await asyncio.sleep(wait)
+            self.submitted = time.monotonic()
+
+    async def acquire(self, prefer: str | None = None) -> str:
+        """Chờ một tài khoản rảnh, trả id ('' = không chỉ định). `prefer`: clip đang chạy dở giữ đúng tài khoản cũ."""
+        cond = self._cond()
+        while True:
+            live = await live_accounts()
+            pool = live or [self.ANY]
+            async with cond:
+                if prefer is not None and prefer not in self.busy:
+                    self.busy.add(prefer)
+                    return prefer
+                free = [a for a in pool if a not in self.busy]
+                if free:
+                    acc = min(free, key=lambda a: self.last.get(a, 0))
+                    self.busy.add(acc)
+                    self.last[acc] = time.monotonic()
+                    return acc
+                try:  # chờ clip khác trả chỗ; hỏi lại danh sách tài khoản mỗi 30 s (tài khoản mới live)
+                    await asyncio.wait_for(cond.wait(), 30)
+                except (asyncio.TimeoutError, TimeoutError):
+                    pass
+
+    async def release(self, acc: str):
+        cond = self._cond()
+        async with cond:
+            self.busy.discard(acc)
+            cond.notify_all()
+
+
+SLOTS = Slots()
+
+
+def join_types(t: str, n: int) -> list[str]:
+    """Kiểu cho n chỗ nối: kiểu đã chọn, nhưng theo luật Hậu kỳ (R-trans-chon-kieu, post_edit.join_rule_error) một kiểu
+    không quá 2 lần liền: lần thứ 3 đổi sang kiểu thay như post_edit.smooth_join (hòa tan → nhòe, khác → hòa tan)."""
+    out: list[str] = []
+    for _ in range(n):
+        x = t
+        if t != 'cut' and out[-2:] == [t, t]:
+            x = 'blur' if t == 'fade' else 'fade'
+        out.append(x)
+    return out
+
+
+def inspect_clip(path: Path, clip_sec: int) -> dict:
+    """Kiểm file clip Muse (chạy thật 31/10: có file "done" mà hỏng / trùng / nhỏ): có hình, đủ dài
+    (≥ clip_sec − 1,5 s), giải mã 2 giây đầu không lỗi. Trả {ok, width, height, dur, md5, why}."""
+    out = {'ok': False, 'width': None, 'height': None, 'dur': None, 'md5': None, 'why': ''}
+    if not path.is_file():
+        return {**out, 'why': 'không thấy file'}
+    out['md5'] = hashlib.md5(path.read_bytes()).hexdigest()
+    r = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height',
+                        '-show_entries', 'format=duration', '-of', 'json', str(path)], capture_output=True, text=True)
+    try:
+        info = json.loads(r.stdout or '{}')
+    except ValueError:
+        info = {}
+    streams = info.get('streams') or []
+    if not streams:
+        return {**out, 'why': 'không có hình'}
+    out.update(width=streams[0].get('width'), height=streams[0].get('height'))
+    try:
+        out['dur'] = round(float((info.get('format') or {}).get('duration')), 3)
+    except (TypeError, ValueError):
+        return {**out, 'why': 'không đọc được độ dài'}
+    if out['dur'] < clip_sec - 1.5:
+        return {**out, 'why': f"chỉ dài {out['dur']:g} giây"}
+    dec = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(path), '-t', '2', '-f', 'null', '-'],
+                         capture_output=True, text=True)
+    if dec.returncode != 0 or dec.stderr.strip():
+        return {**out, 'why': 'giải mã lỗi: ' + ' '.join(dec.stderr.split())[:160]}
+    return {**out, 'ok': True}
+
+
+def clip_file(result: dict | None) -> str:
+    result = result or {}
+    return str((result.get('video') or {}).get('filename') or result.get('filename') or '')
+
+
+async def media_dir() -> Path:
+    async with node() as c:
+        r = await c.get('/admin/status')
+        r.raise_for_status()
+        d = r.json().get('media_dir')
+    if not d:
+        raise RuntimeError('Node không cho biết thư mục Thư viện (media_dir)')
+    return Path(d)
+
+
+def has_audio(path: Path) -> bool:
+    out = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index',
+                          '-of', 'csv=p=0', str(path)], capture_output=True, text=True)
+    return bool(out.stdout.strip())
+
+
+def stamp() -> str:
+    return time.strftime('%Y%m%d-%H%M%S')
+
+
+# ─── Router ───────────────────────────────────────────────────────────────────
+
+def create_router(data: Path, edits) -> APIRouter:
+    """`edits` = hàm bản dựng của Hậu kỳ (post_edit.register: create_edit, apply_ops, start_render)."""
+    router = APIRouter(prefix='/api/showcase')
+    root = data / 'showcase'
+    root.mkdir(parents=True, exist_ok=True)
+    jobs: dict[str, dict] = {}
+    logs: dict[str, Events] = {}
+    pumps: dict[str, asyncio.Task] = {}  # job → bộ chạy clip + ghép
+    pokes: dict[str, asyncio.Event] = {}
+    work: dict[str, set] = {}  # job → các task nền khác (kiểm, viết, vẽ)
+    lib = IG.Library(data)
+
+    def folder(jid: str) -> Path:
+        return root / jid
+
+    def load_all():
+        for path in root.glob('*/job.json'):
+            if path.parent.name not in jobs and ID.match(path.parent.name):
+                try:
+                    jobs[path.parent.name] = json.loads(path.read_text())
+                except ValueError:
+                    traceback.print_exc()
+
+    def get(jid: str) -> dict:
+        if jid not in jobs:
+            path = folder(jid) / 'job.json'
+            if not ID.match(jid) or not path.is_file():
+                raise HTTPException(404, 'Không có job Khoe đồ này')
+            jobs[jid] = json.loads(path.read_text())
+        return jobs[jid]
+
+    def log_of(jid: str) -> Events:
+        if jid not in logs:
+            logs[jid] = Events(folder(jid) / 'events.jsonl')
+        return logs[jid]
+
+    def save(job: dict, text: str = ''):
+        """Ghi job.json (atomic) + phát sự kiện `job` {type, job: cả job, text?}; `text` thì thêm dòng nhật ký."""
+        job['updated'] = time.time()
+        job['status'] = job_status(job)
+        if text:
+            job['log'] = [*job.get('log', []), {'at': time.time(), 'text': text}][-80:]
+        if not folder(job['id']).is_dir():  # job đã xoá: không ghi lại
+            return
+        write_json(folder(job['id']) / 'job.json', job)
+        log_of(job['id']).emit('job', {'type': 'job', 'job': job, **({'text': text} if text else {})})
+
+    def tick(job: dict, clip: dict):
+        """Tiến độ clip (mỗi lần hỏi Node): ghi đĩa + sự kiện nhẹ `clip`, không phát cả job."""
+        job['updated'] = time.time()
+        if folder(job['id']).is_dir():
+            write_json(folder(job['id']) / 'job.json', job)
+            log_of(job['id']).emit('clip', {'type': 'clip', 'k': clip['k'], 'job': job})
+
+    def background(jid: str, coro):
+        task = asyncio.get_running_loop().create_task(coro)
+        work.setdefault(jid, set()).add(task)
+        task.add_done_callback(lambda t: work.get(jid, set()).discard(t))
+        return task
+
+    def busy(job: dict, part: str):
+        if job[part]['status'] in ('writing', 'drawing', 'running'):
+            raise HTTPException(409, 'Đang chạy, chờ xong rồi bấm lại')
+
+    # ── ảnh gốc ──
+
+    def apply_decision(job: dict):
+        d = decide(job)
+        job['decision'] = d
+        if d['need'] is False and job['master']['status'] in ('idle', 'skipped'):
+            job['master'].update(status='skipped', path=job['inputs']['dressed'], error=None, source='input')
+        elif d['need'] and job['master']['status'] == 'skipped':
+            job['master'].update(status='idle', path=None, source=None)
+
+    async def run_check(job: dict):
+        try:
+            image = local_image(data, job['inputs']['dressed'], 'Ảnh đã mặc đồ')
+            res = await check_image(job['template'], job['prop'], image)
+        except Exception as exc:  # noqa: BLE001 — không khớp, tạo ảnh
+            traceback.print_exc()
+            res = {'ok': False, 'raw': None, 'error': str(exc), 'reason': 'Không kiểm được ảnh, cần tạo ảnh gốc'}
+        job['check'] = {'status': 'done', **res}
+        apply_decision(job)
+        save(job, res['reason'])
+
+    async def run_master_prompt(job: dict):
+        try:
+            refs = master_refs(data, job)
+            prompt = await write_master(job, refs)
+            job['master'].update(status='idle', prompt=prompt, error=None)
+            save(job, 'AI đã viết prompt ảnh gốc')
+        except Exception as exc:  # noqa: BLE001 — báo rõ cho UI, người dùng sửa / viết lại
+            traceback.print_exc()
+            job['master'].update(status='error', error=f'agy lỗi khi viết prompt ảnh gốc: {exc}')
+            save(job, job['master']['error'])
+
+    async def run_draw(job: dict, engine: str, prompt: str):
+        try:
+            refs = master_refs(data, job)
+            people = list(refs.values())
+            variant = decide(job)['variant'] or 'fix'
+            kind = 'OUTFIT_SWAP' if variant.startswith('swap') else 'EDIT_IMAGE'
+            people = people[:2] if kind == 'OUTFIT_SWAP' else people[:1]
+            with tempfile.TemporaryDirectory(prefix='showcase_img_') as tmp:
+                out = Path(tmp) / 'result.png'
+                done = await IG.draw_one(engine, prompt, refs, ASPECT, out, data=data, aidancing=kind, people=people)
+                entry = lib.add(out, template='showcase', prompt=prompt, summary_vi='Ảnh gốc Khoe đồ nhanh',
+                                inputs=[{'n': n, 'path': u} for n, u in enumerate(ref_urls(job), 1)], checks=[],
+                                **{'pass': None}, aspect=ASPECT, job=job['id'], engine=engine,
+                                **({'account': done['profile']} if done.get('profile') else {}),
+                                seconds=done['seconds'], attempts=1)
+            job['master'].update(status='done', path=entry['file'], image=entry['id'], error=None, source='generated',
+                                 seconds=done['seconds'])
+            save(job, f"Đã tạo ảnh gốc bằng {ENGINES[engine]} ({done['seconds']:g} giây)")
+        except Exception as exc:  # noqa: BLE001 — lỗi công cụ ảnh hiện nguyên văn (từ chối / hết lượt / lỗi)
+            traceback.print_exc()
+            job['master'].update(status='error', error=f'{ENGINES[engine]}: {exc}')
+            save(job, f"Không tạo được ảnh gốc ({ENGINES[engine]}): {exc}")
+
+    def ref_urls(job: dict) -> list[str]:
+        ins = job['inputs']
+        urls = [ins['dressed']] if ins.get('dressed') else [ins['person'], *ins.get('outfits', [])]
+        return urls + ([job['background']['ref']] if job['background']['id'] == 'ref' else [])
+
+    # ── chuyển động ──
+
+    async def run_motion(job: dict, k: int | None):
+        master = local_image(data, job['master']['path'], 'Ảnh gốc')
+        ks = [k] if k else [c['k'] for c in job['clips']]
+        got: dict[int, dict] = {}
+        try:
+            got = await ask_motion(job, master, ks)
+        except AI.DirectorError as exc:
+            if len(ks) == 1:
+                job['motion'].update(status='error', k=k, error=f'agy lỗi khi viết prompt clip {k}: {exc}')
+                save(job, job['motion']['error'])
+                return
+            save(job, f'Lượt viết gộp lỗi ({exc}), viết từng clip')
+            parts = await asyncio.gather(*(ask_motion(job, master, [x]) for x in ks), return_exceptions=True)
+            for part in parts:
+                if isinstance(part, dict):
+                    got.update(part)
+        for c in job['clips']:
+            if c['k'] in got:
+                c.update(got[c['k']])
+        missing = [x for x in ks if x not in got]
+        job['motion'].update(status='error' if missing else 'done', k=k,
+                             error=f"Chưa viết được clip {', '.join(map(str, missing))}, bấm Viết lại" if missing else None)
+        save(job, job['motion']['error'] or (f'Đã viết lại prompt clip {k}' if k else f'Đã viết {len(ks)} prompt chuyển động'))
+
+    # ── clip Muse ──
+
+    async def find_task(c: httpx.AsyncClient, row: str, since: float) -> dict | None:
+        r = await c.get('/admin/tasks', params={'limit': 200})
+        tasks = r.json().get('tasks') or [] if r.status_code == 200 else []
+        return next((t for t in tasks if t.get('row_id') == row and float(t.get('created_at') or 0) >= since - 5), None)
+
+    def finish(clip: dict, name: str):
+        if not name:
+            return clip.update(status='error', error='Muse xong nhưng không trả tên file')
+        clip.update(status='done', file=name, url=f'/v1/media/{name}', error=None, finished=time.time(), progress=100)
+
+    async def follow(job: dict, clip: dict):
+        """Hỏi Node tới khi clip xong / lỗi. Node mất job (khởi động lại): tìm task theo rowId."""
+        fails, row = 0, clip['row']
+        async with node() as c:
+            while True:
+                if time.time() - (clip.get('started') or time.time()) > CLIP_TIMEOUT:
+                    return clip.update(status='error', error=f'Muse quá {CLIP_TIMEOUT // 60} phút chưa xong, bấm Thử lại')
+                try:
+                    if clip.get('muse_job'):
+                        r = await c.get(f"/admin/generate/job/{clip['muse_job']}")
+                        if r.status_code == 404:
+                            clip['muse_job'] = None  # Node đã quên job: theo task
+                            continue
+                        d = r.json()
+                        if d.get('status') == 'done':
+                            return finish(clip, clip_file(d.get('result')))
+                        if d.get('status') == 'error':
+                            return clip.update(status='error', error=f"Muse lỗi: {d.get('error') or 'không rõ'}")
+                        progress = (d.get('progress'), d.get('progress_text'))
+                    else:
+                        t = await find_task(c, row, clip.get('started') or 0)
+                        if t is None:
+                            return clip.update(status='error', error=LOST)
+                        if t.get('status') == 'succeeded':
+                            return finish(clip, clip_file(t.get('result')))
+                        if t.get('status') == 'failed':
+                            return clip.update(status='error', error=f"Muse lỗi: {t.get('error') or 'không rõ'}")
+                        progress = (t.get('progress'), t.get('progress_text'))
+                    fails = 0
+                    if progress != (clip.get('progress'), clip.get('progress_text')):
+                        clip['progress'], clip['progress_text'] = progress
+                        tick(job, clip)
+                except (httpx.HTTPError, ValueError) as exc:
+                    fails += 1
+                    if fails >= NODE_FAILS:
+                        return clip.update(status='error', error=f'Không gọi được Node ở {IG.MUSE_URL}: {exc}')
+                await asyncio.sleep(POLL)
+
+    async def validate(job: dict, clip: dict):
+        """Clip "done": file phải xem được, đủ dài, không trùng md5 clip khác của job; hỏng thì lỗi (không tự thử)."""
+        got = await asyncio.to_thread(inspect_clip, await media_dir() / clip['file'], job['clip_sec'])
+        clip.update(width=got['width'], height=got['height'], md5=got['md5'], dur=got['dur'])
+        same = [c['k'] for c in job['clips'] if c is not clip and c.get('md5') and c['md5'] == got['md5']]
+        why = got['why'] or (f"trùng hệt clip {', '.join(map(str, same))}" if same else '')
+        if why:
+            clip.update(status='error', error=BAD_FILE, error_detail=why)
+
+    async def run_clip(job: dict, clip: dict):
+        resumed = clip['status'] == 'running'  # khởi động lại: clip đã gửi Muse, chỉ theo dõi tiếp (không gửi lại)
+        acc = await SLOTS.acquire(clip.get('account') if resumed else None)
+        try:
+            if clip['status'] not in ('queued', 'running'):  # bị đổi trong lúc chờ (xoá job, …)
+                return
+            if not resumed:
+                await SLOTS.wait_turn()
+                if clip['status'] != 'queued':
+                    return
+                master = local_image(data, job['master']['path'], 'Ảnh gốc')
+                mime = 'image/png' if master.suffix.lower() == '.png' else \
+                    'image/webp' if master.suffix.lower() == '.webp' else 'image/jpeg'
+                # Muse đặt tên video theo tên ảnh nhân vật: mỗi clip một tên riêng, kẻo clip chạy song song ghi đè nhau
+                body = {'mode': 'video', 'prompt': muse_prompt(job, clip), 'duration': f"{job['clip_sec']}s",
+                        'aspectRatio': ASPECT, 'audioMode': 'off', 'museStitch': False, 'async': True,
+                        'rowId': clip['row'], **({'accountId': acc} if acc else {}),
+                        'characterImage': {'b64': base64.b64encode(master.read_bytes()).decode(), 'mime': mime,
+                                           'name': f"khoe-do-{job['id']}-c{clip['k']}-t{clip['tries']}{master.suffix.lower()}"}}
+                clip.update(status='running', started=time.time(), progress=0, progress_text='Đang gửi Muse',
+                            account=acc or None)
+                save(job, f"Clip {clip['k']}: gửi Muse" + (f' (tài khoản {acc})' if acc else ''))
+                async with node() as c:
+                    r = await c.post('/admin/generate', json=body)
+                    d = r.json() if r.headers.get('content-type', '').startswith('application/json') else {}
+                if r.status_code != 200 or not d.get('jobId'):
+                    clip.update(status='error', error=f"Muse không nhận lệnh: {d.get('error') or f'HTTP {r.status_code}'}")
+                    return
+                clip['muse_job'] = d['jobId']
+                save(job)
+            await follow(job, clip)
+            if clip['status'] == 'done':
+                await validate(job, clip)
+        except Exception as exc:  # noqa: BLE001
+            traceback.print_exc()
+            clip.update(status='error', error=f'Lỗi tạo clip: {exc}')
+        finally:
+            await SLOTS.release(acc)
+            if clip['status'] == 'error' and 'failed to fetch' in str(clip.get('error')).lower():
+                clip['error'] = FETCH_FAILED  # chạy thật 31/10: tab cùng tài khoản tải lại giữa lúc tải video
+            if clip['status'] == 'done':
+                save(job, f"Clip {clip['k']} xong: {clip['file']}")
+            elif clip['status'] == 'error':
+                save(job, f"Clip {clip['k']} lỗi: {clip['error']}"
+                     + (f" ({clip['error_detail']})" if clip.get('error_detail') else ''))
+
+    # ── ghép ──
+
+    def clip_files(job: dict) -> list[str]:
+        return [c.get('file') or '' for c in job['clips']]
+
+    def wants_assemble(job: dict) -> bool:
+        return all(c['status'] == 'done' and c.get('file') for c in job['clips']) and \
+            job['assemble'].get('clips') != clip_files(job)
+
+    async def assemble(job: dict):
+        a = job['assemble']
+        if a.get('edit_id') or a.get('file'):  # lần ghép trước giữ lại, bản dựng + file cũ không xoá
+            a.setdefault('history', []).append({k: a.get(k) for k in ('edit_id', 'render_job', 'file', 'url', 'export',
+                                                                       'finished')})
+        a.update(status='editing', clips=clip_files(job), edit_id=None, render_job=None, file=None, url=None,
+                 export=None, error=None, progress=0)
+        save(job, 'Đủ clip, đang ghép trong Hậu kỳ')
+        try:
+            media = await media_dir()
+            srcs = []
+            for c in job['clips']:
+                path = media / c['file']
+                if not path.is_file():
+                    raise RuntimeError(f"không thấy clip {c['k']} trong Thư viện: {c['file']}")
+                if await asyncio.to_thread(has_audio, path):  # Q10: tắt tiếng gốc (bản cắt câm, file gốc giữ nguyên)
+                    silent = folder(job['id']) / 'silent' / f"c{c['k']}-{path.name}"
+                    silent.parent.mkdir(exist_ok=True)
+                    if not silent.is_file():
+                        await asyncio.to_thread(subprocess.run, ['ffmpeg', '-v', 'error', '-y', '-i', str(path),
+                                                                 '-map', '0:v:0', '-c:v', 'copy', '-an', str(silent)],
+                                                check=True, capture_output=True)
+                    path = silent
+                srcs.append(str(path))
+            edit = edits.create_edit([{'src': s} for s in srcs], {
+                'name': f"Khoe đồ · {time.strftime('%H:%M')}", 'title': f"Khoe đồ · {time.strftime('%H:%M %d/%m')}",
+                'source': 'showcase', 'job': job['id']}, analyze=False)  # clip im lặng: khỏi chạy Whisper
+            for c, ec in zip(job['clips'], edit['clips']):
+                c['dur'] = ec['dur']  # độ dài thật đo bằng ffprobe
+            ops = [{'op': 'join.set', 'index': i, 'type': t, **({'dur': JOIN_DUR[t]} if JOIN_DUR.get(t) else {})}
+                   for i, t in enumerate(join_types(job['join'], len(srcs) - 1))]
+            edit = edits.apply_ops(edit['id'], ops, by='showcase') if ops else edit
+            if edit['audio'].get('music') or edit.get('sounds'):
+                raise RuntimeError('bản dựng có nhạc / âm thanh ngoài ý muốn')
+            a.update(edit_id=edit['id'], status='waiting')
+            save(job, 'Đang chờ lượt ghép')
+            rj, task = edits.start_render(edit['id'], 'final')
+            a['render_job'] = rj['id']
+            while not task.done():
+                st = 'rendering' if rj.get('status') == 'running' else 'waiting'
+                prog = rj.get('progress', 0)
+                if st != a['status']:
+                    a.update(status=st, progress=prog, stage=rj.get('stage'))
+                    save(job, 'Đang ghép (render bản cuối 1080×1920)' if st == 'rendering' else '')
+                elif prog != a.get('progress'):
+                    a.update(progress=prog, stage=rj.get('stage'))
+                    tick_assemble(job)
+                await asyncio.wait({task}, timeout=1)
+            if rj.get('status') != 'done':
+                raise RuntimeError(f"render lỗi: {rj.get('error') or rj.get('status')}")
+            final = data / rj['file'].removeprefix('/files/')
+            name = f'khoe-do-{stamp()}.mp4'
+            async with node() as c:
+                r = await c.post('/admin/media/upload', params={'name': name}, content=final.read_bytes(),
+                                 headers={'content-type': 'video/mp4'}, timeout=600)
+                saved = r.json() if r.headers.get('content-type', '').startswith('application/json') else {}
+            if r.status_code != 200 or not saved.get('name'):
+                err = saved.get('error')
+                err = err.get('message') if isinstance(err, dict) else err
+                raise RuntimeError(f"không chép được vào Thư viện: {err or f'HTTP {r.status_code}'}")
+            a.update(status='done', export=rj['file'], file=saved['name'],
+                     url=saved.get('url') or f"/v1/media/{saved['name']}", progress=1.0, finished=time.time(),
+                     duration=round(await asyncio.to_thread(probe, final), 3))
+            save(job, f"Đã ghép xong, lưu vào Thư viện: {saved['name']}")
+        except Exception as exc:  # noqa: BLE001
+            traceback.print_exc()
+            a.update(status='error', error=f'Ghép lỗi: {exc}')
+            save(job, a['error'])
+
+    def tick_assemble(job: dict):
+        job['updated'] = time.time()
+        if folder(job['id']).is_dir():
+            write_json(folder(job['id']) / 'job.json', job)
+            log_of(job['id']).emit('assemble', {'type': 'assemble', 'job': job})
+
+    async def pump(jid: str, force: bool = False):
+        """Bộ chạy của job: chạy các clip đang chờ / đang chạy (song song theo SLOTS), đủ clip thì ghép."""
+        job = jobs[jid]
+        running: dict[int, asyncio.Task] = {}
+        while True:
+            for c in job['clips']:
+                if c['status'] in ('queued', 'running') and c['k'] not in running:
+                    running[c['k']] = asyncio.get_running_loop().create_task(run_clip(job, c))
+            if not running:
+                break
+            poke = pokes[jid] = asyncio.Event()  # kick(): clip mới xếp hàng trong lúc đang chạy
+            waiter = asyncio.get_running_loop().create_task(poke.wait())
+            done, _ = await asyncio.wait([*running.values(), waiter], return_when=asyncio.FIRST_COMPLETED)
+            waiter.cancel()
+            running = {k: t for k, t in running.items() if t not in done}
+        if force or wants_assemble(job):
+            if all(c['status'] == 'done' and c.get('file') for c in job['clips']):
+                await assemble(job)
+
+    def kick(jid: str, force: bool = False):
+        task = pumps.get(jid)
+        if task is not None and not task.done():
+            if force:
+                raise HTTPException(409, 'Job đang chạy, chờ xong rồi ghép lại')
+            if jid in pokes:
+                pokes[jid].set()  # bộ chạy đang chạy: nhặt clip mới xếp hàng ngay
+            return
+        task = pumps[jid] = asyncio.get_running_loop().create_task(pump(jid, force))
+        task.add_done_callback(lambda t: (pumps.pop(jid, None) if pumps.get(jid) is t else None,
+                                          (not t.cancelled() and t.exception()
+                                           and traceback.print_exception(t.exception()))))
+
+    async def resume():
+        """Khởi động FlowFit: job dở dang. Clip đang chạy theo dõi lại (mất job Node: tìm theo rowId); việc agy / vẽ
+        trong tiến trình cũ không còn: báo lỗi để bấm lại; ghép đang dở: ghép lại."""
+        load_all()
+        for jid, job in jobs.items():
+            changed = False
+            for part, label in (('check', 'kiểm ảnh'), ('master', 'tạo ảnh gốc'), ('motion', 'viết prompt')):
+                if (job.get(part) or {}).get('status') in ('running', 'writing', 'drawing'):
+                    job[part].update(status='error', error=f'FlowFit khởi động lại giữa lúc {label}, bấm lại')
+                    changed = True
+            if job['assemble'].get('status') in ('editing', 'waiting', 'rendering'):
+                job['assemble'].update(status='idle', clips=None)
+                changed = True
+            if changed:
+                save(job, 'FlowFit khởi động lại, nhận lại job')
+            if any(c['status'] in ('queued', 'running') for c in job['clips']) or wants_assemble(job):
+                kick(jid)
+
+    router.resume = resume
+
+    # ── routes ──
+
+    @router.get('/options')
+    async def options():
+        bgs = [{'id': b['id'], 'name': b['name']} for b in backgrounds()]
+        return {'templates': [{'id': k, 'name': v, **({'props': [{'id': p, 'name': n} for p, n in PROPS.items()]}
+                                                       if k == 'cam-may' else {})} for k, v in TEMPLATES.items()],
+                'default_template': 'cam-may', 'default_prop': 'phone',
+                'backgrounds': bgs, 'default_background': 'keep', 'pick_background': 'phong-ngu',
+                'joins': JOINS, 'default_join': 'fade',
+                'engines': [{'id': k, 'name': v} for k, v in ENGINES.items()], 'default_engine': 'agy',
+                'props': [{'id': p, 'name': n} for p, n in PROPS.items()],
+                'limits': {'clip_min': LIMITS['clip_sec']['min'], 'clip_max': LIMITS['clip_sec']['max'],
+                           'clip_default': LIMITS['clip_sec']['default'], 'clips_min': LIMITS['clips']['min'],
+                           'clips_max': LIMITS['clips']['max'], 'total_min': LIMITS['total']['min'],
+                           'total_max': LIMITS['total']['max'], 'total_default': LIMITS['total']['default']}}
+
+    @router.post('/jobs')
+    async def create(body: JobIn):
+        ins = body.inputs
+        check_inputs(data, ins, body.background)
+        jid = uuid.uuid4().hex[:10]
+        n = clip_count(body.total, body.clip_sec)
+        job = {'id': jid, 'created': time.time(), 'updated': time.time(), 'status': 'draft',
+               'template': body.template, 'prop': body.prop or 'phone',
+               'inputs': {'dressed': ins.dressed, 'person': ins.person, 'outfits': list(ins.outfits)},
+               'background': {'id': body.background.id, 'ref': body.background.ref if body.background.id == 'ref' else None},
+               'total': body.total, 'clip_sec': body.clip_sec, 'join': body.join, 'engine': body.engine,
+               'check': {'status': 'idle', 'ok': None, 'reason': '', 'raw': None},
+               'decision': None,
+               'master': {'status': 'idle', 'engine': body.engine, 'prompt': '', 'path': None, 'error': None},
+               'motion': {'status': 'idle', 'k': None, 'error': None},
+               'clips': [new_clip(jid, k) for k in range(1, n + 1)],
+               'assemble': {'status': 'idle', 'edit_id': None, 'render_job': None, 'file': None, 'url': None,
+                            'export': None, 'error': None, 'clips': None, 'history': []},
+               'log': []}
+        apply_decision(job)
+        folder(jid).mkdir(parents=True)
+        jobs[jid] = job
+        save(job, f"Tạo job: {TEMPLATES[body.template]}, {n} clip × {body.clip_sec} giây")
+        return {'job': job}
+
+    def apply_options(job: dict, body: Optional[OptionsIn]):
+        """Cập nhật job theo tùy chọn UI gửi kèm. Đổi ảnh / mẫu / bối cảnh: kiểm khớp mẫu lại từ đầu.
+        Đổi tổng / mỗi clip: số clip đổi theo (giữ clip cũ trong số mới), không được khi clip đang chạy."""
+        if body is None:
+            return
+        f = body.model_dump(exclude_unset=True, exclude_none=True)
+        if not f:
+            return
+        ins = InputsIn(**f['inputs']) if 'inputs' in f else InputsIn(**job['inputs'])
+        bg = BackgroundIn(**f['background']) if 'background' in f else BackgroundIn(**job['background'])
+        if 'inputs' in f or 'background' in f:
+            check_inputs(data, ins, bg)
+        before = (job['inputs'], job['template'], job['prop'], job['background'])
+        job['inputs'] = {'dressed': ins.dressed, 'person': ins.person, 'outfits': list(ins.outfits)}
+        job['background'] = {'id': bg.id, 'ref': bg.ref if bg.id == 'ref' else None}
+        for k in ('template', 'prop', 'join', 'engine'):
+            if k in f:
+                job[k] = f[k]
+        if 'engine' in f and job['master']['status'] in ('idle', 'error'):
+            job['master']['engine'] = f['engine']
+        if before != (job['inputs'], job['template'], job['prop'], job['background']):
+            job['check'] = {'status': 'idle', 'ok': None, 'reason': '', 'raw': None}
+            if job['master']['status'] == 'skipped':
+                job['master'].update(status='idle', path=None, source=None)
+        total, sec = f.get('total', job['total']), f.get('clip_sec', job['clip_sec'])
+        n = clip_count(total, sec)
+        if n != len(job['clips']) or sec != job['clip_sec']:
+            if any(c['status'] in ('queued', 'running') for c in job['clips']):
+                raise HTTPException(409, 'Clip đang chạy, chưa đổi được thời lượng')
+            job['clips'] = job['clips'][:n] + [new_clip(job['id'], k) for k in range(len(job['clips']) + 1, n + 1)]
+        job['total'], job['clip_sec'] = total, sec
+        apply_decision(job)
+
+    @router.get('/jobs')
+    async def list_jobs():
+        load_all()
+        return {'jobs': sorted(jobs.values(), key=lambda j: j.get('created', 0), reverse=True)[:50]}
+
+    @router.get('/jobs/{jid}')
+    async def show(jid: str):
+        return {'job': get(jid)}
+
+    @router.get('/jobs/{jid}/stream')
+    async def stream(jid: str, last_event_id: Optional[str] = Header(None)):
+        get(jid)
+        after = int(last_event_id) if last_event_id and last_event_id.isdigit() else 0
+        return StreamingResponse(log_of(jid).stream(after), media_type='text/event-stream',
+                                 headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
+    @router.post('/jobs/{jid}/check')
+    async def check(jid: str, body: Optional[OptionsIn] = None):
+        job = get(jid)
+        busy(job, 'check')
+        apply_options(job, body)
+        if two_images(job) or job['background']['id'] != 'keep':  # bảng quyết định: không cần xem ảnh
+            apply_decision(job)
+            save(job, job['decision']['reason'])
+            return {'job': job}
+        job['check'] = {'status': 'running', 'ok': None, 'reason': 'AI đang xem ảnh', 'raw': None}
+        save(job, 'AI đang kiểm ảnh có khớp mẫu không')
+        background(jid, run_check(job))
+        return {'job': job}
+
+    @router.post('/jobs/{jid}/master/prompt')
+    async def master_prompt(jid: str, body: Optional[OptionsIn] = None):
+        job = get(jid)
+        busy(job, 'master')
+        apply_options(job, body)
+        job['master'].update(status='writing', error=None)
+        save(job, 'AI đang viết prompt ảnh gốc')
+        background(jid, run_master_prompt(job))
+        return {'job': job}
+
+    @router.post('/jobs/{jid}/master')
+    async def master_draw(jid: str, body: MasterIn):
+        job = get(jid)
+        busy(job, 'master')
+        prompt = (body.prompt if body.prompt is not None else job['master'].get('prompt') or '').strip()
+        if not prompt:
+            raise HTTPException(422, 'Chưa có prompt ảnh gốc: bấm AI viết prompt hoặc tự gõ')
+        engine = body.engine or job['master'].get('engine') or 'agy'
+        job['master'].update(status='drawing', engine=engine, prompt=prompt, error=None)
+        save(job, f'Đang tạo ảnh gốc bằng {ENGINES[engine]}')
+        background(jid, run_draw(job, engine, prompt))
+        return {'job': job}
+
+    @router.put('/jobs/{jid}/master')
+    async def master_use(jid: str, body: MasterPathIn):
+        job = get(jid)
+        busy(job, 'master')
+        local_image(data, body.path, 'Ảnh gốc')
+        job['master'].update(status='done', path=body.path, error=None, source='manual')
+        save(job, 'Đã đổi ảnh gốc')
+        return {'job': job}
+
+    @router.put('/jobs/{jid}/master/prompt')
+    async def master_prompt_edit(jid: str, body: PromptIn):
+        job = get(jid)
+        job['master']['prompt'] = (body.prompt or '').strip()
+        save(job)
+        return {'job': job}
+
+    @router.post('/jobs/{jid}/motion')
+    async def motion(jid: str, body: Optional[MotionIn] = None):
+        job = get(jid)
+        k = body.k if body else None
+        if k is not None and not 1 <= k <= len(job['clips']):
+            raise HTTPException(422, f'Không có clip {k}')
+        if not job['master'].get('path') or job['master']['status'] not in ('done', 'skipped'):
+            raise HTTPException(422, 'Chưa có ảnh gốc: tạo hoặc chọn ảnh gốc trước')
+        if job['motion']['status'] == 'writing':
+            raise HTTPException(409, 'Đang viết prompt, chờ xong rồi bấm lại')
+        apply_options(job, body)
+        job['motion'].update(status='writing', k=k, error=None)
+        save(job, f'AI đang viết lại prompt clip {k}' if k else 'AI đang phân tích chuyển động')
+        background(jid, run_motion(job, k))
+        return {'job': job}
+
+    @router.put('/jobs/{jid}/clips/{k}')
+    async def clip_edit(jid: str, k: int, body: ClipEditIn):
+        job = get(jid)
+        if not 1 <= k <= len(job['clips']):
+            raise HTTPException(404, f'Không có clip {k}')
+        job['clips'][k - 1]['prompt'] = body.prompt.strip()
+        save(job)
+        return {'job': job}
+
+    @router.post('/jobs/{jid}/clips')
+    async def clips(jid: str, body: Optional[ClipsIn] = None):
+        """Tạo clip: không có k = mọi clip chưa xong (Tạo tất cả, cũng là bước duyệt Q5); có k = Tạo / Thử lại clip k."""
+        job = get(jid)
+        k = body.k if body else None
+        if not job['master'].get('path') or job['master']['status'] not in ('done', 'skipped'):
+            raise HTTPException(422, 'Chưa có ảnh gốc')
+        if k is not None:
+            if not 1 <= k <= len(job['clips']):
+                raise HTTPException(404, f'Không có clip {k}')
+            todo = [job['clips'][k - 1]]
+            if todo[0]['status'] in ('queued', 'running'):
+                raise HTTPException(409, f'Clip {k} đang chạy')
+        else:
+            todo = [c for c in job['clips'] if c['status'] in ('idle', 'error')]
+        if missing := [c['k'] for c in todo if not c['prompt'].strip()]:
+            raise HTTPException(422, f"Clip {', '.join(map(str, missing))} chưa có prompt")
+        for c in todo:
+            c.update(status='queued', muse_job=None, account=None, width=None, height=None, md5=None, error_detail=None,
+                     file=None, url=None, error=None, progress=0, progress_text='',
+                     started=None, finished=None, dur=None, tries=c['tries'] + 1)
+        if todo:
+            save(job, f"Xếp hàng {len(todo)} clip cho Muse")
+            kick(jid)
+        return {'job': job}
+
+    @router.post('/jobs/{jid}/assemble')
+    async def assemble_again(jid: str):
+        job = get(jid)
+        if not all(c['status'] == 'done' and c.get('file') for c in job['clips']):
+            raise HTTPException(422, 'Chưa đủ clip để ghép')
+        if job['assemble']['status'] in ('editing', 'waiting', 'rendering'):
+            raise HTTPException(409, 'Đang ghép')
+        kick(jid, force=True)
+        return {'job': job}
+
+    @router.delete('/jobs/{jid}')
+    async def delete(jid: str):
+        """Xoá job (thư mục showcase/<id>); video trong Thư viện, ảnh trong Kho, bản dựng Hậu kỳ giữ nguyên."""
+        get(jid)
+        for t in [pumps.pop(jid, None), *work.pop(jid, set())]:
+            if t is not None and not t.done():
+                t.cancel()
+        shutil.rmtree(folder(jid), ignore_errors=True)
+        jobs.pop(jid, None)
+        logs.pop(jid, None)
+        return {'ok': True}
+
+    return router
+
+
+def probe(path: Path) -> float:
+    out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', str(path)],
+                         capture_output=True, text=True).stdout.strip()
+    try:
+        return float(out)
+    except ValueError:
+        return 0.0

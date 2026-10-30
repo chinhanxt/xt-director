@@ -540,8 +540,8 @@ def create_router(data: Path, assemble: Callable, probe: Callable, rel: Callable
         fit_frame(final, round(post_hf.W * scale), round(post_hf.H * scale))
         return final
 
-    post_edit.register(router, data, lock, source, probe, rel, render_edit,
-                       lambda edit, sources, dst: preview_audio(edit, sources, dst, probe))
+    router.edits = post_edit.register(router, data, lock, source, probe, rel, render_edit,  # #214: hàm bản dựng cho showcase
+                                      lambda edit, sources, dst: preview_audio(edit, sources, dst, probe))
 
     @router.post('/render')
     async def start(req: RenderIn):

@@ -28,6 +28,7 @@ import time
 import traceback
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Annotated, Any, Callable, Literal, Optional, Union
 
 from fastapi import APIRouter, Header, HTTPException
@@ -1415,11 +1416,12 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
             op = op.model_copy(update={'kind': 'video' if path.suffix.lower() in VIDEO_EXT else 'image'})
         return op
 
-    @router.post('/edits')
-    async def create(req: EditIn):
-        edit = Edit(id=uuid.uuid4().hex[:10], meta=req.meta)
+    def create_edit(clips: list[dict], meta: dict, analyze: bool = True) -> dict:
+        """Tạo bản dựng (như POST /edits) cho code Python gọi thẳng (#214 Khoe đồ nhanh). clips: [{src, in?, out?}].
+        analyze=False: không chạy Whisper ở nền (clip im lặng, khỏi chiếm khoá việc nặng). Lỗi clip: HTTPException 422."""
+        edit = Edit(id=uuid.uuid4().hex[:10], meta=meta)
         try:
-            for c in req.clips:
+            for c in (ClipIn.model_validate(x) for x in clips):
                 edit = apply(edit, measured(ClipAdd(op='clip.add', src=c.src, in_=c.in_, out=c.out), edit))
         except OpError as exc:
             raise HTTPException(422, str(exc))
@@ -1428,9 +1430,17 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         write_json(f / 'base.json', dump(edit))
         write_json(f / 'edit.json', dump(edit))
         (f / 'ops.jsonl').touch()
-        if edit.clips:
+        if edit.clips and analyze:
             auto_analyze(edit.id)
         return dump(edit)
+
+    def apply_ops(edit_id: str, ops: list[dict], by: str = 'showcase', group: str = '') -> dict:
+        """Áp thao tác (như POST /edits/{id}/ops) từ Python (#214). Thao tác sai: OpError, không áp nửa vời."""
+        return commit(edit_id, plan(edit_id, [OP.validate_python(o) for o in ops], group), by, group=group)
+
+    @router.post('/edits')
+    async def create(req: EditIn):
+        return create_edit([c.model_dump(by_alias=True) for c in req.clips], req.meta)
 
     @router.get('/edits/{edit_id}')
     async def show(edit_id: str):
@@ -1791,3 +1801,5 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                                                        commit=commit, start_render=start_render,
                                                        start_analyze=start_analyze, analysed=analysed, data=data,
                                                        source=source))
+    # #214: Khoe đồ nhanh dựng bản ghép bằng chính các hàm này (không qua HTTP)
+    return SimpleNamespace(create_edit=create_edit, apply_ops=apply_ops, start_render=start_render, load=load)
