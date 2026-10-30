@@ -179,3 +179,14 @@ def test_worker_rejects_empty_username_outside_login(tmp_path):
                           'profile': str(tmp_path)})
     result = subprocess.run(['node', str(worker)], input=payload + '\n', capture_output=True, text=True, timeout=30)
     assert json.loads(result.stdout.strip().splitlines()[-1])['status'] == 'failed'
+
+
+def test_forget_drops_export_with_same_sha_from_list(tmp_path):
+    """#203: xoá video khỏi Thư viện thì bản Xuất cùng sha256 không còn trong danh sách Đăng bài (file video giữ)."""
+    data = tmp_path / 'data'
+    video, _ = exported(data)
+    sha = json.loads((video.parent / 'receipt.json').read_text())['sha256']
+    assert len(export_receipt.exports(data)) == 1
+    assert export_receipt.forget(data, 'f' * 64) == 0
+    assert export_receipt.forget(data, sha) == 1
+    assert export_receipt.exports(data) == [] and video.is_file()

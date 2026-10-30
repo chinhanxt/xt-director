@@ -179,7 +179,7 @@ class Publishing:
             ('/jobs', self.jobs, ['GET']), ('/jobs', self.create, ['POST']),
             ('/jobs/{id}', self.get, ['GET']), ('/jobs/{id}/cancel', self.cancel, ['POST']),
             ('/jobs/{id}/video', self.video, ['GET']), ('/jobs/{id}/cover', self.cover, ['GET']),
-            ('/jobs/{id}/retry', self.retry, ['POST']), ('/exports', self.exports, ['GET']),
+            ('/jobs/{id}/retry', self.retry, ['POST']), ('/exports', self.exports, ['GET']), ('/exports/forget', self.forget_export, ['POST']),
             ('/settings', self.settings, ['POST']),
             ('/jobs/{id}/reconcile', self.reconcile, ['POST'])]:
             self.router.add_api_route(path, handler, methods=methods)
@@ -213,6 +213,13 @@ class Publishing:
 
     async def exports(self):
         return {'exports': await asyncio.to_thread(self.list_exports)}
+
+    async def forget_export(self, body: dict):
+        import export_receipt
+        sha = str((body or {}).get('sha256') or '')
+        if not re.fullmatch(r'[0-9a-f]{64}', sha):
+            raise HTTPException(422, 'sha256 không hợp lệ')
+        return {'forgot': await asyncio.to_thread(export_receipt.forget, self.data, sha)}
 
     async def settings(self, body: SettingsIn):
         tmp = self.settings_file.with_suffix('.tmp')

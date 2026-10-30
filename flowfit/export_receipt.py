@@ -135,3 +135,15 @@ def exports(data: Path) -> list[dict]:
                       'size': video.stat().st_size,
                       'cover': f'/files/{rel.as_posix()}/{COVER}' if has_cover else None})
     return sorted(found, key=lambda e: e.get('exported_at') or 0, reverse=True)
+
+
+def forget(data: Path, sha: str) -> int:
+    """Thư viện xoá video (#203): bỏ biên nhận Xuất có cùng sha256 để Đăng bài không còn liệt kê. Giữ file video."""
+    n = 0
+    for receipt_file in (Path(data) / 'post').glob('*/render-*/' + RECEIPT):
+        if receipt_file.is_symlink():
+            continue
+        if _read(receipt_file).get('sha256') == sha:
+            receipt_file.unlink(missing_ok=True)
+            n += 1
+    return n

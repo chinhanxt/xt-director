@@ -786,7 +786,14 @@ class MuseServer {
       const name = path.basename(decodeURIComponent(mediaDeleteMatch[1]));
       const p = path.join(this.store.mediaDir, name);
       if (fs.existsSync(p)) {
+        // #203: video Xuất Hậu kỳ đã xoá khỏi Thư viện thì Đăng bài cũng thôi liệt kê (bỏ biên nhận cùng sha256)
+        let sha = "";
+        try { sha = crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex"); } catch (_) {}
         fs.unlinkSync(p);
+        const ff = this.flowfit && this.flowfit.status();
+        if (sha && ff && ff.running) {
+          await this._flowfitJson(ff.port, "POST", "/api/publishing/exports/forget", { sha256: sha }).catch(() => {});
+        }
         return this._sendJson(res, 200, { ok: true });
       }
       return this._sendJson(res, 404, { ok: false, error: "File not found" });
