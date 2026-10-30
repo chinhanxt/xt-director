@@ -30,7 +30,7 @@
       var root = document.getElementById("xsparkle");
       var host = root && root.closest("[data-composition-id]");
       if (!host) throw new Error("fx-sparkle: không thấy composition host");
-      var D = Number(host.getAttribute("data-duration")) || 2;
+      var D = Number(host.getAttribute("data-duration") || host.getAttribute("data-hf-authored-duration")) || 2;
       var tl = gsap.timeline({ paused: true });
       tl.to({}, { duration: D, ease: "none" }, 0);
       var st = root.querySelectorAll(".st");

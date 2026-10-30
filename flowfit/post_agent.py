@@ -578,7 +578,7 @@ def register(router: APIRouter, root: Path, h: Hooks, library: Optional[Path] = 
             log.emit('step', {'text': f'Dò {thing} trên cả video ({len(times)} khung)…'})
             grid = await asyncio.to_thread(grid_at, edit, times, h.source, h.folder(edit_id))
             cells = await locate_grid(grid, thing, len(times), BBOX_MODEL)
-            return await asyncio.to_thread(placement.track, cells, len(times), dur, block,
+            return await asyncio.to_thread(placement.tracks, cells, len(times), dur, block,
                                            lambda a, b: scene_cut(edit, a, b, h.source))
 
         # #174: bbox luôn qua model nhẹ có phiên viewer mở sẵn (model chat nặng hơn: mở phiên lạnh + nghĩ lâu, đo 30/10)

@@ -25,7 +25,7 @@
       var root = document.getElementById("xprogress");
       var host = root && root.closest("[data-composition-id]");
       if (!host) throw new Error("fx-progress: không thấy composition host");
-      var D = Number(host.getAttribute("data-duration")) || 5;
+      var D = Number(host.getAttribute("data-duration") || host.getAttribute("data-hf-authored-duration")) || 5;
       var tl = gsap.timeline({ paused: true });
       tl.to({}, { duration: D, ease: "none" }, 0);
       tl.fromTo("#xprogress", { opacity: 0 }, { opacity: 1, duration: 0.2 }, 0);

@@ -24,7 +24,7 @@
       var root = document.getElementById("xarrow");
       var host = root && root.closest("[data-composition-id]");
       if (!host) throw new Error("fx-arrow: không thấy composition host");
-      var D = Number(host.getAttribute("data-duration")) || 3;
+      var D = Number(host.getAttribute("data-duration") || host.getAttribute("data-hf-authored-duration")) || 3;
       var tl = gsap.timeline({ paused: true });
       tl.to({}, { duration: D, ease: "none" }, 0);
       tl.to("#xarrow .s", { strokeDashoffset: 0, duration: 0.45, ease: "power2.out" }, 0);

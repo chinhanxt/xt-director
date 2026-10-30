@@ -25,7 +25,7 @@
       var root = document.getElementById("xspotlight");
       var host = root && root.closest("[data-composition-id]");
       if (!host) throw new Error("fx-spotlight: không thấy composition host");
-      var D = Number(host.getAttribute("data-duration")) || 3;
+      var D = Number(host.getAttribute("data-duration") || host.getAttribute("data-hf-authored-duration")) || 3;
       var tl = gsap.timeline({ paused: true });
       tl.to({}, { duration: D, ease: "none" }, 0);
       tl.fromTo("#xspotlight", { opacity: 0 }, { opacity: 1, duration: Math.min(0.4, D / 4), ease: "power1.out" }, 0);
