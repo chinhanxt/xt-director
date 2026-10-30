@@ -2095,6 +2095,8 @@ curl ${baseUrlV1}/videos \\
     $("#btnLoadAndRunBulk")?.addEventListener("click", async () => {
       // Chế độ Đạo diễn AI: "Chạy các luồng" chạy storyboard (như nút "4 Chạy"), không tạo luồng từ Prompt cố định
       const dir = window.DirectorView;
+      // Khoe đồ nhanh (#215): không tạo / chạy luồng cũ, dùng nút Tạo tất cả của chế độ này
+      if (dir && dir.state.mode === "showcase") return showToast("Chế độ Khoe đồ nhanh: dùng nút Tạo tất cả ở cột trái.", true);
       if (dir && dir.state.mode === "director") {
         if (!dir.state.sb) return showToast("Chế độ Đạo diễn AI: bấm Viết storyboard trước, rồi Chạy.", true);
         return dir.runStoryboard();
