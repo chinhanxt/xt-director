@@ -569,3 +569,61 @@ def test_single_frame_asks_light_model_for_box_2d_and_maps_it(server, fakes, mon
     assert f['box']['x'] + f['box']['w'] / 2 <= 1 and f['box']['y'] + f['box']['h'] / 2 <= 1
     assert placement.frame_bbox({'found': False}) is None
     assert placement.valid_bbox({'found': True, 'box_2d': [500, 0, 400, 100]})
+
+
+# --- #182: vòng khoanh theo keys trên clip thật ---
+
+def test_block_compositions_read_duration_the_preview_runtime_renamed():
+    """#182: runtime xem trước đổi data-duration của host thành data-hf-authored-duration trước khi chạy script khối;
+    khối đọc cả hai, không thì vòng khoanh dài hơn mặc định (3 s) mờ hẳn giữa chừng trên xem trước."""
+    for p in sorted((post_hf.HF / 'compositions').glob('*.html')):
+        src = p.read_text()
+        if 'getAttribute("data-duration")' in src:
+            assert 'getAttribute("data-hf-authored-duration")' in src, p.name
+
+
+def test_grid_drops_cells_whose_box_is_near_the_whole_frame_or_tiny():
+    """#182: ô model trả box gần cả khung (w hoặc h > 0,9) hoặc vật quá nhỏ: bỏ, không khoanh cả khung."""
+    n = 4  # 4 cột × 1 hàng: box_2d x theo cột, y = cả ô
+    cells = placement.grid_cells([{'cell': 1, 'box_2d': [300, 50, 600, 200]},  # ô 1: vừa
+                                  {'cell': 2, 'box_2d': [0, 252, 1000, 498]},  # ô 2: gần cả khung
+                                  {'cell': 3, 'box_2d': [100, 510, 700, 740]},  # ô 3: rộng 0,92
+                                  {'cell': 4, 'box_2d': [500, 800, 510, 803]}], n)  # ô 4: quá nhỏ
+    assert [c['cell'] for c in cells] == [1], cells
+
+
+def test_track_splits_into_segments_where_the_object_is_missing():
+    """#182: đoạn ô không có vật thì vòng ẩn: mỗi đoạn ô liền nhau có vật (≥ 2 ô, hoặc đoạn dài nhất) là một hiệu ứng."""
+    c = lambda k, x: {'cell': k, 'x0': x, 'y0': 0.5, 'x1': x + 0.2, 'y1': 0.7}  # noqa: E731
+    segs = placement.tracks([c(1, 0.5), c(2, 0.5), c(3, 0.5), c(6, 0.2), c(7, 0.2), c(9, 0.6)], 10, 15.0, 'fx-circle')
+    assert [(t0, t1) for t0, t1, _, _ in segs] == [(0.0, 4.5), (7.5, 10.5)]  # ô 9 lẻ một mình: bỏ
+    assert segs[1][2]['x'] == segs[1][3][0]['box']['x'] and abs(segs[1][2]['x'] - 0.3) < 0.01
+    assert placement.tracks([], 10, 15.0, 'fx-circle') == []
+    assert [(t0, t1) for t0, t1, _, _ in placement.tracks([c(4, 0.5)], 10, 15.0, 'fx-circle')] == [(4.5, 6.0)]
+
+
+def test_plan_adds_one_circle_per_segment():
+    import asyncio
+    e = post_edit.Edit.model_validate({'id': '0123456789'})
+    segs = [(0.0, 4.5, kbox(0.6, 0.6), [{'t': 0.0, 'box': kbox(0.6, 0.6)}]),
+            (7.5, 10.5, kbox(0.3, 0.6), [{'t': 7.5, 'box': kbox(0.3, 0.6)}])]
+
+    async def scan(thing, block):
+        return segs
+
+    ops, say = asyncio.run(placement.plan(e, 'khoanh tròn vào bikini', 0, None, None, scan))
+    assert [(o['op'], o['t0'], o['t1'], o['box']['x']) for o in ops] == [('fx.add', 0.0, 4.5, 0.6), ('fx.add', 7.5, 10.5, 0.3)]
+    assert say == 'Đã khoanh bikini ở 0,0–4,5 s, 7,5–10,5 s.', say
+
+
+def test_circle_box_keeps_a_sane_aspect_around_tall_or_wide_objects():
+    """#182: vòng khoanh quanh vật cao / dẹt: tỉ lệ co giãn dọc / ngang so với hình tự nhiên ≤ ASPECT (nới cạnh ngắn,
+    vật vẫn nằm trong box), không méo thành vệt dài."""
+    nat = post_hf.block_meta()['fx-circle']['box']
+    for bbox in ({'x0': 0.6, 'y0': 0.45, 'x1': 0.85, 'y1': 0.95}, {'x0': 0.1, 'y0': 0.5, 'x1': 0.9, 'y1': 0.56},
+                 {'x0': 0.4, 'y0': 0.1, 'x1': 0.48, 'y1': 0.6}):
+        b = placement.box_around('fx-circle', bbox)
+        sx, sy = b['w'] / nat['w'], b['h'] / nat['h']
+        assert 1 / placement.ASPECT - 0.01 <= sy / sx <= placement.ASPECT + 0.01, (bbox, b, sy / sx)
+        assert b['x'] - b['w'] / 2 <= bbox['x0'] + 1e-3 and b['x'] + b['w'] / 2 >= bbox['x1'] - 1e-3, (bbox, b)
+        assert b['y'] - b['h'] / 2 <= bbox['y0'] + 1e-3 and b['y'] + b['h'] / 2 >= bbox['y1'] - 1e-3, (bbox, b)

@@ -42,6 +42,8 @@ examples: dời chữ lên trên | khoanh tròn vào sản phẩm | mũi tên ch
 5. Đầu phát ở 0 / khung đó không thấy vật: dò cả video bằng một lưới khung (một lượt model nhẹ, `box_2d` trên toàn lưới).
    Vật đổi chỗ giữa các cảnh: `fx.add` kèm `keys: [{t, box, cut}]` (một key mỗi cảnh, `cut` = nhảy ở mốc cắt cảnh);
    giữa hai key cùng cảnh vòng trượt đều, qua chỗ nối clip thì nhảy. Box luôn nằm trong khung (kẹp mép).
+   Ô có box gần cả khung (rộng / cao > 0,85) hoặc vật quá nhỏ: bỏ. Mỗi đoạn ô liền nhau có vật là một `fx.add` riêng
+   (đoạn không có vật thì không có vòng); vòng khoanh co giãn dọc / ngang tối đa 2,5 lần so với hình gốc (nới cạnh ngắn).
 
 ## 4. Câu chỉ vị trí (không cần xem ảnh)
 

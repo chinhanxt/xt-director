@@ -28,7 +28,7 @@
       var root = document.getElementById("xsale-badge");
       var host = root && root.closest("[data-composition-id]");
       if (!host) throw new Error("fx-sale-badge: không thấy composition host");
-      var D = Number(host.getAttribute("data-duration")) || 3;
+      var D = Number(host.getAttribute("data-duration") || host.getAttribute("data-hf-authored-duration")) || 3;
       var tl = gsap.timeline({ paused: true });
       tl.to({}, { duration: D, ease: "none" }, 0);
       tl.fromTo("#xsale-badge .b", { opacity: 0, scale: 0.55, rotation: -30 }, { opacity: 1, scale: 1, rotation: -12, duration: 0.35, ease: "back.out(1.6)" }, 0);

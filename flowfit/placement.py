@@ -186,9 +186,12 @@ def object_ask(text: str) -> Optional[tuple[str, str]]:
 
 def in_frame(box: dict) -> dict:
     """#174: kẹp box trong khung (mép 0–1): cỡ tối đa cả khung, tâm dời vào để không tràn mép."""
-    w, h = min(box['w'], 1.0), min(box['h'], 1.0)
-    return {**box, 'x': r3(clamp(box['x'], w / 2, 1 - w / 2)), 'y': r3(clamp(box['y'], h / 2, 1 - h / 2)),
-            'w': r3(w), 'h': r3(h)}
+    w, h = r3(min(box['w'], 1.0)), r3(min(box['h'], 1.0))  # làm tròn trước: tâm kẹp theo đúng cỡ đã lưu
+    return {**box, 'x': clamp(r3(box['x']), w / 2, 1 - w / 2), 'y': clamp(r3(box['y']), h / 2, 1 - h / 2),
+            'w': w, 'h': h}
+
+
+ASPECT = 2.5  # #182: vòng khoanh / làm nổi co giãn dọc so với ngang (so với hình tự nhiên của khối) tối đa chừng này
 
 
 def box_around(block: str, bbox: dict, margin: float = 0.2) -> dict:
@@ -202,7 +205,12 @@ def box_around(block: str, bbox: dict, margin: float = 0.2) -> dict:
         b = {'x': tip[0] - nat['w'] / 2, 'y': tip[1] + nat['h'] / 2, 'w': nat['w'], 'h': nat['h'], 'rot': 0.0}
         return in_frame(b)
     k = 1 + margin
-    return in_frame({'x': (x0 + x1) / 2, 'y': (y0 + y1) / 2, 'w': bw * k, 'h': bh * k, 'rot': 0.0})
+    w, h = bw * k, bh * k
+    nat = (post_hf.block_meta().get(block) or {}).get('box')
+    if nat:  # #182: vật cao / dẹt: nới cạnh ngắn cho tỉ lệ co giãn dọc / ngang ≤ ASPECT, vòng không méo thành vệt
+        sx, sy = w / nat['w'], h / nat['h']
+        w, h = max(w, sy / ASPECT * nat['w']), max(h, sx / ASPECT * nat['h'])
+    return in_frame({'x': (x0 + x1) / 2, 'y': (y0 + y1) / 2, 'w': w, 'h': h, 'rot': 0.0})
 
 
 LOCATE_PROMPT = """Ảnh `khung.jpg` là một khung hình video dọc 9:16. Tìm vật: "{thing}". Trả về DUY NHẤT một khối ```json:
@@ -233,6 +241,7 @@ def frame_bbox(d: dict) -> Optional[dict]:
     return {'x0': r3(x0), 'y0': r3(y0), 'x1': r3(x1), 'y1': r3(y1)}
 
 
+CELL_MAX, CELL_MIN = 0.85, 0.03  # #182: box trong ô rộng / cao hơn = gần cả khung (đo clip thật: 0,9–1,0), nhỏ hơn = vật không rõ: bỏ ô
 GRID_STEP, GRID_MAX, GRID_COLS = 1.5, 16, 4  # #168: lưới dò cả video, ~1 khung / 1,5 s, tối đa 16 ô, 4 cột
 
 GRID_PROMPT = """Ảnh `luoi.jpg` là lưới {n} ô ({cols} cột × {rows} hàng), mỗi ô là một khung hình của CÙNG một video dọc
@@ -280,9 +289,23 @@ def grid_cells(cells: list[dict], n: int) -> list[dict]:
         rel = lambda v, i, m: r3(clamp(v * m - i, 0, 1))  # noqa: E731
         box = {'cell': k, 'x0': rel(x0, col, cols), 'y0': rel(y0, row, rows), 'x1': rel(x1, col, cols),
                'y1': rel(y1, row, rows)}
-        if box['x1'] > box['x0'] and box['y1'] > box['y0']:
+        w, h = box['x1'] - box['x0'], box['y1'] - box['y0']
+        if CELL_MIN <= w <= CELL_MAX and CELL_MIN <= h <= CELL_MAX:
             out.append(box)
     return out
+
+
+def runs_of(cells: list[dict], n: int) -> list[list[int]]:
+    """Các đoạn số ô liền nhau có vật, theo thời gian."""
+    have = {int(c['cell']) for c in cells}
+    runs, run = [], []
+    for k in range(1, n + 1):
+        if k in have:
+            run.append(k)
+        elif run:
+            runs.append(run)
+            run = []
+    return runs + [run] if run else runs
 
 
 def span(cells: list[dict], n: int, dur: float) -> Optional[tuple[float, float, dict]]:
@@ -290,15 +313,7 @@ def span(cells: list[dict], n: int, dur: float) -> Optional[tuple[float, float, 
     by = {}
     for c in cells:
         by.setdefault(int(c['cell']), c)
-    runs, run = [], []
-    for k in range(1, n + 1):
-        if k in by:
-            run.append(k)
-        elif run:
-            runs.append(run)
-            run = []
-    if run:
-        runs.append(run)
+    runs = runs_of(cells, n)
     if not runs:
         return None
     best = max(runs, key=len)
@@ -319,21 +334,22 @@ def bbox_iou(a: dict, b: dict) -> float:
 
 
 def track(cells: list[dict], n: int, dur: float, block: str,
-          cut_at: Optional[Callable[[float, float], float]] = None) -> Optional[tuple[float, float, dict, list[dict]]]:
+          cut_at: Optional[Callable[[float, float], float]] = None,
+          run: Optional[list[int]] = None) -> Optional[tuple[float, float, dict, list[dict]]]:
     """#174: (t0, t1, box, keys) cho vòng khoanh bám vật, lấy từ các ô lưới đã có (không thêm lượt model).
     Đoạn ô liền nhau dài nhất có vật (như span); chia cảnh ở chỗ bbox hai ô liền nhau khác hẳn (IoU < SAME_SHOT), mốc
     cắt = cut_at(mốc ô trước, mốc ô sau) (mặc định giữa hai ô). Mỗi cảnh: vật đứng yên thì 1 key bbox trung bình (khỏi
-    rung theo sai số model), vật chạy thì 1 key mỗi ô. Mọi box kẹp trong khung. box = key đầu (bản cũ đọc box)."""
-    got = span(cells, n, dur)
-    if not got:
+    rung theo sai số model), vật chạy thì 1 key mỗi ô. Mọi box kẹp trong khung. box = key đầu (bản cũ đọc box).
+    run = số các ô của đoạn cần dựng (#182, tracks); không truyền thì đoạn dài nhất."""
+    runs = runs_of(cells, n)
+    if not runs:
         return None
-    t0, t1, _ = got
+    run = run or max(runs, key=len)
     by = {}
     for c in cells:
         by.setdefault(int(c['cell']), c)
     step = dur / n
-    first = round(t0 / step) + 1
-    run = list(range(first, first + round((t1 - t0) / step)))
+    t0, t1 = r3((run[0] - 1) * step), r3(run[-1] * step)
     mid = lambda k: r3((k - 0.5) * step)  # noqa: E731
     shots = [[run[0]]]
     for a, b in zip(run, run[1:]):
@@ -352,6 +368,15 @@ def track(cells: list[dict], n: int, dur: float, block: str,
         keys.append({'t': start, 'box': boxes[0], 'cut': s > 0})
         keys += [{'t': mid(k), 'box': b} for k, b in zip(shot, boxes) if mid(k) > start + 1e-3]
     return t0, t1, keys[0]['box'], keys
+
+
+def tracks(cells: list[dict], n: int, dur: float, block: str,
+           cut_at: Optional[Callable[[float, float], float]] = None) -> list[tuple[float, float, dict, list[dict]]]:
+    """#182: một vòng khoanh (track) cho mỗi đoạn ô liền nhau có vật; đoạn không có vật thì không vẽ vòng. Đoạn chỉ một
+    ô (dễ là model nhận nhầm) bỏ, trừ khi nó là đoạn dài nhất."""
+    runs = runs_of(cells, n)
+    best = max(runs, key=len) if runs else None
+    return [track(cells, n, dur, block, cut_at, r) for r in runs if len(r) >= 2 or r is best]
 
 
 VERB_SAY = {'fx-circle': 'khoanh', 'fx-arrow': 'chỉ mũi tên vào', 'fx-spotlight': 'làm nổi'}
@@ -387,15 +412,19 @@ async def plan(edit, text: str, at: Optional[float], frame: Callable[[float], Aw
             return [{'op': 'fx.add', 't0': t0, 't1': round(t0 + 3.0, 3), 'block': block,
                      'box': box_around(block, bbox)}], f'Đã thêm {name.lower()} vào {thing} ở {vn(t0)} s.'
         got = await scan(thing, block) if scan else None
+        got = [got] if isinstance(got, tuple) else got  # #182: scan trả các đoạn có vật (tracks)
         if not got:
             where = 'trong video' if scan else f'trong khung ở {vn(at or 0.0)} s'
             return [], (f'Không thấy {thing} {where}, chưa đặt {name.lower()}. Thử gọi tên khác (vd. "túi", "giày") '
                         'hoặc dời đầu đọc tới chỗ có vật rồi nói lại.')
-        t0, t1, box, keys = got
-        op = {'op': 'fx.add', 't0': t0, 't1': t1, 'block': block, 'box': box}
-        if len(keys) > 1:  # #174: vật đổi chỗ giữa các cảnh: vòng bám theo
-            op['keys'] = keys
-        return [op], f'Đã {VERB_SAY.get(block, "thêm " + name.lower() + " vào")} {thing} ở {vn(t0)}–{vn(t1)} s.'
+        ops = []
+        for t0, t1, box, keys in got:
+            op = {'op': 'fx.add', 't0': t0, 't1': t1, 'block': block, 'box': box}
+            if len(keys) > 1:  # #174: vật đổi chỗ giữa các cảnh: vòng bám theo
+                op['keys'] = keys
+            ops.append(op)
+        when = ', '.join(f'{vn(t0)}–{vn(t1)} s' for t0, t1, *_ in got)
+        return ops, f'Đã {VERB_SAY.get(block, "thêm " + name.lower() + " vào")} {thing} ở {when}.'
     acts = moves(text)
     if not acts or not only_placement(text):
         return None

@@ -384,6 +384,32 @@ async function main() {
       assert.ok(Math.abs(top - b.y) <= 0.02, `chữ trong xem trước ở y ${top}, box ${b.y}`);
     });
     await shot("154-hau-ky-man.png");
+
+    await check("#182 vòng khoanh theo keys dài hơn 3 s: xem trước vẫn vẽ vòng đỏ quanh box của key (± 5 %) ở 4,3 s sau khi hiện", async () => {
+      const box = (x, y) => ({ x, y, w: 0.3, h: 0.111, rot: 0 }); // h = w theo tỉ lệ hình tự nhiên của fx-circle
+      const rev = await ev(`return ${TL}.rev`);
+      await api("POST", `/flowfit/api/post/edits/${id}/ops`, { by: "agent", ops: [{ op: "fx.add", t0: 0.2, t1: 5.8, block: "fx-circle", box: box(0.3, 0.3),
+        keys: [{ t: 0.2, box: box(0.3, 0.3) }, { t: 4.0, box: box(0.65, 0.65), cut: true }] }] });
+      await waitFor(`${TL}.rev>${rev} && ${TL}.edit.fx.some(f=>f.keys)`, 20000);
+      await ev(`window.PostTimeline.seek(4.5)`);
+      await waitFor(`${P}.ready && Math.abs(${P}.currentTime-4.5)<=0.1 && ${P}.iframeElement?.contentDocument?.querySelector('[id^=fxbox-] path')`, 20000);
+      await sleep(800);
+      const R = await canvasRect();
+      const { data } = await send("Page.captureScreenshot", { format: "png", clip: { x: R.x, y: R.y, width: R.w, height: R.h, scale: 1 } });
+      const png = path.join(os.tmpdir(), `e2e182-${process.pid}.png`);
+      fs.writeFileSync(png, Buffer.from(data, "base64"));
+      const [GW, GH] = [270, 480];
+      const px = execFileSync("ffmpeg", ["-v", "error", "-i", png, "-vf", `scale=${GW}:${GH}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { maxBuffer: 1 << 24 });
+      fs.rmSync(png, { force: true });
+      let x0 = GW, x1 = -1, y0 = GH, y1 = -1, n = 0;
+      for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+        const i = (y * GW + x) * 3;
+        if (px[i] > 170 && px[i + 1] < 110 && px[i + 2] < 140) (n++, (x0 = Math.min(x0, x)), (x1 = Math.max(x1, x)), (y0 = Math.min(y0, y)), (y1 = Math.max(y1, y)));
+      }
+      const got = { n, x: +((x0 + x1) / 2 / GW).toFixed(3), y: +((y0 + y1) / 2 / GH).toFixed(3), w: +((x1 - x0) / GW).toFixed(3) };
+      notes.push(`#182 vòng đỏ ở 4,5 s: ${JSON.stringify(got)}`);
+      assert.ok(n > 100 && Math.abs(got.x - 0.65) <= 0.05 && Math.abs(got.y - 0.65) <= 0.05 && Math.abs(got.w - 0.3) <= 0.05, JSON.stringify(got));
+    });
     if (errors.length) console.log(`  lỗi JS trang: ${errors.join(" | ")}`);
     assert.deepStrictEqual(errors, [], "không lỗi JS");
     ws.close();
