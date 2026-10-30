@@ -105,3 +105,19 @@ def test_stale_creating_kol_becomes_error(api):  # noqa: F811
     module.db["kols"].insert(0, {"id": "x1", "name": "Dở", "image": None, "status": "creating", "created": 1})
     [kol] = asyncio.run(module.list_kols(all=True))
     assert kol["status"] == "error" and "dừng" in kol["error"]
+
+
+
+@pytest.mark.asyncio
+async def test_same_image_uploaded_twice_is_not_duplicated(api):  # noqa: F811
+    """Chống trùng: tải cùng một ảnh lên KOL 2 lần thì lần 2 trả KOL cũ (duplicate), không thêm KOL / file mới."""
+    module, client, *_ = api
+    async with client:
+        first = (await client.post("/api/kols", data={"name": "Linh"}, files={"file": ("a.jpg", SRC.read_bytes(), "image/jpeg")})).json()
+        before = sorted(p.name for p in disk(module, first["image"]).parent.iterdir())
+        r = await client.post("/api/kols", data={"name": "Linh 2"}, files={"file": ("b.jpg", SRC.read_bytes(), "image/jpeg")})
+        assert r.status_code == 200, r.text
+        second = r.json()
+        assert second["duplicate"] is True and second["id"] == first["id"]
+        assert [k["id"] for k in (await client.get("/api/kols", params={"all": 1})).json()] == [first["id"]]
+        assert sorted(p.name for p in disk(module, first["image"]).parent.iterdir()) == before
