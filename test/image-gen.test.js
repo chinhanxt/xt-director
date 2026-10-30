@@ -167,9 +167,10 @@ test("#156: 3 nhóm theo ý định, thứ tự thẻ, dòng phụ đầu vào; 
   assert.deepStrictEqual(G.ORDER.slice(0, 5), ["look", "swap", "edit", "sheet", "bg"]);
   assert.strictEqual(G.needsText({ needs: ["char", "outfit"], max: { char: 1, outfit: 1 } }), "1 người + 1 đồ");
   assert.strictEqual(G.needsText({ needs: ["char", "outfit"], max: { char: 1, outfit: 3, acc: 4 } }), "1 người + 1–3 đồ");
-  assert.deepStrictEqual(G.ENGINES.map((x) => x.nm), ["AGY", "Muse", "AIDancing"]);
+  assert.deepStrictEqual(G.ENGINES.map((x) => x.nm), ["AGY", "Muse", "AIDancing", "Codex"]);
   assert.strictEqual(G.engineBlocked("aidancing", { id: "swap", aidancing: "OUTFIT_SWAP" }), "");
   assert.match(G.engineBlocked("aidancing", { id: "look" }), /^Chỉ cho Đổi đồ \/ Sửa ảnh$/);
   assert.strictEqual(G.engineBlocked("muse", { id: "look" }), "");
   assert.strictEqual(G.engineBlocked("agy", null), "");
+  assert.strictEqual(G.engineBlocked("codex", { id: "look" }), ""); // #205: Codex cho mọi mẫu
 });

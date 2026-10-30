@@ -561,6 +561,34 @@
               </table>
             </div>
           </details>
+
+          <!-- Hồ sơ Codex tạo ảnh (#205): assets/codex-profiles.js, ẩn khi FlowFit chưa chạy -->
+          <details class="card dx ai-sum hidden" id="cxBlock">
+            <summary>
+              <span class="dx-title"><i data-lucide="image"></i>Codex (tạo ảnh) <span class="new-pill">Mới</span></span>
+              <span class="tb-sep"></span>
+              <span class="sum-stat" title="Hồ sơ bật, đã đăng nhập, không nghỉ hết lượt">Sẵn sàng <strong id="cxSumReady">0/0</strong></span>
+              <span class="grow"></span>
+              <button class="icon-btn sm" data-stop id="btnCxPath" title="Thêm hồ sơ có sẵn bằng đường dẫn thư mục"><i data-lucide="folder-open"></i></button>
+              <button class="btn btn-primary sm" data-stop id="btnCxLogin" title="Đăng nhập ChatGPT để thêm hồ sơ Codex mới"><i data-lucide="plus"></i><span>Thêm tài khoản Codex</span></button>
+              <i data-lucide="chevron-down" class="chev"></i>
+            </summary>
+            <div class="dx-body">
+              <div id="cxForm" class="hidden"></div>
+              <table class="data-table acc-ai-table">
+                <thead>
+                  <tr>
+                    <th>Nhãn</th>
+                    <th>Email</th>
+                    <th>Gói</th>
+                    <th>Trạng thái</th>
+                    <th style="width: 50px"></th>
+                  </tr>
+                </thead>
+                <tbody id="cxBody"></tbody>
+              </table>
+            </div>
+          </details>
         </section>
 
         <!-- VIEW: CHAT & SCRIPT -->
@@ -1442,6 +1470,7 @@
     <script src="/assets/clips.js"></script>
     <script src="/assets/script-ai.js"></script>
     <script src="/assets/image-gen.js"></script>
+    <script src="/assets/codex-profiles.js"></script>
     <script src="/assets/kol-picker.js"></script>
     <script src="/assets/kol.js"></script>
     <script src="/assets/skills.js"></script>
