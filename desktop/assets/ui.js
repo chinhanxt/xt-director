@@ -16,8 +16,61 @@
     svg.setAttribute("stroke-linejoin", "round");
     svg.setAttribute("aria-hidden", "true");
     svg.setAttribute("class", `lucide lucide-${name}${el.className ? " " + el.className : ""}`);
+    // #197: hàng bảng Sản xuất lặp hàng trăm icon: <i class="lucide …"> vẽ bằng background-image (data-URI tô sẵn
+    // màu token), không <svg> / path / mask mỗi hàng (mỗi svg là 1 mảnh vẽ riêng, cuộn nặng). Cỡ / xoay: styles.css
+    // (i.lucide cạnh svg.lucide). Màu theo nút chứa nó (thường / hover / nguy hiểm…): BG_CTX; đổi theme thì dựng lại.
+    if (el.closest(BG_IN)) {
+      const i = document.createElement("i");
+      i.setAttribute("aria-hidden", "true");
+      i.className = `${svg.getAttribute("class")} lub lub-${bgIcon(name)}`;
+      return el.replaceWith(i);
+    }
     svg.innerHTML = body;
     el.replaceWith(svg);
+  }
+
+  const BG_IN = "#batchTableBody tr[data-row-id]";
+  // màu icon theo nút chứa nó (như color trong styles.css), sau thắng trước: [ngữ cảnh, token]
+  const BG_CTX = [
+    ["", "ink-2"],
+    [".slot-btn, .chip-x, .xp-toggle, .icon-btn.danger", "muted"],
+    [".slot-btn:hover, .xp-toggle:hover, .icon-btn:hover", "ink"],
+    [".icon-btn.solid, .icon-btn.solid:hover", "on-primary"],
+    [".icon-btn.danger:hover, .chip-x:hover, .badge-fail", "danger"],
+    [".badge-ok", "ok-ink"],
+  ];
+  const bgNames = new Set();
+  let bgCss = null;
+  // url() viết thẳng trong từng quy tắc (không qua var()): mọi icon cùng tên + màu dùng chung 1 ảnh đã giải mã
+  function bgRules() {
+    const probe = document.createElement("i");
+    document.body.append(probe);
+    const color = {};
+    for (const [, t] of BG_CTX) color[t] = ((probe.style.color = `var(--${t})`), getComputedStyle(probe).color);
+    probe.remove();
+    let css = "i.lub{background:center/100% 100% no-repeat}";
+    for (const name of bgNames) {
+      for (const [ctx, t] of BG_CTX) {
+        const c = color[t];
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICONS[name].replace(/currentColor/g, c)}</svg>`;
+        const sel = ctx ? ctx.split(", ").map((x) => `${x} i.lub-${name}`).join(",") : `i.lub-${name}`;
+        css += `${sel}{background-image:url("data:image/svg+xml,${encodeURIComponent(svg)}")}`;
+      }
+    }
+    bgCss.textContent = css;
+  }
+  function bgIcon(name) {
+    if (!bgCss) {
+      bgCss = document.createElement("style");
+      bgCss.id = "lucideBgIcons";
+      document.head.append(bgCss);
+      new MutationObserver(bgRules).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    }
+    if (!bgNames.has(name)) {
+      bgNames.add(name);
+      bgRules();
+    }
+    return name;
   }
 
   function hydrate(root) {

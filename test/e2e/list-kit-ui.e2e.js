@@ -228,6 +228,34 @@ async function main() {
       await sleep(100);
       assert.equal(await counts("batch"), `40 / ${N}`);
       await page.select("#batchLk [data-lk-kind]", "all");
+      // #197: icon hàng luồng là <i class="lucide …"> vẽ bằng background-image tô sẵn màu (không svg / path / mask), đủ cỡ;
+      // màu tô = màu chữ của nút chứa nó, cả lúc rê chuột và sau khi đổi theme
+      const icons = () => page.$$eval("#batchTableBody tr[data-row-id] .lucide", (n) => n.map((s) => {
+        const cs = getComputedStyle(s);
+        const m = decodeURIComponent(cs.backgroundImage).match(/stroke="([^"]+)"/);
+        return { name: [...s.classList].find((c) => c.startsWith("lucide-")), tag: s.tagName.toLowerCase(), mask: cs.webkitMaskImage, ink: m && m[1], color: cs.color, w: s.getBoundingClientRect().width };
+      }));
+      const same = (list, why) => {
+        assert.ok(list.length >= 5 * 60, `chỉ ${list.length} icon`);
+        for (const i of list) {
+          assert.equal(i.tag, "i", `${i.name}: còn là ${i.tag}`);
+          assert.equal(i.mask, "none", `${i.name}: còn mask`);
+          assert.equal(i.ink, i.color, `${i.name} ${why}: màu tô khác màu chữ`);
+          assert.ok(i.w >= 12 && i.w <= 16, `${i.name}: cỡ ${i.w}`);
+        }
+      };
+      same(await icons(), "sáng");
+      await page.click("#themeToggleBtn");
+      await sleep(250); // màu nút chuyển 160 ms
+      same(await icons(), "tối");
+      await page.hover('#batchTableBody tr[data-row-id] [data-row-action="delete"]');
+      await sleep(250);
+      const hov = await page.$eval('#batchTableBody tr[data-row-id] [data-row-action="delete"] .lucide', (s) => [decodeURIComponent(getComputedStyle(s).backgroundImage).match(/stroke="([^"]+)"/)[1], getComputedStyle(s).color]);
+      assert.equal(hov[0], hov[1], "rê chuột nút Xóa: màu icon khác màu chữ");
+      await page.mouse.move(0, 0);
+      await page.click("#themeToggleBtn");
+      await sleep(250);
+      same(await icons(), "sáng lại");
     });
 
     await check("Thư viện: 200 file mở < 500 ms, ảnh bìa video lazy, tìm không dấu", async () => {

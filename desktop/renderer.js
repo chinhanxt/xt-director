@@ -42,7 +42,7 @@
     if (!btn) return;
     const lbl = btn.querySelector(".lbl");
     if (lbl) lbl.textContent = text;
-    else if (btn.querySelector("svg, i[data-lucide]")) btn.title = text;
+    else if (btn.querySelector("svg, i.lucide, i[data-lucide]")) btn.title = text;
     else btn.textContent = text;
     btn.classList.toggle("is-busy", Boolean(btn.disabled));
   }
