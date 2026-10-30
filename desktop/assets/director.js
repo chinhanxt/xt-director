@@ -239,8 +239,8 @@
 
   // ---------- chạy ----------
   function run(e) {
-    e.preventDefault();
-    e.stopPropagation();
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
     const plan = clipPlan(st.sb);
     if (!plan.length) return toast("Chưa có storyboard", true);
     const m = st.sb.meta || {};
@@ -296,5 +296,5 @@
   }
 
   document.addEventListener("DOMContentLoaded", init);
-  window.DirectorView = { state: st, loadSkills, renderStoryboard, writeStoryboard };
+  window.DirectorView = { state: st, loadSkills, renderStoryboard, writeStoryboard, runStoryboard: run };
 })();
