@@ -2518,6 +2518,32 @@ curl ${baseUrlV1}/videos \\
     $("#btnSideHideChrome")?.addEventListener("click", hideChromeHandler);
 
     // Accounts Actions
+    // Nhập cookie từ file (JSON Cookie-Editor / chuỗi cookie): đọc file → điền ô Cookie → Lưu & kiểm tra luôn.
+    // Kéo thả file vào ô Cookie cũng vậy.
+    const importCookieFile = async (file) => {
+      if (!file) return;
+      try {
+        const text = (await file.text()).trim();
+        if (!text) return showToast("File cookie trống", true);
+        $("#accCookieInput").value = text;
+        $("#btnAddAccountManual")?.click();
+      } catch (err) {
+        showToast(`Không đọc được file: ${err.message}`, true);
+      }
+    };
+    $("#btnAccCookieFile")?.addEventListener("click", () => $("#accCookieFile")?.click());
+    $("#accCookieFile")?.addEventListener("change", (e) => {
+      importCookieFile(e.target.files?.[0]);
+      e.target.value = "";
+    });
+    $("#accCookieInput")?.addEventListener("dragover", (e) => e.preventDefault());
+    $("#accCookieInput")?.addEventListener("drop", (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (!file) return;
+      e.preventDefault();
+      importCookieFile(file);
+    });
+
     $("#btnAddAccountManual")?.addEventListener("click", async () => {
       const name = $("#accNameInput")?.value.trim() || "";
       const cookies = $("#accCookieInput")?.value.trim() || "";

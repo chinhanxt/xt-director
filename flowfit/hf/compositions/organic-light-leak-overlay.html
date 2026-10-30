@@ -89,7 +89,7 @@
       if (!host) throw new Error("Organic Light Leak could not find its composition host");
 
       var compositionId = host.getAttribute("data-composition-id");
-      var duration = Number(host.getAttribute("data-duration")) || 4;
+      var duration = Number(host.getAttribute("data-duration") || host.getAttribute("data-hf-authored-duration")) || 4;
       var tl = gsap.timeline({ paused: true });
 
       tl.to({}, { duration: duration, ease: "none" }, 0);
