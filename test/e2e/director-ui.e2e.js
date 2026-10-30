@@ -340,6 +340,18 @@ async function main() {
       assert.strictEqual(await ev(`return document.querySelector('#bulkAdvancedSub').textContent`), "Có thoại · Từng clip");
     });
 
+    await check("Đạo diễn AI: nút Chạy các luồng (Thiết lập) chạy storyboard, không gửi Prompt cố định", async () => {
+      await ev(`window.EmBongUI.getRows()[0].status='error';document.querySelector('#btnLoadAndRunBulk').click()`);
+      await waitFor(`window.__gen.length===3`);
+      const gen = await ev(`return window.__gen[2]`);
+      assert.strictEqual(gen.prompt, `Đạo diễn AI · KOC review · ${STORYBOARD.title}`);
+      assert.strictEqual(gen.clips.length, 3);
+      await waitFor(`window.EmBongUI.getRows()[0].status==='done'`);
+      // trả bộ đếm về như cũ cho các bước sau
+      await ev(`window.__gen.pop()`);
+      museCalls.pop();
+    });
+
     await check("Prompt cố định y như cũ: Tạo luồng + chạy gửi prompt cố định, Muse ghép theo ô, không có clips", async () => {
       await ev(`document.querySelector('[data-dir-mode="prompt"]').click()`);
       const s = await ev(`return {fixed:document.querySelector('#bulkVideoPromptsInput').offsetParent!==null,stitch:!document.querySelector('#bulkMuseStitchCheck').disabled,sub:document.querySelector('#bulkAdvancedSub').textContent}`);
