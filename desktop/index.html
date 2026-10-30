@@ -129,7 +129,7 @@
           <header class="topbar">
             <div class="topbar-left">
               <h1 class="view-title">Sản xuất</h1>
-              <div class="stat-inline">
+              <div class="stat-inline batch-only">
                 <span><strong id="batchStatTotal">0</strong> luồng</span>
                 <span><strong id="batchStatSelected">0</strong> đã chọn</span>
                 <span class="is-running"><strong id="batchStatRunning">0</strong> đang tạo</span>
@@ -145,10 +145,10 @@
                   <i data-lucide="eye-off"></i><span class="lbl">Ẩn</span>
                 </button>
               </div>
-              <button class="icon-btn" id="btnToggleBulkDrawer" title="Ẩn / hiện thiết lập">
+              <button class="icon-btn batch-only" id="btnToggleBulkDrawer" title="Ẩn / hiện thiết lập">
                 <i data-lucide="sliders-horizontal"></i>
               </button>
-              <div class="menu-wrap">
+              <div class="menu-wrap batch-only">
                 <button class="btn" data-menu-trigger title="Thêm luồng">
                   <i data-lucide="plus"></i><span>Thêm</span><i data-lucide="chevron-down" class="chev"></i>
                 </button>
@@ -161,7 +161,7 @@
                   </button>
                 </div>
               </div>
-              <button class="btn btn-primary" id="btnRunSelectedBatch" title="Chạy các luồng đã chọn">
+              <button class="btn btn-primary batch-only" id="btnRunSelectedBatch" title="Chạy các luồng đã chọn">
                 <i data-lucide="play"></i><span>Chạy</span>
               </button>
             </div>
@@ -242,6 +242,7 @@
                   <div class="seg" role="group" aria-label="Chế độ">
                     <button class="seg-btn is-active" type="button" data-dir-mode="prompt" title="Như cũ: mọi clip dùng chung prompt cố định">Prompt cố định</button>
                     <button class="seg-btn" type="button" data-dir-mode="director" title="AI viết storyboard theo skill, mỗi clip một prompt">Đạo diễn AI</button>
+                    <button class="seg-btn" type="button" data-dir-mode="showcase" title="1 bộ đồ ra 1 video khoe đồ 9:16: ảnh gốc, N clip Muse, tự ghép">Khoe đồ nhanh</button>
                   </div>
                 </div>
                 <label class="field director-only">
@@ -426,6 +427,134 @@
               </table>
             </div>
           </div>
+
+          <!-- Khoe đồ nhanh (#215): cột trái các bước, bên phải ảnh gốc + video hoàn chỉnh + thẻ clip -->
+          <section class="showcase" id="showcaseView" aria-label="Khoe đồ nhanh">
+            <div class="showcase-head">
+              <div class="seg" role="group" aria-label="Chế độ">
+                <button class="seg-btn" type="button" data-dir-mode="prompt" title="Như cũ: mọi clip dùng chung prompt cố định">Prompt cố định</button>
+                <button class="seg-btn" type="button" data-dir-mode="director" title="AI viết storyboard theo skill, mỗi clip một prompt">Đạo diễn AI</button>
+                <button class="seg-btn" type="button" data-dir-mode="showcase" title="1 bộ đồ ra 1 video khoe đồ 9:16">Khoe đồ nhanh</button>
+              </div>
+              <span class="showcase-sub" id="scJobLine">1 bộ đồ ra 1 video khoe đồ dọc, không nhạc, không thoại</span>
+              <span class="grow"></span>
+              <button class="btn sm" id="scNew" type="button" title="Bắt đầu job mới, job cũ vẫn trong Lịch sử"><i data-lucide="plus"></i><span>Job mới</span></button>
+            </div>
+            <div class="showcase-body">
+              <div class="showcase-steps">
+                <div class="card showcase-card">
+                  <div class="card-head">
+                    <span class="card-title"><span class="stepn">1</span>Ảnh vào</span>
+                    <label class="switch" title="Ảnh nhân vật + tối đa 3 ảnh trang phục, AI ghép thành ảnh gốc"><input type="checkbox" id="scSwap" /><span>Ghép trang phục</span></label>
+                  </div>
+                  <div class="showcase-slots" id="scInputs"></div>
+                </div>
+
+                <div class="card showcase-card">
+                  <div class="card-head"><span class="card-title"><span class="stepn">2</span>Mẫu</span></div>
+                  <div class="seg seg-full" role="group" aria-label="Mẫu video" id="scTplSeg">
+                    <button class="seg-btn is-active" type="button" data-sc-tpl="cam-may" title="Giơ điện thoại / máy ảnh che mặt, kiểu chụp gương">Cầm máy che mặt</button>
+                    <button class="seg-btn" type="button" data-sc-tpl="tao-dang" title="Lộ mặt, tự xoay khoe từng góc, máy đứng yên">Tạo dáng từng góc</button>
+                  </div>
+                  <label class="field" id="scPropField">
+                    <span class="field-label">Đạo cụ</span>
+                    <select id="scProp" class="select"></select>
+                  </label>
+                </div>
+
+                <div class="card showcase-card">
+                  <div class="card-head"><span class="card-title"><span class="stepn">3</span>Bối cảnh</span></div>
+                  <select id="scBg" class="select" title="Bối cảnh khác ảnh vào thì phải tạo ảnh gốc"></select>
+                  <div class="showcase-slots hidden" id="scBgRef"></div>
+                </div>
+
+                <div class="card showcase-card">
+                  <div class="card-head">
+                    <span class="card-title"><span class="stepn">4</span>Thời lượng</span>
+                    <span class="muted-badge" id="scClipN">→ 5 clip</span>
+                  </div>
+                  <div class="field-grid two">
+                    <label class="field">
+                      <span class="field-label">Tổng (giây)</span>
+                      <input type="number" id="scTotal" class="input" min="10" max="80" step="1" value="40" />
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Mỗi clip</span>
+                      <select id="scClipSec" class="select"></select>
+                    </label>
+                  </div>
+                  <label class="field">
+                    <span class="field-label">Chuyển cảnh</span>
+                    <select id="scJoin" class="select"></select>
+                  </label>
+                </div>
+
+                <div class="card showcase-card">
+                  <div class="card-head"><span class="card-title"><span class="stepn">5</span>Ảnh gốc</span></div>
+                  <div class="showcase-check" id="scCheck"></div>
+                  <div class="showcase-row">
+                    <label class="field grow">
+                      <span class="field-label">Công cụ ảnh</span>
+                      <select id="scEngine" class="select"></select>
+                    </label>
+                    <button class="btn" id="scMasterWrite" type="button" title="AI nhìn ảnh vào rồi viết prompt ảnh gốc theo mẫu"><i data-lucide="wand-sparkles"></i><span>Viết prompt</span></button>
+                  </div>
+                  <textarea id="scMasterPrompt" class="textarea" rows="4" spellcheck="false" placeholder="Prompt ảnh gốc · bấm Viết prompt hoặc tự viết"></textarea>
+                  <button class="btn btn-primary block" id="scMasterGo" type="button"><i data-lucide="image-plus"></i><span>Tạo ảnh gốc</span></button>
+                  <div class="menu-wrap">
+                      <button class="btn block" id="scMasterOther" type="button" data-menu-trigger title="Dùng ảnh khác làm ảnh gốc"><i data-lucide="images"></i><span>Dùng ảnh khác làm ảnh gốc</span></button>
+                      <div class="menu right" role="menu" id="scMasterMenu"></div>
+                  </div>
+                </div>
+
+                <div class="card showcase-card">
+                  <div class="card-head"><span class="card-title"><span class="stepn">6</span>Chuyển động</span></div>
+                  <button class="btn block" id="scMotion" type="button" title="AI nhìn ảnh gốc, viết prompt chuyển động cho từng clip"><i data-lucide="sparkles"></i><span>Phân tích chuyển động</span></button>
+                  <div class="showcase-why" id="scMotionWhy"></div>
+                </div>
+
+                <div class="card showcase-card">
+                  <div class="card-head"><span class="card-title"><span class="stepn">7</span>Tạo video</span></div>
+                  <button class="btn btn-primary block" id="scRunAll" type="button" title="Tạo mọi clip chưa xong bằng Muse, đủ clip thì tự ghép"><i data-lucide="play"></i><span>Tạo tất cả</span></button>
+                  <div class="showcase-why" id="scRunWhy"></div>
+                </div>
+
+                <div class="card showcase-card">
+                  <div class="card-head">
+                    <span class="card-title"><span class="stepn">8</span>Lịch sử</span>
+                    <button class="icon-btn sm" id="scHistReload" type="button" title="Tải lại lịch sử"><i data-lucide="refresh-cw"></i></button>
+                  </div>
+                  <div class="showcase-history" id="scHistory"></div>
+                </div>
+              </div>
+
+              <div class="showcase-main">
+                <div class="showcase-top">
+                  <div class="card showcase-master">
+                    <div class="card-head"><span class="card-title"><i data-lucide="image"></i>Ảnh gốc</span><span class="muted-badge" id="scMasterBadge">Chưa có</span></div>
+                    <div class="showcase-frame" id="scMasterBox"></div>
+                  </div>
+                  <div class="card showcase-final">
+                    <div class="card-head">
+                      <span class="card-title"><i data-lucide="film"></i>Video hoàn chỉnh</span>
+                      <span class="muted-badge" id="scFinalBadge">Chưa ghép</span>
+                    </div>
+                    <div class="showcase-final-body">
+                      <div class="showcase-frame" id="scFinalBox"></div>
+                      <div class="showcase-final-side">
+                        <div class="showcase-final-status" id="scFinalStatus"></div>
+                        <button class="btn" id="scOpenPost" type="button" title="Mở bản dựng trong Hậu kỳ để sửa tiếp"><i data-lucide="scissors"></i><span>Mở trong Hậu kỳ</span></button>
+                        <button class="btn" id="scOpenFolder" type="button" title="Mở thư mục video"><i data-lucide="folder-open"></i><span>Mở thư mục</span></button>
+                        <button class="btn btn-ghost hidden" id="scReassemble" type="button" title="Ghép lại từ các clip đã xong"><i data-lucide="refresh-cw"></i><span>Ghép lại</span></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="showcase-clips" id="scClips"></div>
+              </div>
+            </div>
+            <input type="file" id="scFileInput" accept="image/*" hidden />
+          </section>
         </section>
 
         <!-- VIEW: ACCOUNTS -->
@@ -1477,6 +1606,7 @@
     <script src="/assets/post-agent.js"></script>
     <script src="/assets/post-library.js"></script>
     <script src="/assets/director.js"></script>
+    <script src="/assets/showcase.js"></script>
     <script src="/assets/clips.js"></script>
     <script src="/assets/script-ai.js"></script>
     <script src="/assets/image-gen.js"></script>

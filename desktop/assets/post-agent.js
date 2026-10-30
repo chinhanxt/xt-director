@@ -254,6 +254,21 @@
     }
   }
 
+  // Mở lại một bản dựng có sẵn theo id (Khoe đồ nhanh #215: "Mở trong Hậu kỳ")
+  async function openEdit(id, title) {
+    try {
+      if (!st.mediaDir) st.mediaDir = (await api("/admin/status")).media_dir || "";
+      const edit = await api(editUrl(id));
+      const job = newJob({ id, title: title || edit.meta?.name || edit.title || "", source: edit.meta?.source || "", clips: (edit.clips || []).length });
+      st.edits[id] = { title: job.title };
+      openJob(job, edit);
+      if (st.mode !== "hien") setMode("hien");
+      else paint();
+    } catch (err) {
+      ui()?.showToast(`Hậu kỳ: ${err.message}`, true);
+    }
+  }
+
   // Dựng video mới: timeline trống, kéo clip từ Nguồn vào
   function blank() {
     if (st.ctrl) st.ctrl.abort();
@@ -858,7 +873,7 @@
     });
   }
 
-  window.PostAgent = { show, state: st, setMode, manual: () => setMode("manual"), openClips, ensureAnalysis, blank, sendChat, skipAsr };
+  window.PostAgent = { show, state: st, setMode, manual: () => setMode("manual"), openClips, openEdit, ensureAnalysis, blank, sendChat, skipAsr };
   document.addEventListener("DOMContentLoaded", () => {
     if (!$("#postAgent")) return;
     bind();

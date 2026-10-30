@@ -52,7 +52,7 @@
   const AUDIO = { on: "Có thoại", nodialogue: "Không thoại", off: "Tắt tiếng" };
 
   const st = {
-    mode: localStorage.getItem("embong_dir_mode") === "director" ? "director" : "prompt",
+    mode: ["director", "showcase"].includes(localStorage.getItem("embong_dir_mode")) ? localStorage.getItem("embong_dir_mode") : "prompt", // showcase = Khoe đồ nhanh (#215)
     skills: [],
     sb: null, // storyboard FlowFit + meta {skillId, skillName, clips, clipSec, model, productRowId}
     busy: false,
@@ -84,6 +84,7 @@
   function applyMode() {
     const director = st.mode === "director";
     $("#view-batch").classList.toggle("is-director", director);
+    $("#view-batch").classList.toggle("is-showcase", st.mode === "showcase"); // assets/showcase.js
     document.querySelectorAll("[data-dir-mode]").forEach((b) => b.classList.toggle("is-active", b.dataset.dirMode === st.mode));
     renderAdvancedSub();
     if (director && !st.skills.length) loadSkills();

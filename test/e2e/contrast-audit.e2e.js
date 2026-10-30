@@ -227,6 +227,11 @@ function pageAudit(rootSel) {
 
 // Các trạng thái chính của mỗi tab: mở mặc định + vài popup / bảng mở thêm.
 const EXTRA = {
+  batch: [
+    // #215: chế độ Khoe đồ nhanh (FlowFit thật chưa có /api/showcase thì màn trống vẫn phải đạt), rồi trả về Prompt cố định
+    ["chế độ Khoe đồ nhanh", `document.querySelector('[data-dir-mode="showcase"]')?.click()`],
+    ["về Prompt cố định", `document.querySelector('[data-dir-mode="prompt"]')?.click()`],
+  ],
   publish: [
     // #190: bố cục mới — nút nhanh + ô ngày giờ kiểu Việt + lịch tháng, bước Tài khoản mở, nguồn Thư viện / Máy, tab Hàng đợi
     ["hẹn giờ + lịch tháng", `document.querySelector('[data-pb-quick="tomorrow"]')?.click(); document.querySelector('#pbCalBtn')?.click()`],
