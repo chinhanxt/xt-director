@@ -60,19 +60,28 @@
     return [...of("text"), { k: "cap", name: "Phụ đề" }, ...ov, ...of("video"), ...(fx.length ? fx : [{ k: "fx", name: "Hiệu ứng" }]), ...of("audio")];
   }
 
-  // #154: dòng con của các khối trùng giờ trên cùng một hàng (như CapCut), khớp post_hf.lanes: xếp theo (t0, thứ tự),
-  // khối vào dòng đầu tiên đã trống tới t0. items [{t0, t1}] → {lane: [số dòng của từng khối], n: số dòng}.
+  // #154: dòng con của các khối trùng giờ trên cùng một hàng (như CapCut), khớp post_hf.lanes. items [{t0, t1, lane?}]
+  // → {lane: [số dòng của từng khối], n: số dòng}. #175: khối có lane (kéo tay tới) vào đúng dòng đó nếu không trùng giờ
+  // khối đã ở đó; còn lại xếp theo (t0, thứ tự) vào dòng đầu tiên trống suốt [t0, t1]. Dòng trống ở giữa gọn đi.
   function lanes(items) {
     const order = items.map((it, j) => j).sort((a, b) => items[a].t0 - items[b].t0 || a - b);
-    const ends = [];
+    const rows = [];
+    const free = (k, it) => (rows[k] || []).every(([a, b]) => it.t1 <= a + EPS || it.t0 >= b - EPS);
+    const put = (k, j) => ((rows[k] || (rows[k] = [])).push([items[j].t0, items[j].t1]), (lane[j] = k));
     const lane = new Array(items.length).fill(0);
+    const rest = [];
     for (const j of order) {
-      let k = ends.findIndex((e) => e <= items[j].t0 + EPS);
-      if (k < 0) k = ends.length;
-      ends[k] = items[j].t1;
-      lane[j] = k;
+      const pin = items[j].lane;
+      if (pin != null && pin >= 0 && free(pin, items[j])) put(pin, j);
+      else rest.push(j);
     }
-    return { lane, n: Math.max(1, ends.length) };
+    for (const j of rest) {
+      let k = 0;
+      while (!free(k, items[j])) k++;
+      put(k, j);
+    }
+    const used = [...new Set(lane)].sort((a, b) => a - b);
+    return { lane: lane.map((k) => used.indexOf(k)), n: Math.max(1, used.length) };
   }
 
   // #154: kéo khối xuống hàng trống cuối nhóm → thêm track mới cùng loại rồi chuyển khối sang (như CapCut). id track mới
@@ -278,6 +287,7 @@
       if (items[i].t1 !== before.t1) op.t1 = items[i].t1;
       if (ch.text != null) op.text = items[i].text = ch.text;
       if (ch.tid && ch.tid !== items[i].track) op.track = items[i].track = ch.tid; // kéo sang track khác cùng loại
+      if (ch.lane != null && ch.lane !== items[i].lane) op.lane = items[i].lane = ch.lane; // #175: giữ hàng con đã kéo tới
       if (ch.set) Object.assign(op, ch.set), Object.assign(items[i], ch.set);
       return { op, edit: E };
     }
@@ -337,6 +347,7 @@
       s.anchor = "";
     }
     if (ch.tid && ch.tid !== s.track) op.track = s.track = ch.tid;
+    if (ch.lane != null && ch.lane !== s.lane) op.lane = s.lane = ch.lane; // #175
     if (ch.set) Object.assign(op, ch.set), Object.assign(s, ch.set);
     return { op, edit: E };
   }
@@ -522,7 +533,7 @@
   }
 
   const block = (k, i, l, w, cls, inner, title, lane) =>
-    `<div class="tc ${cls}${st.sel && st.sel.track === k && st.sel.index === i ? " sel" : ""}" data-k="${k}" data-i="${i}" style="left:${l.toFixed(1)}px;width:${Math.max(w, 6).toFixed(1)}px${lane == null ? "" : `;top:calc(${lane} * var(--lh) + 5px);bottom:auto;height:calc(var(--lh) - 10px)`}" title="${escHtml(title)}">${inner}<i class="eg l"></i><i class="eg r"></i></div>`;
+    `<div class="tc ${cls}${st.sel && st.sel.track === k && st.sel.index === i ? " sel" : ""}" data-k="${k}" data-i="${i}"${lane == null ? "" : ` data-lane="${lane}"`} style="left:${l.toFixed(1)}px;width:${Math.max(w, 6).toFixed(1)}px${lane == null ? "" : `;top:calc(${lane} * var(--lh) + 5px);bottom:auto;height:calc(var(--lh) - 10px)`}" title="${escHtml(title)}">${inner}<i class="eg l"></i><i class="eg r"></i></div>`;
   const libItems = () => window.PostLibrary?.state?.lib?.items || [];
   const fxName = (b) => libName(libItems(), b, "fx") || b;
   const rowKey = (r) => r.tid || r.k;
@@ -548,15 +559,15 @@
     const into = (tid, k) => (tid && rows[tid] !== undefined ? tid : firstOf(k));
     // #154: khối chữ / hiệu ứng / video chồng / tiếng gom theo hàng, trùng giờ thì xếp dòng con thay vì đè
     const stack = {};
-    const put = (key, t0, t1, args) => (stack[key] || (stack[key] = [])).push({ t0, t1, args });
+    const put = (key, t0, t1, args, lane) => (stack[key] || (stack[key] = [])).push({ t0, t1, args, lane });
     if (E) {
-      (E.texts || []).forEach((it, i) => put(into(it.track, "txt"), it.t0, it.t1, ["txt", i, x(it.t0), x(it.t1 - it.t0), "txt", `<span>${escHtml(it.text)}</span>`, `Chữ · ${fmt(it.t0)}–${fmt(it.t1)} · bấm đúp để sửa`]));
+      (E.texts || []).forEach((it, i) => put(into(it.track, "txt"), it.t0, it.t1, ["txt", i, x(it.t0), x(it.t1 - it.t0), "txt", `<span>${escHtml(it.text)}</span>`, `Chữ · ${fmt(it.t0)}–${fmt(it.t1)} · bấm đúp để sửa`], it.lane));
       (E.captions || []).forEach((it, i) => (rows.cap += block("cap", i, x(it.t0), x(it.t1 - it.t0), "cap", `<span>${escHtml(it.text.replace(/\n/g, " "))}</span>`, `${it.text} · ${fmt(it.t0)}–${fmt(it.t1)} · bấm đúp để sửa`)));
-      (E.fx || []).forEach((it, i) => put(into(it.track, "fx"), it.t0, it.t1, ["fx", i, x(it.t0), x(it.t1 - it.t0), "fx", `<span>${escHtml(fxName(it.block))}</span>`, `Hiệu ứng ${fxName(it.block)} · ${fmt(it.t0)}–${fmt(it.t1)}`]));
+      (E.fx || []).forEach((it, i) => put(into(it.track, "fx"), it.t0, it.t1, ["fx", i, x(it.t0), x(it.t1 - it.t0), "fx", `<span>${escHtml(fxName(it.block))}</span>`, `Hiệu ứng ${fxName(it.block)} · ${fmt(it.t0)}–${fmt(it.t1)}`], it.lane));
       (E.overlays || []).forEach((o, i) => {
         const url = clipUrl(o.src);
         const face = url ? (o.kind === "video" ? `<video src="${escHtml(url)}#t=${(o.in || 0).toFixed(2)}" muted preload="metadata"></video>` : `<img src="${escHtml(url)}" alt="" loading="lazy" />`) : "";
-        put(into(o.track, "ov"), o.t0, o.t1, ["ov", i, x(o.t0), x(o.t1 - o.t0), "ovl", `${face}<span>${escHtml(String(o.src).split("/").pop())}</span>`, `Video chồng · ${fmt(o.t0)}–${fmt(o.t1)}`]);
+        put(into(o.track, "ov"), o.t0, o.t1, ["ov", i, x(o.t0), x(o.t1 - o.t0), "ovl", `${face}<span>${escHtml(String(o.src).split("/").pop())}</span>`, `Video chồng · ${fmt(o.t0)}–${fmt(o.t1)}`], o.lane);
       });
       layout(E).clips.forEach((c) => {
         const url = clipUrl(c.src);
@@ -577,7 +588,7 @@
         const vol = snd.volume_db || 0;
         const lab = `${ic(music ? "music" : snd.kind === "voice" ? "mic" : "audio-lines")}${escHtml(soundName(snd))}${vol ? ` · ${dbTxt(vol)}` : ""}`;
         const tip = `${music ? "Nhạc" : snd.kind === "voice" ? "Lồng tiếng" : "Hiệu ứng âm thanh"} ${soundName(snd)} · ${fmt(b.t0)}–${fmt(b.t1)} · ${dbTxt(vol)}${snd.anchor === "cuts" ? " · ở mỗi chỗ nối" : snd.anchor === "cta" ? " · sau câu thoại cuối" : ""}`;
-        put(into(b.tid, "au"), b.t0, b.t1, ["au", b.i, x(b.t0), x(b.len), `snd ${music ? "mus" : "sfx"}${snd.anchor ? " anchored" : ""}`, `<span class="lb">${lab}</span>${peakWave(snd.src, b, x(b.len))}`, tip]);
+        put(into(b.tid, "au"), b.t0, b.t1, ["au", b.i, x(b.t0), x(b.len), `snd ${music ? "mus" : "sfx"}${snd.anchor ? " anchored" : ""}`, `<span class="lb">${lab}</span>${peakWave(snd.src, b, x(b.len))}`, tip], snd.lane);
       });
     }
     const height = {};
@@ -594,7 +605,7 @@
     });
     tracks.innerHTML =
       `<div class="ruler" data-k="ruler">${ruler}</div>` +
-      list.map((r) => `<div class="track${r.t && r.t.muted ? " off" : ""}${r.t && r.t.locked ? " locked" : ""}" data-track="${r.k}"${r.tid ? ` data-tid="${r.tid}"` : ""}${tall(r)}>${rows[rowKey(r)]}</div>`).join("") +
+      list.map((r) => `<div class="track${r.t && r.t.muted ? " off" : ""}${r.t && r.t.locked ? " locked" : ""}" data-track="${r.k}"${r.tid ? ` data-tid="${r.tid}"` : ""} data-lanes="${height[rowKey(r)] || 1}"${tall(r)}>${rows[rowKey(r)]}</div>`).join("") +
       `<span class="playhead" id="paTlHead"></span><span class="snap hidden" id="paTlSnap"></span><span class="tip-agent hidden" id="paTlTip"></span>`;
     paintLabels(list, tall);
     paintProps();
@@ -1010,7 +1021,10 @@
       const last = st.hist.pop();
       if (last) st.redo.push(last);
     } else if (task.op) {
-      st.hist.push(task.op);
+      // #175: thao tác cùng group (một lần kéo: thêm hàng, chuyển khối, gọn hàng cũ) là một bước hoàn tác / làm lại
+      const top = st.hist.at(-1);
+      if (task.group && top && top.group === task.group) top.ops.push(task.op);
+      else st.hist.push({ ops: [task.op], group: task.group || "" });
       if (by !== "redo") st.redo = [];
     }
     if (it && it.index >= 0) {
@@ -1071,6 +1085,10 @@
     if (!st.busy) cursorEl().classList.add("hidden"); // #108: con trỏ agent chỉ hiện khi đang diễn một thao tác
   }
 
+  // #175: nhiều thao tác tay gửi một lần (không phải hoàn tác) mang chung group: server hoàn tác cả lô một lần
+  let groupSeq = 0;
+  const groupOf = (ops) => (ops.length > 1 && !ops.some((o) => o.op === "undo") ? { group: `u${Date.now().toString(36)}-${++groupSeq}` } : {});
+
   // Gửi thao tác tay nối tiếp. Server báo lại qua sự kiện op (by: user), apply() vẽ bản thật.
   async function send(ops, kind) {
     const gen = st.gen;
@@ -1078,7 +1096,7 @@
       const res = await fetch(`${st.url}/ops`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ops, by: "user" }),
+        body: JSON.stringify({ ops, by: "user", ...groupOf(ops) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error((typeof data.detail === "string" && data.detail) || `HTTP ${res.status}`);
@@ -1197,6 +1215,12 @@
         target.style.left = `${x(t0)}px`;
         ch = { track: k, index: i, t0, t1: t0 + (item.t1 - item.t0) };
         tip(`${t0.toFixed(2).replace(".", ",")} s`, x(t0));
+        const lane = laneAt(target.parentElement, ev.clientY); // #175: kéo lên / xuống hàng con trong cùng track
+        const was = target.parentElement === row ? Number(target.dataset.lane || 0) : -1;
+        if (lane != null && lane !== was) {
+          ch.lane = lane;
+          Object.assign(target.style, { top: `calc(${lane} * var(--lh) + 5px)`, bottom: "auto", height: "calc(var(--lh) - 10px)" });
+        }
       }
       if (ch && blk) ch.base = blk;
       const tid = target.parentElement.dataset.tid;
@@ -1226,6 +1250,14 @@
     const ops = [...(fresh ? [{ op: "track.add", kind }] : []), { ...m.op, track: tid }];
     if (emptied(st.edit, ch.track, from, ch.index)) ops.push({ op: "track.remove", id: from });
     return submit(ops);
+  }
+
+  // #175: hàng con dưới con trỏ trong một hàng track nhiều dòng con; null khi hàng chỉ một dòng
+  function laneAt(trackEl, cy) {
+    const n = Number(trackEl?.dataset.lanes || 1);
+    if (n < 2 || trackEl.dataset.tid === "__new") return null;
+    const r = trackEl.getBoundingClientRect();
+    return clamp(Math.floor(((cy - r.top) / r.height) * n), 0, n - 1);
   }
 
   // hàng track cùng loại dưới con trỏ (kéo khối sang track khác)
@@ -1344,8 +1376,8 @@
     $("#btnTlUndo").addEventListener("click", () => submit([{ op: "undo" }]));
     $("#btnTlRedo").addEventListener("click", () => {
       if (locked()) return;
-      const op = st.redo.pop();
-      if (op) submit([op], "redo");
+      const step = st.redo.pop();
+      if (step) submit(step.ops, "redo");
       $("#btnTlRedo").disabled = !st.redo.length;
     });
     $("#btnTlSplit").addEventListener("click", split);
@@ -1436,7 +1468,7 @@
     if (!data || !data.edit) return;
     if (!st.edit) return load(data.edit);
     const rev = Number(data.rev) || 0;
-    enqueue(st.queue, { rev, op: data.op, edit: data.edit, by: data.by, item: data.item, use: data.use });
+    enqueue(st.queue, { rev, op: data.op, edit: data.edit, by: data.by, item: data.item, use: data.use, group: data.group || "" });
     paintLock();
     pump();
   }

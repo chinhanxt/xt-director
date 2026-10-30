@@ -400,7 +400,8 @@ async function main() {
       await waitFor(`document.querySelectorAll('#paTlTracks .tc.cap').length===6`, 8000);
       assert.ok(fake.calls.some((c) => c.kind === "analyze"), "chưa gọi /analyze");
       const sent = opsCalls().slice(n);
-      assert.deepStrictEqual(sent, [{ ops: [{ op: "caption.from_words", style: "K01" }, { op: "caption.style", style: { style: "K01" } }], by: "user" }]);
+      assert.ok(sent.length === 1 && /^u/.test(sent[0].group || ""), "#175: lô nhiều thao tác tay mang group (hoàn tác 1 lần)");
+      assert.deepStrictEqual(sent.map(({ group, ...c }) => c), [{ ops: [{ op: "caption.from_words", style: "K01" }, { op: "caption.style", style: { style: "K01" } }], by: "user" }]);
       assert.strictEqual(await ev(`return window.PostAgent.state.job.status`), "idle", "chép lời không làm agent chạy");
     });
 

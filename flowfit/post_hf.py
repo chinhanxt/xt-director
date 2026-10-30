@@ -585,19 +585,27 @@ def block_meta() -> dict[str, dict]:
             for it in items if it.get('tab') == 'hieu-ung' and it.get('block')}
 
 
-def lanes(items: list[tuple[int, float, float]]) -> dict[int, int]:
-    """#154: dòng con của các mục trùng giờ trên cùng một track (như PostTimeline.lanes): xếp theo (t0, index), mục
-    vào dòng đầu tiên đã trống tới t0. Trả {index: dòng}, dòng 0 trên cùng."""
-    ends: list[float] = []
+def lanes(items: list[tuple]) -> dict[int, int]:
+    """#154: dòng con của các mục trùng giờ trên cùng một track (như PostTimeline.lanes). Mục (i, t0, t1[, lane]):
+    #175: mục có lane (kéo tay tới) vào đúng dòng đó nếu không trùng giờ mục đã ở đó; còn lại xếp theo (t0, index),
+    vào dòng đầu tiên trống suốt [t0, t1]. Dòng trống ở giữa gọn đi. Trả {index: dòng}, dòng 0 trên cùng."""
+    rows: dict[int, list[tuple[float, float]]] = {}
     out = {}
-    for i, t0, t1 in sorted(items, key=lambda x: (x[1], x[0])):
-        k = next((n for n, e in enumerate(ends) if e <= t0 + 1e-3), len(ends))
-        if k == len(ends):
-            ends.append(t1)
+    free = lambda k, t0, t1: all(t1 <= a + 1e-3 or t0 >= b - 1e-3 for a, b in rows.get(k, []))  # noqa: E731
+    rest = []
+    for it in sorted(items, key=lambda x: (x[1], x[0])):
+        i, t0, t1, pin = (*it, None)[:4]
+        if pin is not None and free(pin, t0, t1):
+            rows.setdefault(pin, []).append((t0, t1))
+            out[i] = pin
         else:
-            ends[k] = t1
+            rest.append((i, t0, t1))
+    for i, t0, t1 in rest:
+        k = next(k for k in range(len(items) + 21) if free(k, t0, t1))
+        rows.setdefault(k, []).append((t0, t1))
         out[i] = k
-    return out
+    rank = {k: n for n, k in enumerate(sorted(set(out.values())))}
+    return {i: rank[k] for i, k in out.items()}
 
 
 def fx_order(edit) -> list[int]:
@@ -608,9 +616,9 @@ def fx_order(edit) -> list[int]:
     for tid in reversed(tracks):
         if tid in hidden:
             continue
-        mine = [(i, f.t0, f.t1) for i, f in enumerate(edit.fx) if (getattr(f, 'track', '') or tracks[0]) == tid]
+        mine = [(i, f.t0, f.t1, getattr(f, 'lane', None)) for i, f in enumerate(edit.fx) if (getattr(f, 'track', '') or tracks[0]) == tid]
         lane = lanes(mine)
-        out += sorted((i for i, _, _ in mine), key=lambda i: (-lane[i], i))
+        out += sorted((i for i, *_ in mine), key=lambda i: (-lane[i], i))
     return out
 
 

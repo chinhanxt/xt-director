@@ -164,6 +164,12 @@ async function main() {
     const id = await ev(`return window.PostAgent.state.job.id`);
     await ev(`document.querySelector('[data-speed="skip"]').click()`);
     await waitFor(`window.PostLibrary.state.lib && window.PostLibrary.state.lib.items.length`);
+    await check("#175 mọi ô Nguồn có nhãn thời lượng đúng ±0,1 s (API, không nạp <video>)", async () => {
+      await waitFor(`document.querySelectorAll('#paLibBody .ctile').length && [...document.querySelectorAll('#paLibBody .ctile .d')].every(d=>d.textContent)`, 15000);
+      const d = await ev(`return [...document.querySelectorAll('#paLibBody .ctile')].map(n=>({d:n.querySelector('.d').textContent, v:n.querySelectorAll('video').length}))`);
+      notes.push(`nhãn ô Nguồn: ${d.map((x) => x.d).join(", ")}`);
+      assert.ok(d.length >= 2 && d.every((x) => Math.abs(parseFloat(x.d.replace(",", ".")) - 3) <= 0.1 && !x.v), JSON.stringify(d));
+    });
     const r0 = await ev(`return ${TL}.rev`);
     await api("POST", `/flowfit/api/post/edits/${id}/ops`, { by: "agent", ops: [
       { op: "text.add", t0: 0, t1: 0.9, text: "Ai dáng nhỏ coi nè", pos: "top", style: { role: "hook", preset: "H02" } },
@@ -222,6 +228,57 @@ async function main() {
       const rev2 = await ev(`return ${TL}.rev`);
       await drag(b, { x: b.x, y: to.y }, 8);
       await waitFor(`${TL}.rev>=${rev2 + 2} && ${TL}.edit.fx[2].track==='fx-1' && !${TL}.edit.tracks.some(t=>t.id==='fx-2')`, 8000);
+    });
+    // ---------- #175: hàng con cố định, hoàn tác 1 bước, nhãn thời lượng ô Nguồn ----------
+    await check("#175 kéo khối từ hàng con 2 sang 3 (không trùng giờ) thì ở lại hàng 3, cả sau khi tải lại", async () => {
+      const r = await ev(`return ${TL}.rev`);
+      await api("POST", `/flowfit/api/post/edits/${id}/ops`, { by: "agent", ops: [{ op: "fx.add", t0: 3.2, t1: 3.8, block: "fx-arrow" }] });
+      await waitFor(`${TL}.rev>${r} && ${TL}.edit.fx.length===4 && document.querySelector('#paTlTracks .tc[data-k="fx"][data-i="3"]')`, 8000);
+      await sleep(300);
+      const laneOf = () => ev(`return Number(document.querySelector('#paTlTracks .tc[data-k="fx"][data-i="3"]').dataset.lane)`);
+      assert.strictEqual(await laneOf(), 1, "tự xếp: hàng con 2 (chỉ trùng grain phim)");
+      const b = await ev(`const n=document.querySelector('#paTlTracks .tc[data-k="fx"][data-i="3"]'); const r=n.getBoundingClientRect(); return {x:r.left+r.width/2, y:r.top+r.height/2, h:r.height}`);
+      const lh = await ev(`const t=document.querySelector('#paTlTracks .track[data-tid="fx-1"]'); return t.getBoundingClientRect().height/Number(t.dataset.lanes)`);
+      const rev = await ev(`return ${TL}.rev`);
+      await drag(b, { x: b.x, y: b.y + lh }, 8);
+      await waitFor(`${TL}.rev>${rev} && ${TL}.edit.fx[3].lane===2`, 8000);
+      await sleep(200);
+      assert.strictEqual(await laneOf(), 2, "sau khi server trả về vẫn ở hàng con 3");
+      const fresh = await api("GET", `/flowfit/api/post/edits/${id}`);
+      assert.strictEqual(fresh.fx[3].lane, 2);
+      await ev(`window.PostTimeline.load(${JSON.stringify(fresh)})`);
+      await waitFor(`document.querySelector('#paTlTracks .tc[data-k="fx"][data-i="3"]')`);
+      assert.strictEqual(await laneOf(), 2, "tải lại vẫn ở hàng con 3");
+      await api("POST", `/flowfit/api/post/edits/${id}/ops`, { by: "user", ops: [{ op: "undo" }, { op: "undo" }] });
+      await waitFor(`${TL}.edit.fx.length===3`, 8000);
+    });
+
+    await check("#175 kéo khối tạo track mới rồi Hoàn tác 1 lần thì về như cũ (không còn fx-2)", async () => {
+      await sleep(300);
+      const before = await api("GET", `/flowfit/api/post/edits/${id}`);
+      const blk = await ev(`const n=document.querySelector('#paTlTracks .tc[data-k="fx"][data-i="2"]'); const r=n.getBoundingClientRect(); return {x:r.left+r.width/2, y:r.top+r.height/2}`);
+      const rev = await ev(`return ${TL}.rev`);
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: blk.x, y: blk.y });
+      await mouse("mousePressed", blk.x, blk.y);
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: blk.x, y: blk.y + 6, button: "left", buttons: 1 });
+      await waitFor(`document.querySelector('#paTlTracks .track.tr-new[data-track="fx"]')`, 3000);
+      const sp = await ev(`const r=document.querySelector('#paTlTracks .track.tr-new').getBoundingClientRect(); return {x:r.left, y:r.top+r.height/2}`);
+      for (let k = 1; k <= 8; k++) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: blk.x, y: blk.y + ((sp.y - blk.y) * k) / 8, button: "left", buttons: 1 }), await sleep(16);
+      await mouse("mouseReleased", blk.x, sp.y);
+      await waitFor(`${TL}.rev>=${rev + 2} && ${TL}.edit.fx[2].track==='fx-2'`, 8000);
+      await sleep(200);
+      const rev2 = await ev(`return ${TL}.rev`);
+      await ev(`document.querySelector('#btnTlUndo').click()`);
+      await waitFor(`${TL}.rev>${rev2} && ${TL}.edit.fx[2].track==='fx-1' && !${TL}.edit.tracks.some(t=>t.id==='fx-2')`, 8000);
+      const after = await api("GET", `/flowfit/api/post/edits/${id}`);
+      const strip = (e) => JSON.stringify({ ...e, rev: 0 });
+      assert.strictEqual(strip(after), strip(before), "một lần Hoàn tác về đúng bản trước khi kéo");
+      assert.ok(!(await ev(`return document.querySelector('#btnTlRedo').disabled`)), "Làm lại bật");
+      await ev(`document.querySelector('#btnTlRedo').click()`);
+      await waitFor(`${TL}.edit.fx[2].track==='fx-2'`, 8000);
+      await sleep(200);
+      await ev(`document.querySelector('#btnTlUndo').click()`);
+      await waitFor(`${TL}.edit.fx[2].track==='fx-1' && !${TL}.edit.tracks.some(t=>t.id==='fx-2')`, 8000);
     });
     await shot("154-timeline-dong-con.png", await ev(`const r=document.querySelector('#paTl').getBoundingClientRect(); return {x:r.left,y:r.top,width:r.width,height:r.height}`));
 

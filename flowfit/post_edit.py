@@ -153,10 +153,14 @@ class Caption(Model):
 
 
 def drop_none_box(out):
-    for k in ('box', 'keys'):
-        if isinstance(out, dict) and k in out and out[k] is None:
-            out.pop(k)
+    if isinstance(out, dict):
+        for k in ('box', 'lane', 'keys'):  # #175: lane chưa đặt cũng không ghi; #174: keys cũng vậy
+            if out.get(k, 0) is None:
+                out.pop(k)
     return out
+
+
+LANE = Field(None, ge=0, le=20)  # #175: hàng con trong track (0 = trên cùng) đã kéo tới; None = tự xếp theo giờ
 
 
 class Box(Model):
@@ -188,6 +192,7 @@ class Text(Model):
     pos: str = ''
     track: str = ''  # #143: id track chữ; '' = track chữ đầu tiên
     box: Optional[Box] = None  # #154: không có = chỗ theo pos như cũ
+    lane: Optional[int] = LANE
 
     @model_serializer(mode='wrap')
     def _short(self, handler):  # chưa đặt khung: edit.json giữ dạng cũ
@@ -201,6 +206,7 @@ class Fx(Model):
     params: dict = {}
     track: str = ''  # #154: id track hiệu ứng; '' = track hiệu ứng đầu tiên
     box: Optional[Box] = None  # #154: không có = chỗ vẽ sẵn trong khối
+    lane: Optional[int] = LANE
     keys: Optional[list[Key]] = None  # #174: box theo thời gian (vòng khoanh bám vật); không có = box đứng yên
 
     @field_validator('keys')
@@ -281,6 +287,11 @@ class Sound(Model):
     duck: bool = False  # tự hạ khi có thoại (nhạc)
     duck_db: float = Field(MUSIC_DUCK_DB, ge=-30, le=0)
     anchor: Literal['', 'cuts', 'cta'] = ''
+    lane: Optional[int] = LANE
+
+    @model_serializer(mode='wrap')
+    def _short(self, handler):
+        return drop_none_box(handler(self))
 
 
 class Overlay(Model):
@@ -298,6 +309,11 @@ class Overlay(Model):
     fade_in: float = Field(0.0, ge=0, le=5)
     fade_out: float = Field(0.0, ge=0, le=5)
     rot: float = Field(0.0, ge=-180, le=180)  # #154: độ xoay
+    lane: Optional[int] = LANE
+
+    @model_serializer(mode='wrap')
+    def _short(self, handler):
+        return drop_none_box(handler(self))
 
 
 def default_tracks() -> list[Track]:
@@ -474,6 +490,7 @@ class TextUpdate(Op):
     pos: Optional[str] = None
     track: Optional[str] = None
     box: Optional[Box] = None
+    lane: Optional[int] = LANE
 
 
 class TextRemove(Op):
@@ -501,6 +518,7 @@ class FxUpdate(Op):
     params: Optional[dict] = None
     track: Optional[str] = None
     box: Optional[Box] = None
+    lane: Optional[int] = LANE
     keys: Optional[list[Key]] = None  # #174: [] = bỏ keys; chỉ gửi box (không keys) cũng bỏ keys: box đứng yên
 
 
@@ -575,6 +593,7 @@ class AudioUpdate(Op):
     duck: Optional[bool] = None
     duck_db: Optional[float] = Field(None, ge=-30, le=0)
     dur: Optional[float] = None  # server tự điền khi đổi src
+    lane: Optional[int] = LANE
 
 
 class AudioRemove(Op):
@@ -614,6 +633,7 @@ class OverlayUpdate(Op):
     fade_out: Optional[float] = Field(None, ge=0, le=5)
     rot: Optional[float] = Field(None, ge=-180, le=180)
     box: Optional[Box] = None  # #154: khung chung → x, y, w, rot (cao theo tỉ lệ ảnh)
+    lane: Optional[int] = LANE
 
 
 class OverlayRemove(Op):
@@ -743,6 +763,7 @@ OP = TypeAdapter(AnyOp)
 class OpsIn(BaseModel):
     ops: list[AnyOp] = Field(min_length=1)
     by: str = 'agent'
+    group: str = Field('', max_length=64)  # #175: các thao tác cùng group (có thể qua nhiều lần gửi) hoàn tác một lần
 
 
 class ClipIn(BaseModel):
@@ -1421,24 +1442,31 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
             return {}
         return {c.get('src', ''): c.get('words', []) for c in json.loads(p.read_text()).get('clips', [])}
 
-    def plan(edit_id: str, ops: list[Op]) -> list[tuple[Op, dict]]:
+    def pop_group(effective: list[tuple[Op, str]]):
+        """#175: hoàn tác thao tác cuối, cùng mọi thao tác liền trước có cùng group (khác rỗng) với nó."""
+        _, g = effective.pop()
+        while g and effective and effective[-1][1] == g:
+            effective.pop()
+
+    def plan(edit_id: str, ops: list[Op], group: str = '') -> list[tuple[Op, dict]]:
         """Tính trước các thao tác trên bản dựng hiện tại, chưa ghi gì; thao tác sai thì ném OpError (không áp nửa vời)."""
         f = folder(edit_id)
         edit = load(edit_id)
         base = Edit.model_validate_json((f / 'base.json').read_text())
-        effective = []  # các thao tác còn hiệu lực (sau khi trừ undo), để hoàn tác bằng cách phát lại
+        effective = []  # (thao tác, group) còn hiệu lực (sau khi trừ undo), để hoàn tác bằng cách phát lại
         for line in (f / 'ops.jsonl').read_text().splitlines():
-            op = OP.validate_python(json.loads(line)['op'])
-            effective.pop() if isinstance(op, Undo) else effective.append(op)
+            rec = json.loads(line)
+            op = OP.validate_python(rec['op'])
+            pop_group(effective) if isinstance(op, Undo) else effective.append((op, rec.get('group', '')))
         done = []
         for op in ops:
             if isinstance(op, Undo):
                 if not effective:
                     raise OpError('undo: không còn thao tác nào để lùi')
-                effective.pop()
+                pop_group(effective)
                 rev = edit.rev
                 edit = base
-                for old in effective:
+                for old, _ in effective:
                     edit = apply(edit, old)
                 edit = edit.model_copy(update={'rev': rev})
             else:
@@ -1449,7 +1477,7 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                     speech_guard(ClipTrim(op='clip.trim', index=0, in_=op.in_ or None, out=op.out),
                                  Clip(src=op.src, in_=op.in_, out=op.out or op.dur, dur=op.dur), words_of(edit_id))
                 edit = apply(edit, op)
-                effective.append(op)
+                effective.append((op, group))
             edit.rev += 1
             done.append((op, dump(edit)))
         return done
@@ -1459,14 +1487,17 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         extra (agent, #109): {item, use} của mục thư viện sinh ra thao tác, đi kèm sự kiện op."""
         f = folder(edit_id)
         at = time.strftime('%Y-%m-%dT%H:%M:%S%z')
+        group = {'group': extra['group']} if extra.get('group') else {}  # #175: chỉ ghi khi có, ops.jsonl cũ y nguyên
+        extra = {k: v for k, v in extra.items() if k != 'group'}
         with (f / 'ops.jsonl').open('a') as out:
             for op, state in done:
-                out.write(json.dumps({'rev': state['rev'], 'op': op.model_dump(by_alias=True), 'at': at, 'by': by},
-                                     ensure_ascii=False) + '\n')
+                rec = {'rev': state['rev'], 'op': op.model_dump(by_alias=True), 'at': at, 'by': by}
+                out.write(json.dumps({**rec, **({} if isinstance(op, Undo) else group)}, ensure_ascii=False) + '\n')
         write_json(f / 'edit.json', done[-1][1])
         log = log_of(edit_id)
         for op, state in done:
-            log.emit('op', {'rev': state['rev'], 'op': op.model_dump(by_alias=True), 'edit': state, 'by': by, **extra})
+            log.emit('op', {'rev': state['rev'], 'op': op.model_dump(by_alias=True), 'edit': state, 'by': by, **extra,
+                            **({} if isinstance(op, Undo) else group)})
         if any(isinstance(op, ClipAdd) for op, _ in done):
             auto_analyze(edit_id)
         return done[-1][1]
@@ -1474,10 +1505,10 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
     @router.post('/edits/{edit_id}/ops')
     async def ops(edit_id: str, req: OpsIn):
         try:
-            done = plan(edit_id, req.ops)
+            done = plan(edit_id, req.ops, req.group)
         except OpError as exc:
             raise HTTPException(422, str(exc))
-        return commit(edit_id, done, req.by)
+        return commit(edit_id, done, req.by, group=req.group)
 
     @router.post('/edits/{edit_id}/events')
     async def say(edit_id: str, req: EventIn):
