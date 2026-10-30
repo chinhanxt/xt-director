@@ -663,10 +663,19 @@
     on("image", (d) => {
       const c = run.cards[d.i];
       if (!c) return;
-      Object.assign(c, { st: "done", image: d.image, checks: d.checks || [], pass: d.pass });
+      Object.assign(c, { st: "done", image: d.image, checks: d.checks || [], pass: d.pass, pending: !!d.pending });
       run.newIds.push(d.image.id);
       if (!st.lib.some((x) => x.id === d.image.id)) st.lib.unshift(d.image);
       renderLib();
+    });
+    // Tự kiểm chạy sau khi ảnh đã hiện: cập nhật nhãn đạt / chưa đạt của thẻ và ảnh trong kho
+    on("check", (d) => {
+      const c = run.cards[d.i];
+      if (c) Object.assign(c, { image: d.image, checks: d.checks || [], pass: d.pass, pending: false });
+      const k = st.lib.findIndex((x) => x.id === d.image.id);
+      if (k >= 0) st.lib[k] = d.image;
+      renderLib();
+      renderRun();
     });
     on("error", (d) => {
       if (d.i != null) {
@@ -756,7 +765,8 @@
   function cardHtml(c, k, run) {
     if (c.st === "done") {
       const e = c.image;
-      const badge = c.pass === false ? `<span class="badge warn">${ic("triangle-alert")}Bản ${k + 1} · chưa đạt</span>` : `<span class="badge">${ic("check")}Bản ${k + 1}</span>`;
+      const badge = c.pending ? `<span class="badge">${ic("loader-circle", "spin")}Bản ${k + 1} · đang tự kiểm</span>`
+        : c.pass === false ? `<span class="badge warn">${ic("triangle-alert")}Bản ${k + 1} · chưa đạt</span>` : `<span class="badge">${ic("check")}Bản ${k + 1}</span>`;
       return `<div class="pc" data-card="${k}"><div class="face" style="aspect-ratio:${ratioOf(e)}"><img class="im" src="${esc(fileUrl(e.file))}" alt="" data-act="view" data-id="${e.id}" />${badge}</div>
           <div class="meta"><b>${secText(e.seconds)}</b><span class="acts">
             <button class="icon-btn xs" data-act="view" data-id="${e.id}" title="Xem">${ic("eye")}</button>

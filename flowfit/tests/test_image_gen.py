@@ -294,7 +294,12 @@ async def test_job_count_three_puts_three_checked_images_in_library(api):
         listed = (await client.get("/api/images")).json()
         filtered = (await client.get("/api/images", params={"template": "sheet"})).json()
         found = (await client.get("/api/images", params={"q": "túi ảnh 3"})).json()
-    images = [e["data"] for e in events if e["event"] == "image"]
+    shown = [e["data"] for e in events if e["event"] == "image"]
+    images = [e["data"] for e in events if e["event"] == "check"]
+    assert len(shown) == 3 and all(ev["pending"] is True and ev["pass"] is None for ev in shown)
+    # ảnh hiện trước rồi mới tự kiểm (không chặn ảnh chờ model xem lại)
+    kinds = [(e["event"], e["data"].get("i")) for e in events if e["event"] in ("image", "check")]
+    assert all(kinds.index(("image", k)) < kinds.index(("check", k)) for k in range(3))
     assert len(images) == 3
     for ev in images:
         assert ev["pass"] is True and "retried" not in ev
@@ -323,7 +328,7 @@ async def test_failed_self_check_does_not_regenerate(api):
     async with client:
         r = await client.post("/api/images/jobs", json={"inputs": FOUR_ROLES[:1], "prompt": "Character sheet.", "count": 1})
         events = await wait_job(module, r.json()["job"]["id"])
-    [image] = [e["data"] for e in events if e["event"] == "image"]
+    [image] = [e["data"] for e in events if e["event"] == "check"]
     assert image["pass"] is False and "retried" not in image
     assert image["checks"][0]["ok"] is False and image["checks"][0]["note"] == "tay trái 6 ngón"
     assert len(calls("gen")) == 1 and len(calls("check")) == 1 and calls("writer") == []

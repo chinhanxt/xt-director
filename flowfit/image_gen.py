@@ -688,6 +688,18 @@ class Library:
         self.save([entry, *self.load()])
         return entry
 
+    def update(self, iid: str, **fields) -> dict:
+        """Sửa vài trường của một ảnh (giá trị None = bỏ trường đó)."""
+        items = self.load()
+        for x in items:
+            if x['id'] == iid:
+                x.update({k: v for k, v in fields.items() if v is not None})
+                for k in [k for k, v in fields.items() if v is None]:
+                    x.pop(k, None)
+                self.save(items)
+                return x
+        raise HTTPException(404, 'Không có ảnh này trong kho')
+
     def get(self, iid: str) -> dict:
         entry = next((x for x in self.load() if x['id'] == iid), None)
         if entry is None:
@@ -745,22 +757,25 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
                 out = Path(tmp) / 'result.png'
                 prompt, refs = job['prompt'], ref_files(inputs)
                 seconds = await draw(prompt, refs, out)
-                if not body.skip_check:
-                    log.emit('step', {'job': jid, 'i': k, 'phase': 'check', 'text': f'Tự kiểm ảnh {k + 1}',
-                                      'seconds': seconds})
-                checked = time.time()
-                check = ({'checks': [], 'pass': None, 'fix': '', 'skipped': True} if body.skip_check
-                         else await self_check(out, refs, tpl, inputs, prompt))
                 record = [{x: i[x] for x in ('n', 'role', 'mode') if i[x] is not None} | {'path': i['url']} for i in inputs]
                 entry = lib.add(out, template=tpl['id'], prompt=prompt, summary_vi=job['summary_vi'],
-                                inputs=record, checks=check['checks'], **{'pass': check['pass']},
+                                inputs=record, checks=[], **{'pass': None},
                                 aspect=job['aspect'], job=jid, engine=body.engine,
                                 model=model, seconds=seconds, attempts=1,
-                                check_seconds=round(time.time() - checked, 1),
-                                **({'check_skipped': True} if check.get('skipped') else {}),
-                                **({'check_error': check['error']} if check.get('error') else {}))
-        job['images'].append(entry['id'])
-        log.emit('image', {'job': jid, 'i': k, 'image': entry, 'checks': check['checks'], 'pass': check['pass']})
+                                **({'check_skipped': True} if body.skip_check else {'check_pending': True}))
+            job['images'].append(entry['id'])
+            # Ảnh hiện ngay khi vẽ xong; tự kiểm (nếu bật) chạy sau rồi báo sự kiện `check` (không chặn ảnh ~35 s)
+            log.emit('image', {'job': jid, 'i': k, 'image': entry, 'checks': [], 'pass': None,
+                               'pending': not body.skip_check})
+            if body.skip_check:
+                return entry
+            log.emit('step', {'job': jid, 'i': k, 'phase': 'check', 'text': f'Tự kiểm ảnh {k + 1}', 'seconds': seconds})
+            checked = time.time()
+            check = await self_check(lib.path(entry), refs, tpl, inputs, prompt)
+            entry = lib.update(entry['id'], checks=check['checks'], **{'pass': check['pass']},
+                               check_seconds=round(time.time() - checked, 1), check_pending=None,
+                               **({'check_error': check['error']} if check.get('error') else {}))
+        log.emit('check', {'job': jid, 'i': k, 'image': entry, 'checks': check['checks'], 'pass': check['pass']})
         return entry
 
     try:
