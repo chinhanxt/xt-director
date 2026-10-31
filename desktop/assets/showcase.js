@@ -1,7 +1,9 @@
 "use strict";
-/* Sản xuất · Khoe đồ nhanh (#215): 1 bộ đồ ra 1 video khoe đồ 9:16 qua FlowFit /api/showcase (docs/PLAN-khoe-do-nhanh.md §5.1).
-   Cột trái là các bước (ảnh vào, mẫu, bối cảnh, thời lượng, ảnh gốc, phân tích, tạo tất cả, lịch sử); bên phải ảnh gốc,
-   video hoàn chỉnh và thẻ clip. Job tạo ở thao tác đầu (POST /jobs), id giữ trong localStorage để mở lại tab vẫn còn.
+/* Sản xuất · Khoe đồ nhanh (#215, #227): 1 bộ đồ ra 1 video khoe đồ 9:16 qua FlowFit /api/showcase (docs/PLAN-khoe-do-nhanh.md §5.1).
+   #227: thanh 4 bước + Lịch sử bật ra; cột trái Thiết lập gọn (ảnh, công cụ + ghi chú ghép, mẫu dạng thẻ, chip thời lượng);
+   bên phải "Việc tiếp theo" một nút chính theo trạng thái job (ảnh gốc viết prompt + tạo một lần bấm, tự Phân tích
+   chuyển động khi có ảnh gốc, "Tạo video" là bước duyệt, không tự chạy Muse), dưới là hàng Ảnh gốc · thẻ clip · Video.
+   Job tạo ở thao tác đầu (POST /jobs), id giữ trong localStorage để mở lại tab vẫn còn.
    Cập nhật qua SSE /jobs/<id>/stream, mất SSE thì hỏi lại GET job mỗi 3 giây. Client chịu được trường lạ / thiếu trường phụ. */
 (() => {
   const DEFAULTS = {
@@ -88,6 +90,8 @@
   const JOB_KEY = "embong_showcase_job";
   const SET_KEY = "embong_showcase_settings";
   const SET_V = 3; // #221: mặc định 18 s / 6 s / Ngẫu nhiên; 3: bỏ mẫu + thời lượng + chuyển cảnh bị ghi nhầm từ job cũ
+  const TOTAL_CHIPS = [15, 18, 20, 30]; // #227: Thời lượng chọn nhanh
+  const SEC_CHIPS = [5, 6, 8];
   const $ = (sel) => document.querySelector(sel);
   const ic = (name, cls) => `<i data-lucide="${name}"${cls ? ` class="${cls}"` : ""}></i>`;
   const esc = (s) =>
@@ -95,6 +99,7 @@
   const ui = () => window.EmBongUI;
   const toast = (msg, err) => ui()?.showToast(msg, err);
   const pad = (k) => String(k).padStart(2, "0");
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const saved = (() => {
     try {
@@ -122,13 +127,17 @@
       clipSec: Number(saved.clipSec) || DEFAULTS.limits.clip_sec,
       join: saved.join || "random",
       engine: saved.engine || "agy",
+      note: "", // #227: Ghi chú ghép, theo job
     },
     history: [],
-    busy: {}, // việc đang gửi: create, check, mprompt, master, motion, run, clip<k>, motion<k>
+    busy: {}, // việc đang gửi: create, check, mprompt, master, make, motion, run, clip<k>, motion<k>, assemble
+    checkQueued: false,
     promptDirty: false, // ô prompt ảnh gốc đã sửa tay
     dirty: {}, // k → prompt clip đang sửa, chưa lưu
     saveT: {}, // k → hẹn lưu prompt clip
     seenRun: {}, // `${k}:${tries}` → mốc bắt đầu chạy (ms) khi job không có started
+    autoMotion: {}, // `${job}|${ảnh gốc}` → đã tự Phân tích chuyển động một lần (#227)
+    next: { kind: "add" },
     es: null,
     poll: null,
     tick: null,
@@ -138,12 +147,11 @@
   };
 
   // cài đặt người dùng tự chọn (khác tùy chọn của job đang mở): Job mới quay về đây, mở job cũ không ghi đè
-  let prefs = (({ bgRef, ...rest }) => (void bgRef, rest))(st.set);
+  const prefsOf = ({ bgRef, note, ...rest }) => (void bgRef, void note, rest);
+  let prefs = prefsOf(st.set);
   const saveSet = () => {
-    const { bgRef, ...rest } = st.set;
-    void bgRef;
-    prefs = rest;
-    localStorage.setItem(SET_KEY, JSON.stringify({ ...rest, v: SET_V }));
+    prefs = prefsOf(st.set);
+    localStorage.setItem(SET_KEY, JSON.stringify({ ...prefs, v: SET_V }));
   };
 
   async function api(url, opts = {}) {
@@ -178,6 +186,7 @@
   };
   const inputsReady = () => (st.set.swap ? Boolean(st.inputs.person && st.inputs.outfits.length) : Boolean(st.inputs.dressed));
   const nameOf = (list, id) => (st.opts[list].find((x) => x.id === id) || {}).name || id || "";
+  const promptOf = (c) => String(st.dirty[c.k] ?? c.prompt ?? "").trim();
 
   function settingsBody() {
     return {
@@ -187,13 +196,15 @@
       total: st.set.total,
       clip_sec: st.set.clipSec,
       join: st.set.join,
+      engine: st.set.engine,
+      note: st.set.swap ? st.set.note.trim() : "", // #227: AI viết prompt ảnh gốc làm theo ghi chú ghép
     };
   }
   function inputsBody() {
     return st.set.swap ? { person: st.inputs.person, outfits: st.inputs.outfits.slice(0, 3) } : { dressed: st.inputs.dressed };
   }
 
-  // job từ server → bản nháp trên máy (mẫu, bối cảnh, thời lượng, ảnh vào)
+  // job từ server → bản nháp trên máy (mẫu, bối cảnh, thời lượng, ảnh vào, công cụ, ghi chú)
   function adoptJob(job) {
     const inp = job.inputs || {};
     st.inputs = { dressed: inp.dressed || "", person: inp.person || "", outfits: Array.isArray(inp.outfits) ? inp.outfits.filter(Boolean) : [] };
@@ -208,7 +219,9 @@
     if (Number(job.total)) st.set.total = Number(job.total);
     if (Number(job.clip_sec)) st.set.clipSec = Number(job.clip_sec);
     if (job.join) st.set.join = job.join;
-    if (job.master?.engine) st.set.engine = job.master.engine;
+    const eng = job.master?.engine || job.engine;
+    if (eng) st.set.engine = eng;
+    st.set.note = String(job.master_note ?? job.note ?? "");
   }
 
   function setJob(job, { adopt = false } = {}) {
@@ -309,6 +322,7 @@
       st.job = null;
       setJob(j, { adopt: true });
       paintSettings();
+      paint();
     } catch (err) {
       if (err.status === 404) {
         localStorage.removeItem(JOB_KEY);
@@ -324,7 +338,7 @@
     st.dirty = {};
     st.promptDirty = false;
     st.inputs = { dressed: "", person: "", outfits: [] };
-    Object.assign(st.set, prefs, { bg: "keep", bgRef: "" }); // job mới: cài đặt tự chọn, bối cảnh "Giữ bối cảnh của ảnh"
+    Object.assign(st.set, prefs, { bg: "keep", bgRef: "", note: "" }); // job mới: cài đặt tự chọn, bối cảnh "Giữ bối cảnh của ảnh"
     $("#scMasterPrompt").value = "";
     localStorage.removeItem(JOB_KEY);
     paintSettings();
@@ -334,9 +348,11 @@
   // ---------- kiểm khớp mẫu (gửi kèm ảnh vào + tùy chọn đang chọn) ----------
   function queueCheck() {
     clearTimeout(st.checkT);
+    st.checkQueued = true;
     st.checkT = setTimeout(check, 250);
   }
   async function check() {
+    st.checkQueued = false;
     if (!inputsReady()) return paint();
     st.busy.check = true;
     paint();
@@ -367,26 +383,61 @@
       else refetchSoon();
       return r;
     } catch (err) {
-      toast(err.message, true);
+      if (!err.quiet) toast(err.message, true);
+      return { error: err };
     } finally {
       st.busy[key] = false;
       paint();
     }
   }
 
-  const writeMasterPrompt = () =>
-    act("mprompt", async () => {
-      const r = await api(jobUrl("/master/prompt"), { method: "POST", body: { engine: st.set.engine, inputs: inputsBody(), ...settingsBody() } });
-      const p = typeof r?.prompt === "string" ? r.prompt : unwrap(r)?.master?.prompt;
-      if (typeof p === "string") {
+  const askMasterPrompt = () => api(jobUrl("/master/prompt"), { method: "POST", body: { inputs: inputsBody(), ...settingsBody() } });
+  const takePrompt = (r) => {
+    const p = typeof r?.prompt === "string" ? r.prompt : "";
+    if (p) {
+      st.promptDirty = false;
+      $("#scMasterPrompt").value = p;
+    }
+    return p;
+  };
+
+  const writeMasterPrompt = () => act("mprompt", async () => (takePrompt(await askMasterPrompt()), {}));
+
+  // FlowFit viết prompt ảnh gốc ngầm (master.status writing → idle + prompt): chờ qua SSE, hỏi lại mỗi 1,5 giây
+  async function waitMasterPrompt(jid, ms = 180000) {
+    const t0 = Date.now();
+    for (let n = 1; Date.now() - t0 < ms; n++) {
+      if (st.job?.id !== jid) throw Object.assign(new Error("Đã chuyển sang job khác"), { quiet: true });
+      const m = master();
+      if (m.status === "error") throw new Error(m.error || "AI viết prompt ảnh gốc lỗi");
+      if (m.status !== "writing" && String(m.prompt || "").trim()) return String(m.prompt).trim();
+      await sleep(300);
+      if (n % 5 === 0) await refetch();
+    }
+    throw new Error("AI viết prompt ảnh gốc quá lâu, bấm Tạo ảnh gốc lại");
+  }
+
+  const drawWith = (prompt) => api(jobUrl("/master"), { method: "POST", body: { engine: st.set.engine, prompt } });
+
+  // #227: một nút "Tạo ảnh gốc": chưa có prompt thì AI viết rồi tạo luôn; prompt vẫn xem / sửa được trong ô gấp
+  const makeMaster = () =>
+    act("make", async () => {
+      const jid = st.job.id; // đổi job giữa chừng (Job mới / Lịch sử) thì dừng, không tạo nhầm sang job khác
+      let prompt = $("#scMasterPrompt").value.trim();
+      if (!prompt) {
+        const r = await askMasterPrompt();
+        const j = unwrap(r);
+        if (isJob(j)) setJob(j);
+        prompt = takePrompt(r) || (await waitMasterPrompt(jid));
+        if (st.job?.id !== jid) return {};
         st.promptDirty = false;
-        $("#scMasterPrompt").value = p;
+        $("#scMasterPrompt").value = prompt;
       }
-      return r;
+      if (st.job?.id !== jid) return {};
+      return drawWith(prompt);
     });
 
-  const drawMaster = () =>
-    act("master", () => api(jobUrl("/master"), { method: "POST", body: { engine: st.set.engine, prompt: $("#scMasterPrompt").value.trim() } }));
+  const drawMaster = () => act("master", () => drawWith($("#scMasterPrompt").value.trim()));
 
   const useMaster = (path) => act("master", () => api(jobUrl("/master"), { method: "PUT", body: { path } }));
 
@@ -435,8 +486,8 @@
     else if (slot === "dressed") st.inputs.dressed = path;
     else if (slot === "person") st.inputs.person = path;
     else if (slot === "outfit" && st.inputs.outfits.length < 3) st.inputs.outfits.push(path);
+    queueCheck(); // trước paint: nút chính hiện "Đang kiểm ảnh…" ngay, không nháy lý do đoán
     paint();
-    queueCheck();
   }
 
   async function fromFiles(slot, files) {
@@ -472,12 +523,11 @@
     KP.openImages({ src, multi: false, onPick: (files) => fromFiles(slot, files) });
   }
 
-  const srcMenu = (slot, kol = true) => `<div class="menu" role="menu" style="min-width:170px">
-      <button class="menu-item" type="button" data-sc-src="pc" data-slot="${slot}">${ic("upload")}<span>Từ máy</span></button>
+  const srcItems = (slot, kol = true) => `<button class="menu-item" type="button" data-sc-src="pc" data-slot="${slot}">${ic("upload")}<span>Từ máy</span></button>
       <button class="menu-item" type="button" data-sc-src="kho" data-slot="${slot}">${ic("images")}<span>Kho ảnh</span></button>
       <button class="menu-item" type="button" data-sc-src="lib" data-slot="${slot}">${ic("folder-open")}<span>Thư viện</span></button>
-      ${kol ? `<button class="menu-item" type="button" data-sc-src="kol" data-slot="${slot}">${ic("contact-round")}<span>KOL</span></button>` : ""}
-    </div>`;
+      ${kol ? `<button class="menu-item" type="button" data-sc-src="kol" data-slot="${slot}">${ic("contact-round")}<span>KOL</span></button>` : ""}`;
+  const srcMenu = (slot, kol = true) => `<div class="menu" role="menu" style="min-width:170px">${srcItems(slot, kol)}</div>`;
 
   function slotHtml(slot, label, icon, path, idx) {
     if (path) {
@@ -488,34 +538,43 @@
   }
 
   // ---------- vẽ ----------
-  function fillSelect(sel, list, value) {
-    const el = $(sel);
-    const html = list.map((x) => `<option value="${esc(x.id)}" ${x.id === value ? "selected" : ""}>${esc(x.name)}</option>`).join("");
+  const setHtml = (el, html) => {
     if (el.dataset.html !== html) {
       el.innerHTML = html;
       el.dataset.html = html;
     }
+  };
+  function fillSelect(sel, list, value) {
+    const el = $(sel);
+    setHtml(el, list.map((x) => `<option value="${esc(x.id)}" ${x.id === value ? "selected" : ""}>${esc(x.name)}</option>`).join(""));
     if (list.some((x) => x.id === value)) el.value = value;
   }
+  const chips = (attr, list, value) =>
+    list.map((x) => `<button class="sc-chip${String(x.id) === String(value) ? " is-active" : ""}" type="button" ${attr}="${esc(x.id)}" aria-pressed="${String(x.id) === String(value)}">${esc(x.name)}</button>`).join("");
 
   function paintSettings() {
     const o = st.opts;
     const lim = o.limits;
     $("#scSwap").checked = st.set.swap;
-    document.querySelectorAll("[data-sc-tpl]").forEach((b) => b.classList.toggle("is-active", b.dataset.scTpl === st.set.template));
-    const tplBtns = o.templates.map((t) => t.id);
-    document.querySelectorAll("[data-sc-tpl]").forEach((b) => b.classList.toggle("hidden", !tplBtns.includes(b.dataset.scTpl)));
-    fillSelect("#scProp", o.props, st.set.prop);
+    const tplIds = o.templates.map((t) => t.id);
+    document.querySelectorAll("[data-sc-tpl]").forEach((b) => {
+      b.classList.toggle("is-active", b.dataset.scTpl === st.set.template);
+      b.setAttribute("aria-pressed", String(b.dataset.scTpl === st.set.template));
+      b.classList.toggle("hidden", !tplIds.includes(b.dataset.scTpl));
+    });
+    setHtml($("#scPropChips"), chips("data-sc-prop", o.props, st.set.prop));
     fillSelect("#scBg", o.backgrounds, st.set.bg);
-    const secs = [];
-    for (let s = Number(lim.clip_min) || 5; s <= (Number(lim.clip_max) || 10); s++) secs.push({ id: String(s), name: `${s} giây` });
-    fillSelect("#scClipSec", secs, String(st.set.clipSec));
+    // chip thời lượng: bộ chọn nhanh trong giới hạn; job cũ có số khác thì thêm chip số đó
+    const inLim = (v, a, b) => v >= (Number(a) || 0) && v <= (Number(b) || 99);
+    const tots = [...new Set([...TOTAL_CHIPS, st.set.total])].filter((v) => inLim(v, lim.total_min, lim.total_max)).sort((a, b) => a - b);
+    setHtml($("#scTotalChips"), chips("data-sc-total", tots.map((v) => ({ id: v, name: `${v}s` })), st.set.total));
+    const secs = [...new Set([...SEC_CHIPS, st.set.clipSec])].filter((v) => inLim(v, lim.clip_min, lim.clip_max)).sort((a, b) => a - b);
+    setHtml($("#scSecChips"), chips("data-sc-sec", secs.map((v) => ({ id: v, name: `${v}s` })), st.set.clipSec));
     fillSelect("#scJoin", o.joins, st.set.join);
     fillSelect("#scEngine", o.engines, st.set.engine);
-    const tot = $("#scTotal");
-    tot.min = lim.total_min;
-    tot.max = lim.total_max;
-    if (document.activeElement !== tot) tot.value = st.set.total;
+    fillSelect("#scSwapEngine", o.engines, st.set.engine);
+    const note = $("#scNote");
+    if (document.activeElement !== note) note.value = st.set.note;
   }
 
   function paintInputs() {
@@ -528,31 +587,119 @@
         ].join("")
       : slotHtml("dressed", "Ảnh đã mặc đồ", "image", i.dressed));
     $("#scInputs").classList.toggle("swap", st.set.swap);
+    $("#scSwapOpts").classList.toggle("hidden", !st.set.swap);
     $("#scPropField").classList.toggle("hidden", st.set.template !== "cam-may");
     const ref = $("#scBgRef");
     ref.classList.toggle("hidden", st.set.bg !== "ref");
     setHtml(ref, st.set.bg === "ref" ? slotHtml("bgref", "Ảnh nền tham chiếu", "image", st.set.bgRef) : "");
   }
 
-  // lý do ở bước 5: ưu tiên lý do của FlowFit (check.reason), chưa kiểm thì tự đoán theo bảng quyết định
+  // lý do cần / không cần ảnh gốc: ưu tiên lý do của FlowFit (check.reason), chưa kiểm thì theo bảng quyết định
   function checkLine() {
     const m = master();
-    if (!inputsReady()) return { cls: "", icon: "info", text: st.set.swap ? "Thêm ảnh nhân vật và trang phục để kiểm" : "Thêm ảnh đã mặc đồ để kiểm" };
-    if (st.busy.check || st.busy.create) return { cls: "", icon: "loader-circle", spin: true, text: "Đang kiểm ảnh với mẫu…" };
-    if (m.status === "writing") return { cls: "", icon: "loader-circle", spin: true, text: "AI đang viết prompt ảnh gốc…" };
-    if (m.status === "drawing") return { cls: "", icon: "loader-circle", spin: true, text: `Đang tạo ảnh gốc bằng ${nameOf("engines", m.engine || st.set.engine)}…` };
     if (m.status === "error") return { cls: "bad", icon: "circle-alert", text: `Tạo ảnh gốc lỗi: ${m.error || "không rõ"}` };
-    if (m.status === "done" && m.path) return { cls: "ok", icon: "circle-check", text: "Đã có ảnh gốc, xem bên phải" };
     const c = st.job?.check;
-    if (c && (c.reason || typeof c.ok === "boolean")) {
+    if (c && c.status !== "running" && c.status !== "idle" && (c.reason || typeof c.ok === "boolean")) {
       const ok = c.ok === true;
       return { cls: ok ? "ok" : "warn", icon: ok ? "circle-check" : "triangle-alert", text: c.reason || (ok ? "Ảnh đã khớp mẫu, dùng luôn" : "Ảnh chưa khớp mẫu, cần tạo ảnh gốc") };
     }
     const d = st.job?.decision; // chưa kiểm (vd đổi bối cảnh / ghép đồ): lý do theo bảng quyết định của FlowFit
-    if (d && d.reason) return { cls: d.need ? "warn" : "ok", icon: d.need ? "triangle-alert" : "circle-check", text: d.reason };
+    if (d && d.reason && d.need !== null && d.need !== undefined) return { cls: d.need ? "warn" : "ok", icon: d.need ? "triangle-alert" : "circle-check", text: d.reason };
     if (st.set.swap) return { cls: "warn", icon: "triangle-alert", text: "Ghép trang phục, cần tạo ảnh gốc" };
     if (st.set.bg !== "keep") return { cls: "warn", icon: "triangle-alert", text: "Đổi bối cảnh, cần tạo ảnh gốc" };
-    return { cls: "", icon: "info", text: "Chưa kiểm ảnh" };
+    return { cls: "warn", icon: "triangle-alert", text: "Chưa kiểm được ảnh, cần tạo ảnh gốc" };
+  }
+
+  const assembling = () => ["waiting", "editing", "rendering"].includes(st.job?.assemble?.status);
+  const motionWriting = () => Boolean(st.busy.motion || (st.job?.motion?.status === "writing" && !st.job.motion.k));
+  const checking = () => Boolean(st.checkQueued || st.busy.check || st.busy.create || st.job?.check?.status === "running");
+
+  // #227: Việc tiếp theo: MỘT nút chính theo trạng thái job (kind: add · wait · master · motion · run · assemble · done)
+  function nextAction() {
+    const sw = st.set.swap;
+    if (!inputsReady())
+      return { kind: "add", icon: "image-plus", label: "Thêm ảnh để bắt đầu", why: { cls: "", icon: "info", text: sw ? "Thêm ảnh nhân vật và ít nhất 1 ảnh trang phục" : "Thêm ảnh đã mặc đồ: từ máy, Kho ảnh, Thư viện hoặc KOL" } };
+    const m = master();
+    const mp = masterPath();
+    const spin = (label, text) => ({ kind: "wait", icon: "loader-circle", spin: true, label, why: { cls: "", icon: "info", text } });
+    if (!mp) {
+      if (checking()) return spin("Đang kiểm ảnh với mẫu…", "AI xem ảnh có khớp mẫu đã chọn không");
+      if (st.busy.make && m.status !== "drawing") return spin("AI đang viết prompt ảnh gốc…", "Viết xong là tự tạo ảnh gốc");
+      if (m.status === "writing" || st.busy.mprompt) return spin("AI đang viết prompt ảnh gốc…", "Prompt hiện trong ô Xem / sửa prompt ảnh gốc");
+      if (m.status === "drawing" || st.busy.master) return spin("Đang tạo ảnh gốc…", `Tạo ảnh gốc 9:16 bằng ${nameOf("engines", m.engine || st.set.engine)}`);
+      return { kind: "master", icon: "image-plus", label: "Tạo ảnh gốc", why: checkLine(), engine: !sw };
+    }
+    if (m.status === "drawing" || st.busy.master || st.busy.make) return spin("Đang tạo ảnh gốc…", `Tạo lại ảnh gốc bằng ${nameOf("engines", m.engine || st.set.engine)}`);
+    const cs = clips();
+    const n = wantN();
+    const ready = cs.length === n && cs.every((c) => promptOf(c));
+    const a = st.job?.assemble || {};
+    const done = cs.filter((c) => c.status === "done").length;
+    if (motionWriting()) return spin("AI đang viết chuyển động…", `AI nhìn ảnh gốc, viết ${n} prompt chuyển động theo mẫu ${nameOf("templates", st.set.template)}`);
+    if (cs.some((c) => ["queued", "running"].includes(c.status)) || st.busy.run)
+      return spin(`${done}/${cs.length} clip xong · đang tạo…`, "Muse đang tạo clip, đủ clip là tự ghép");
+    if (assembling()) {
+      const pct = Number(a.progress) > 0 ? ` ${Math.round(Number(a.progress) * (Number(a.progress) <= 1 ? 100 : 1))}%` : "";
+      return spin(`${a.status === "waiting" ? "Đang chờ lượt ghép" : "Đang ghép video"}…${pct}`, `${done}/${cs.length} clip xong · ghép trong Hậu kỳ, không nhạc, không thoại`);
+    }
+    if (!ready) {
+      const err = st.job?.motion?.status === "error" ? st.job.motion.error : "";
+      const key = `${st.job?.id}|${mp}`;
+      if (!err && !st.autoMotion[key] && cs.every((c) => !promptOf(c))) return { ...spin("AI đang viết chuyển động…", "Ảnh gốc đã sẵn sàng, AI tự phân tích chuyển động"), kind: "auto", key };
+      const why = err
+        ? { cls: "bad", icon: "circle-alert", text: err }
+        : cs.length && cs.length !== n
+          ? { cls: "warn", icon: "triangle-alert", text: `Đã đổi thời lượng (${cs.length} → ${n} clip): bấm Phân tích lại` }
+          : { cls: "warn", icon: "triangle-alert", text: "Còn clip chưa có prompt chuyển động" };
+      return { kind: "motion", icon: "sparkles", label: cs.some((c) => promptOf(c)) ? "Phân tích lại" : "Phân tích chuyển động", why };
+    }
+    if (a.status === "done" && done === cs.length) return { kind: "done", icon: "circle-play", label: "Xem video", why: { cls: "ok", icon: "circle-check", text: "Đã ghép xong, video lưu trong Thư viện" } };
+    if (a.status === "error" && done === cs.length) return { kind: "assemble", icon: "refresh-cw", label: "Ghép lại", why: { cls: "bad", icon: "circle-alert", text: `Ghép lỗi: ${a.error || "không rõ"}` } };
+    if (done === cs.length) return spin("Đang chờ ghép…", "Đủ clip, FlowFit tự ghép");
+    const todo = cs.length - done;
+    const errs = cs.filter((c) => c.status === "error").length;
+    const text = errs
+      ? `${errs} clip lỗi, xem thẻ clip · bấm để tạo lại ${todo} clip chưa xong (tốn ${todo} lượt Muse)`
+      : done
+        ? `${done}/${cs.length} clip đã xong · tạo nốt ${todo} clip bằng Muse`
+        : `Xem / sửa prompt từng clip rồi bấm: tạo ${todo} clip bằng Muse (tốn ${todo} lượt), đủ clip là tự ghép`;
+    return { kind: "run", icon: "play", label: `Tạo video (${todo} clip)`, why: { cls: errs ? "warn" : "", icon: errs ? "triangle-alert" : "info", text } };
+  }
+
+  // trạng thái 4 bước: idle chưa · run đang · done xong · skip bỏ qua · error lỗi; is-current = bước của nút chính
+  const STEP_TEXT = { idle: "chưa", run: "đang", done: "xong", skip: "bỏ qua", error: "lỗi" };
+  function stepStates(nx) {
+    const m = master();
+    const cs = clips();
+    const a = st.job?.assemble || {};
+    const mp = masterPath();
+    const s = { setup: inputsReady() ? "done" : "idle" };
+    if (!inputsReady()) s.master = "idle";
+    else if (m.status === "error" && !mp) s.master = "error";
+    else if (["writing", "drawing"].includes(m.status) || st.busy.make || st.busy.master || st.busy.mprompt || (!mp && checking())) s.master = "run";
+    else if (mp) s.master = m.status === "skipped" ? "skip" : "done";
+    else s.master = "idle";
+    const ready = cs.length === wantN() && cs.length && cs.every((c) => promptOf(c));
+    if (!mp) s.motion = "idle";
+    else if (motionWriting() || nx.kind === "auto") s.motion = "run";
+    else if (ready) s.motion = "done";
+    else s.motion = st.job?.motion?.status === "error" ? "error" : "idle";
+    if (!ready) s.video = "idle";
+    else if (a.status === "done" && cs.every((c) => c.status === "done")) s.video = "done";
+    else if (a.status === "error" || cs.some((c) => c.status === "error")) s.video = "error";
+    else if (cs.some((c) => ["queued", "running"].includes(c.status)) || assembling() || st.busy.run || cs.every((c) => c.status === "done")) s.video = "run";
+    else s.video = "idle";
+    const cur = !inputsReady() ? "setup" : !mp ? "master" : !ready ? "motion" : "video";
+    return { s, cur };
+  }
+  function paintStepper(nx) {
+    const { s, cur } = stepStates(nx);
+    document.querySelectorAll("#scStepper [data-step]").forEach((li) => {
+      const v = s[li.dataset.step];
+      li.dataset.state = v;
+      li.classList.toggle("is-current", li.dataset.step === cur);
+      li.querySelector("[data-s]").textContent = STEP_TEXT[v];
+    });
   }
 
   function clipState(c) {
@@ -570,16 +717,10 @@
       if (c.error_kind === "limit") return { cls: "bad limit", icon: "timer", text: c.error || "Muse đang giới hạn lượt" };
       return { cls: "bad", icon: "circle-alert", text: `Lỗi: ${c.error || "không rõ"}` };
     }
-    return { cls: "", icon: "clock", text: c?.prompt ? "Chờ" : "Chưa có prompt" };
+    return { cls: "", icon: "clock", text: c?.prompt ? "Chờ duyệt" : "Chưa có prompt" };
   }
 
   const line = (x) => `${ic(x.icon, x.spin ? "spin" : "")}<span>${esc(x.text)}</span>`;
-  const setHtml = (el, html) => {
-    if (el.dataset.html !== html) {
-      el.innerHTML = html;
-      el.dataset.html = html;
-    }
-  };
   function setMedia(box, kind, url, empty) {
     const cur = box.querySelector(kind);
     if (url && cur && cur.getAttribute("src") === url) return;
@@ -591,20 +732,6 @@
         : `<video src="${esc(url)}" muted loop autoplay playsinline ${box.id === "scFinalBox" ? "controls" : ""}></video>`;
   }
 
-  function reasons() {
-    const n = wantN();
-    const cs = clips();
-    const has = Boolean(masterPath());
-    const motionWhy = !st.job || !inputsReady() ? "Cần ảnh vào trước" : !has ? "Cần ảnh gốc trước (bước 5)" : "";
-    let runWhy = "";
-    if (!has) runWhy = "Cần ảnh gốc trước";
-    else if (!cs.length) runWhy = "Cần Phân tích chuyển động để có prompt";
-    else if (cs.length !== n) runWhy = `Đã đổi thời lượng (${cs.length} → ${n} clip): bấm Phân tích lại`;
-    else if (cs.some((c) => !String(st.dirty[c.k] ?? c.prompt ?? "").trim())) runWhy = "Còn clip chưa có prompt";
-    else if (cs.every((c) => ["done", "running", "queued"].includes(c.status))) runWhy = cs.every((c) => c.status === "done") ? "Mọi clip đã xong · Thử lại từng clip nếu cần" : "Đang tạo clip";
-    return { motionWhy, runWhy };
-  }
-
   function paintClips() {
     const box = $("#scClips");
     const cs = clips();
@@ -613,43 +740,49 @@
     const list = cs.length ? cs : Array.from({ length: n }, (_, i) => ({ k: i + 1, status: "idle", prompt: "" }));
     const keys = new Set(list.map((c) => String(c.k)));
     box.querySelectorAll(".showcase-clip").forEach((el) => !keys.has(el.dataset.k) && el.remove());
+    const hasMaster = Boolean(masterPath());
     list.forEach((c, i) => {
       const k = Number(c.k) || i + 1;
       let el = box.querySelector(`.showcase-clip[data-k="${k}"]`);
       if (!el) {
         el = document.createElement("div");
-        el.className = "showcase-clip";
+        el.className = "sc-card showcase-clip";
         el.dataset.k = k;
-        el.innerHTML = `<div class="showcase-frame sm" data-v></div>
-          <div class="showcase-clip-head"><b data-lbl></b><span class="grow"></span><span class="showcase-clip-title" data-title></span></div>
-          <textarea class="textarea" rows="6" spellcheck="false" data-k="${k}"></textarea>
+        el.innerHTML = `<div class="sc-card-head"><b data-lbl></b></div>
+          <div class="showcase-frame sm" data-v></div>
+          <div class="showcase-clip-title" data-title></div>
           <div class="showcase-clip-status" data-st></div>
+          <details class="sc-fold sm" data-fold><summary>${ic("chevron-right", "chev")}<span>Sửa prompt</span></summary>
+            <textarea class="textarea" rows="7" spellcheck="false" data-k="${k}"></textarea></details>
           <div class="showcase-clip-acts" data-acts></div>`;
         box.appendChild(el);
       }
       if (box.children[i] !== el) box.insertBefore(el, box.children[i]);
       el.querySelector("[data-lbl]").textContent = `Clip ${pad(k)} · ${sec}s`;
-      el.querySelector("[data-title]").textContent = c.title || "";
+      const title = el.querySelector("[data-title]");
+      title.textContent = c.title || "";
+      title.title = c.title || "";
       const ta = el.querySelector("textarea");
       const editable = Boolean(cs.length);
       ta.disabled = !editable || ["running", "queued"].includes(c.status);
-      ta.placeholder = editable ? "Motion prompt" : "Bấm Phân tích chuyển động để AI viết prompt";
+      ta.placeholder = editable ? "Motion prompt (tiếng Anh)" : "AI viết prompt sau khi có ảnh gốc";
       if (document.activeElement !== ta) ta.value = k in st.dirty ? st.dirty[k] : c.prompt || "";
+      el.querySelector("[data-fold]").classList.toggle("hidden", !editable);
       const s = clipState(c);
       const stEl = el.querySelector("[data-st]");
       stEl.className = `showcase-clip-status ${s.cls}`;
       setHtml(stEl, line(s));
       el.dataset.status = c.status || "idle";
       setMedia(el.querySelector("[data-v]"), "video", c.status === "done" ? fileUrl(c.url || c.file) : "", `${ic(c.status === "running" ? "loader-circle" : "video", c.status === "running" ? "spin" : "")}`);
-      const busy = st.busy[`clip${k}`] || st.busy.run;
       const working = ["running", "queued"].includes(c.status);
-      const hasPrompt = Boolean(String(st.dirty[k] ?? c.prompt ?? "").trim());
-      const canRun = editable && hasPrompt && !working && Boolean(masterPath());
       const again = ["done", "error"].includes(c.status);
+      const busy = st.busy[`clip${k}`] || st.busy.run;
+      const canRun = editable && Boolean(promptOf(c)) && !working && hasMaster && !busy;
+      const rw = st.busy[`motion${k}`];
       setHtml(
         el.querySelector("[data-acts]"),
-        `<button class="btn sm ${again ? "" : "btn-dark-soft"}" type="button" data-sc-clip="${k}" ${canRun && !busy ? "" : "disabled"} title="${again ? "Tạo lại clip này bằng Muse (tốn 1 lượt)" : "Tạo clip này bằng Muse"}">${ic(again ? "rotate-ccw" : "play")}<span>${again ? "Thử lại" : "Tạo clip"}</span></button>
-         <button class="btn sm btn-ghost" type="button" data-sc-rewrite="${k}" ${editable && !working && !st.busy[`motion${k}`] ? "" : "disabled"} title="AI viết lại prompt clip này">${ic(st.busy[`motion${k}`] ? "loader-circle" : "pencil", st.busy[`motion${k}`] ? "spin" : "")}<span>Viết lại</span></button>`
+        `${again ? `<button class="btn sm" type="button" data-sc-clip="${k}" ${canRun ? "" : "disabled"} title="Tạo lại clip này bằng Muse (tốn 1 lượt)">${ic("rotate-ccw")}<span>Thử lại</span></button>` : ""}
+         <button class="btn sm btn-ghost" type="button" data-sc-rewrite="${k}" ${editable && !working && !rw && !motionWriting() ? "" : "disabled"} title="AI viết lại prompt clip này">${ic(rw ? "loader-circle" : "pencil", rw ? "spin" : "")}<span>Viết lại</span></button>`
       );
     });
   }
@@ -664,7 +797,7 @@
     if (s === "editing" || s === "rendering") return { badge: "Đang ghép", cls: "run", icon: "loader-circle", spin: true, text: `Đang ghép…${pct}` };
     if (s === "done") return { badge: "Xong", cls: "ok", icon: "circle-check", text: "Đã lưu vào Thư viện" };
     if (s === "error") return { badge: "Lỗi", cls: "bad", icon: "circle-alert", text: `Ghép lỗi: ${a.error || "không rõ"}` };
-    return { badge: "Chưa ghép", cls: "", icon: "info", text: cs.length ? `Đủ clip là tự ghép · ${done}/${cs.length} clip xong` : "Đủ clip là tự ghép, không nhạc, không thoại" };
+    return { badge: "Chưa ghép", cls: "", icon: "info", text: cs.length ? `Đủ clip là tự ghép · ${done}/${cs.length} xong` : "Đủ clip là tự ghép" };
   }
 
   function paintStatusOnly() {
@@ -676,6 +809,64 @@
     });
   }
 
+  function addSlot() {
+    if (!st.set.swap) return "dressed";
+    return st.inputs.person ? "outfit" : "person";
+  }
+
+  function paintNext() {
+    const nx = nextAction();
+    st.next = nx;
+    const why = $("#scNextWhy");
+    why.className = `sc-next-why ${nx.why.cls}`;
+    setHtml(why, line(nx.why));
+    const btn = $("#scPrimary");
+    btn.dataset.kind = nx.kind;
+    btn.disabled = nx.kind === "wait" || nx.kind === "auto";
+    setHtml(btn, `${ic(nx.icon, nx.spin ? "spin" : "")}<span>${esc(nx.label)}</span>`);
+    // "Thêm ảnh để bắt đầu" mở menu nguồn ảnh của ô còn trống
+    const menu = $("#scPrimaryMenu");
+    if (nx.kind === "add") {
+      btn.setAttribute("data-menu-trigger", "");
+      setHtml(menu, srcItems(addSlot(), addSlot() !== "outfit"));
+    } else {
+      btn.removeAttribute("data-menu-trigger");
+      $("#scPrimaryWrap").classList.remove("open");
+      setHtml(menu, "");
+    }
+    btn.title = nx.kind === "run" ? "Bước duyệt: bấm mới gửi clip sang Muse (tốn lượt)" : nx.kind === "master" ? `Tạo ảnh gốc 9:16 bằng ${nameOf("engines", st.set.engine)}` : "";
+    $("#scEngineWrap").classList.toggle("hidden", !nx.engine);
+    const a = st.job?.assemble || {};
+    $("#scNextPost").classList.toggle("hidden", nx.kind !== "done");
+    $("#scNextPost").disabled = !a.edit_id;
+    $("#scNextNew").classList.toggle("hidden", nx.kind !== "done");
+
+    // phụ: Dùng ảnh khác làm ảnh gốc · Phân tích lại · Ghép lại
+    const cs = clips();
+    const working = cs.some((c) => ["queued", "running"].includes(c.status));
+    $("#scMasterOtherWrap").classList.toggle("hidden", !inputsReady());
+    $("#scMasterOther").disabled = working || st.busy.master;
+    $("#scMotion").classList.toggle("hidden", !(masterPath() && cs.some((c) => promptOf(c)) && nx.kind !== "motion"));
+    $("#scMotion").disabled = working || motionWriting();
+    $("#scReassemble").classList.toggle("hidden", !(a.status === "done" && cs.length && cs.every((c) => c.status === "done")));
+    $("#scReassemble").disabled = Boolean(st.busy.assemble) || assembling();
+
+    // ô gấp prompt ảnh gốc: khi phải tạo ảnh hoặc đã có prompt
+    const m = master();
+    const showFold = inputsReady() && !(m.status === "skipped" && !m.prompt);
+    $("#scMasterFold").classList.toggle("hidden", !showFold);
+    const hasPrompt = Boolean($("#scMasterPrompt").value.trim());
+    const busyM = ["writing", "drawing"].includes(m.status) || st.busy.make || st.busy.master || st.busy.mprompt;
+    const wr = $("#scMasterWrite");
+    wr.disabled = busyM;
+    setHtml(wr, `${ic(st.busy.mprompt || m.status === "writing" ? "loader-circle" : "wand-sparkles", st.busy.mprompt || m.status === "writing" ? "spin" : "")}<span>${hasPrompt ? "Viết lại prompt" : "Viết prompt"}</span>`);
+    const go = $("#scMasterGo");
+    go.disabled = busyM || !hasPrompt;
+    go.title = hasPrompt ? `Tạo ảnh gốc với prompt này bằng ${nameOf("engines", st.set.engine)}` : "Cần prompt ảnh gốc";
+    setHtml(go, `${ic(masterPath() && m.status !== "skipped" ? "rotate-ccw" : "image-plus")}<span>${masterPath() && m.status !== "skipped" ? "Tạo lại" : "Tạo với prompt này"}</span>`);
+    return nx;
+  }
+
   function paint() {
     if (!$("#showcaseView")) return;
     paintInputs();
@@ -683,51 +874,23 @@
     $("#scClipN").textContent = `→ ${wantN()} clip`;
     $("#scClipN").title = `${tot}s / ${st.set.clipSec}s mỗi clip, kẹp ${st.opts.limits.clips_min}–${st.opts.limits.clips_max} clip`;
 
-    const cl = checkLine();
-    const chk = $("#scCheck");
-    chk.className = `showcase-check ${cl.cls}`;
-    setHtml(chk, line(cl));
+    const nx = paintNext();
+    paintStepper(nx);
 
     const m = master();
     const mp = masterPath();
-    const drawing = st.busy.master || m.status === "drawing";
-    const go = $("#scMasterGo");
-    go.disabled = !inputsReady() || drawing || st.busy.mprompt || !$("#scMasterPrompt").value.trim();
-    go.title = !inputsReady() ? "Cần ảnh vào trước" : !$("#scMasterPrompt").value.trim() ? "Cần prompt ảnh gốc: bấm Viết prompt" : `Tạo ảnh gốc 9:16 bằng ${nameOf("engines", st.set.engine)}`;
-    setHtml(go, `${ic(drawing ? "loader-circle" : mp ? "rotate-ccw" : "image-plus", drawing ? "spin" : "")}<span>${drawing ? "Đang tạo ảnh…" : mp ? "Tạo lại" : "Tạo ảnh gốc"}</span>`);
-    const wr = $("#scMasterWrite");
-    const writing = st.busy.mprompt || m.status === "writing";
-    wr.disabled = !inputsReady() || writing;
-    setHtml(wr, `${ic(writing ? "loader-circle" : "wand-sparkles", writing ? "spin" : "")}<span>${writing ? "Đang viết…" : "Viết prompt"}</span>`);
-    $("#scMasterOther").disabled = !inputsReady();
-    $("#scMasterOther").title = inputsReady() ? "Dùng ảnh khác làm ảnh gốc" : "Cần ảnh vào trước";
-
-    const { motionWhy, runWhy } = reasons();
-    const mo = $("#scMotion");
-    const analysing = st.busy.motion;
-    mo.disabled = Boolean(motionWhy) || analysing;
-    setHtml(mo, `${ic(analysing ? "loader-circle" : "sparkles", analysing ? "spin" : "")}<span>${analysing ? "Đang phân tích…" : clips().length ? "Phân tích lại" : "Phân tích chuyển động"}</span>`);
-    $("#scMotionWhy").textContent = motionWhy || (clips().length ? `${clips().length} prompt · sửa được trong từng thẻ clip` : `AI viết ${wantN()} prompt theo mẫu ${nameOf("templates", st.set.template)}`);
-    $("#scMotionWhy").classList.toggle("warn", Boolean(motionWhy));
-    const run = $("#scRunAll");
-    run.disabled = Boolean(runWhy) || st.busy.run;
-    $("#scRunWhy").textContent = runWhy || `Tạo ${clips().filter((c) => c.status !== "done").length} clip bằng Muse, đủ clip thì tự ghép`;
-    $("#scRunWhy").classList.toggle("warn", Boolean(runWhy));
-
-    // bên phải
-    setMedia($("#scMasterBox"), "img", fileUrl(mp), drawing ? `${ic("loader-circle", "spin")}<span>Đang tạo ảnh gốc…</span>` : `${ic("image")}<span>Ảnh gốc 9:16 hiện ở đây</span>`);
-    $("#scMasterBadge").textContent = mp ? (m.status === "skipped" ? "Dùng ảnh vào" : "Đã có") : drawing ? "Đang tạo" : "Chưa có";
+    const drawing = st.busy.master || st.busy.make || m.status === "drawing";
+    setMedia($("#scMasterBox"), "img", fileUrl(mp), drawing ? `${ic("loader-circle", "spin")}<span>Đang tạo ảnh gốc…</span>` : `${ic("image")}<span>Ảnh gốc 9:16</span>`);
+    $("#scMasterBadge").textContent = mp ? (m.status === "skipped" ? "Ảnh vào" : "Đã có") : drawing ? "Đang tạo" : "Chưa có";
     const av = assembleView();
     const a = st.job?.assemble || {};
     $("#scFinalBadge").textContent = av.badge;
     const fs = $("#scFinalStatus");
     fs.className = `showcase-final-status ${av.cls}`;
     setHtml(fs, line(av));
-    setMedia($("#scFinalBox"), "video", a.status === "done" ? fileUrl(a.url || a.file) : "", `${ic("film")}<span>Video ghép xong hiện ở đây</span>`);
+    setMedia($("#scFinalBox"), "video", a.status === "done" ? fileUrl(a.url || a.file) : "", `${ic("film")}<span>Video ghép xong</span>`);
     $("#scOpenPost").disabled = !a.edit_id;
     $("#scOpenPost").title = a.edit_id ? "Mở bản dựng trong Hậu kỳ để sửa tiếp" : "Chưa có bản dựng";
-    $("#scReassemble").classList.toggle("hidden", !(a.status === "error" || (a.status === "done" && clips().some((c) => c.status === "done"))));
-    $("#scReassemble").disabled = Boolean(st.busy.assemble);
     $("#scJobLine").textContent = st.job ? `Job ${st.job.id} · ${nameOf("templates", st.set.template)} · ${wantN()} clip ${st.set.clipSec}s · ${nameOf("joins", st.set.join)}` : st.optsError || "1 bộ đồ ra 1 video khoe đồ dọc, không nhạc, không thoại";
     paintClips();
     paintHistory();
@@ -738,11 +901,16 @@
       clearInterval(st.tick);
       st.tick = null;
     }
+    // #227: ảnh gốc xong (tạo hoặc bỏ qua) mà chưa có prompt: tự Phân tích chuyển động MỘT lần; lỗi thì hiện nút
+    if (nx.kind === "auto") {
+      st.autoMotion[nx.key] = true;
+      setTimeout(() => motion(), 0);
+    }
   }
 
-  // ---------- lịch sử ----------
+  // ---------- lịch sử (ô bật ra từ nút Lịch sử) ----------
   function jobStatus(j) {
-    if (j.status && typeof j.status === "string" && !/^(idle|new)$/.test(j.status)) {
+    if (j.status && typeof j.status === "string" && !/^(idle|new|draft)$/.test(j.status)) {
       const map = { done: "Đã xong", running: "Đang chạy", error: "Lỗi", assembling: "Đang ghép" };
       return map[j.status] || j.status;
     }
@@ -753,7 +921,7 @@
     const cs = Array.isArray(j.clips) ? j.clips : [];
     if (cs.some((c) => ["running", "queued"].includes(c.status))) return `Đang tạo clip ${cs.filter((c) => c.status === "done").length}/${cs.length}`;
     if (cs.some((c) => c.status === "error")) return "Có clip lỗi";
-    if (cs.length) return "Đã có prompt";
+    if (cs.some((c) => c.prompt)) return "Đã có prompt";
     if (j.master?.path || j.master?.status === "skipped") return "Có ảnh gốc";
     return "Mới tạo";
   }
@@ -834,8 +1002,33 @@
   // đổi tùy chọn: lưu, vẽ, kiểm lại nếu đã có ảnh
   function changed() {
     saveSet();
+    paintSettings();
     paint();
     if (inputsReady()) queueCheck();
+  }
+
+  function primary() {
+    const k = st.next.kind;
+    if (k === "master") return makeMaster();
+    if (k === "motion") return motion();
+    if (k === "run") return runClips();
+    if (k === "assemble") return reassemble();
+    if (k === "done") {
+      const card = $("#scFinalBox");
+      card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      const v = card.querySelector("video");
+      if (v) {
+        v.currentTime = 0;
+        v.play().catch(() => {});
+      }
+    }
+  }
+
+  function openPost() {
+    const id = st.job?.assemble?.edit_id;
+    if (!id) return;
+    ui()?.switchView("post");
+    window.PostAgent?.openEdit?.(id, `Khoe đồ · ${st.job.id}`);
   }
 
   function bind() {
@@ -853,55 +1046,50 @@
         if (inputsReady()) queueCheck();
         return;
       }
-      if ((el = t.closest("[data-sc-tpl]"))) {
-        st.set.template = el.dataset.scTpl;
-        paintSettings();
-        return changed();
-      }
+      if ((el = t.closest("[data-sc-tpl]"))) return el.dataset.scTpl !== st.set.template && ((st.set.template = el.dataset.scTpl), changed());
+      if ((el = t.closest("[data-sc-prop]"))) return el.dataset.scProp !== st.set.prop && ((st.set.prop = el.dataset.scProp), changed());
+      if ((el = t.closest("[data-sc-total]"))) return ((st.set.total = Number(el.dataset.scTotal)), changed());
+      if ((el = t.closest("[data-sc-sec]"))) return ((st.set.clipSec = Number(el.dataset.scSec)), changed());
       if ((el = t.closest("[data-sc-clip]"))) return runClips(Number(el.dataset.scClip));
       if ((el = t.closest("[data-sc-rewrite]"))) return motion(Number(el.dataset.scRewrite));
-      if ((el = t.closest("[data-sc-job]"))) return el.dataset.scJob !== st.job?.id && openJob(el.dataset.scJob);
+      if ((el = t.closest("[data-sc-job]"))) {
+        $("#scHistWrap").classList.remove("open");
+        return el.dataset.scJob !== st.job?.id && openJob(el.dataset.scJob);
+      }
     });
     $("#scSwap").addEventListener("change", (e) => {
       st.set.swap = e.target.checked;
       changed();
     });
-    $("#scProp").addEventListener("change", (e) => ((st.set.prop = e.target.value), changed()));
     $("#scBg").addEventListener("change", (e) => ((st.set.bg = e.target.value), changed()));
-    $("#scClipSec").addEventListener("change", (e) => ((st.set.clipSec = Number(e.target.value)), changed()));
     $("#scJoin").addEventListener("change", (e) => ((st.set.join = e.target.value), changed()));
-    $("#scEngine").addEventListener("change", (e) => {
-      st.set.engine = e.target.value;
-      saveSet();
-      paint();
-    });
-    $("#scTotal").addEventListener("change", (e) => {
-      const lim = st.opts.limits;
-      st.set.total = Math.min(Number(lim.total_max) || 40, Math.max(Number(lim.total_min) || 10, Math.round(Number(e.target.value) || lim.total)));
-      e.target.value = st.set.total;
-      changed();
-    });
-    $("#scTotal").addEventListener("input", (e) => {
-      const v = Number(e.target.value);
-      if (v > 0) $("#scClipN").textContent = `→ ${clipCount(v, st.set.clipSec, st.opts.limits)} clip`;
+    for (const sel of ["#scEngine", "#scSwapEngine"])
+      $(sel).addEventListener("change", (e) => {
+        st.set.engine = e.target.value;
+        saveSet();
+        paintSettings();
+        paint();
+      });
+    $("#scNote").addEventListener("input", (e) => (st.set.note = e.target.value));
+    $("#scNote").addEventListener("change", (e) => {
+      st.set.note = e.target.value;
+      if (inputsReady()) queueCheck(); // lưu ghi chú vào job (bảng quyết định ghép đồ: không gọi agy)
     });
     $("#scMasterPrompt").addEventListener("input", () => {
       st.promptDirty = true;
       paint();
     });
+    $("#scPrimary").addEventListener("click", primary);
     $("#scMasterWrite").addEventListener("click", writeMasterPrompt);
     $("#scMasterGo").addEventListener("click", drawMaster);
     $("#scMotion").addEventListener("click", () => motion());
-    $("#scRunAll").addEventListener("click", () => runClips());
     $("#scReassemble").addEventListener("click", reassemble);
     $("#scNew").addEventListener("click", newJob);
+    $("#scNextNew").addEventListener("click", newJob);
+    $("#scHistBtn").addEventListener("click", loadHistory);
     $("#scHistReload").addEventListener("click", loadHistory);
-    $("#scOpenPost").addEventListener("click", () => {
-      const id = st.job?.assemble?.edit_id;
-      if (!id) return;
-      ui()?.switchView("post");
-      window.PostAgent?.openEdit?.(id, `Khoe đồ · ${st.job.id}`);
-    });
+    $("#scOpenPost").addEventListener("click", openPost);
+    $("#scNextPost").addEventListener("click", openPost);
     $("#scOpenFolder").addEventListener("click", async () => {
       if (window.embongDesktop?.openMediaFolder) await window.embongDesktop.openMediaFolder();
       else ui()?.switchView("media");
@@ -934,7 +1122,7 @@
 
   function init() {
     if (!$("#showcaseView")) return;
-    $("#scMasterMenu").outerHTML = srcMenu("master").replace('class="menu"', 'class="menu right" id="scMasterMenu"');
+    $("#scMasterMenu").innerHTML = srcItems("master");
     bind();
     paintSettings();
     paint();

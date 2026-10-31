@@ -230,6 +230,9 @@ const EXTRA = {
   batch: [
     // #215: chế độ Khoe đồ nhanh (FlowFit thật chưa có /api/showcase thì màn trống vẫn phải đạt), rồi trả về Prompt cố định
     ["chế độ Khoe đồ nhanh", `document.querySelector('[data-dir-mode="showcase"]')?.click()`],
+    // #227: Ghép trang phục bật (Công cụ ghép + Ghi chú ghép) và ô Lịch sử bật ra
+    ["Khoe đồ nhanh · Ghép trang phục + Lịch sử", `const c=document.querySelector('#scSwap'); if(c && !c.checked) c.click(); document.querySelector('#scHistBtn')?.click()`],
+    ["Khoe đồ nhanh · tắt Ghép trang phục", `document.querySelector('#scHistWrap')?.classList.remove('open'); const c=document.querySelector('#scSwap'); if(c && c.checked) c.click()`],
     ["về Prompt cố định", `document.querySelector('[data-dir-mode="prompt"]')?.click()`],
   ],
   publish: [
