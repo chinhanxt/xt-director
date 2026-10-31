@@ -331,13 +331,13 @@ class Publishing:
         def scan():
             ledger = export_receipt.ledger_entries(self.data)
             sizes = {e.get('size') for e in ledger.values()}
-            found = []
+            found, seen = [], set()
             for path in self.library.glob('*.mp4') if self.library.is_dir() else []:
                 if path.is_symlink() or not path.is_file(): continue
                 st = path.stat()
-                entry = None
+                entry, key = None, (path.name, st.st_size, st.st_mtime_ns)
+                seen.add(key)
                 if st.st_size in sizes or None in sizes:
-                    key = (path.name, st.st_size, st.st_mtime_ns)
                     if key not in self.library_sha:
                         try: self.library_sha[key] = digest(path)
                         except OSError: continue
@@ -346,6 +346,8 @@ class Publishing:
                               'created_at': st.st_mtime, 'cover': f'/api/publishing/library/cover?name={quote(path.name)}',
                               'approved': bool(entry), 'title': (entry or {}).get('title') or '',
                               'edit': (entry or {}).get('edit')})
+            for key in set(self.library_sha) - seen:  # file đã xoá / đổi: bỏ khỏi cache
+                del self.library_sha[key]
             return sorted(found, key=lambda v: v['created_at'], reverse=True)
         return {'videos': await asyncio.to_thread(scan)}
 
@@ -367,7 +369,9 @@ class Publishing:
         sổ biên nhận Hậu kỳ thì kind = 'hau-ky-export' (#231)."""
         import export_receipt
         path = self.library_file(body.library)
-        return await asyncio.to_thread(export_receipt.record_pick, self.data, path, 'library', path.name)
+        st = path.stat()
+        sha = self.library_sha.get((path.name, st.st_size, st.st_mtime_ns))  # đã băm lúc liệt kê Thư viện
+        return await asyncio.to_thread(export_receipt.record_pick, self.data, path, 'library', path.name, sha)
 
     async def upload(self, request: Request, name: str = 'video.mp4'):
         """Tải video từ máy: thân request là nội dung file .mp4."""

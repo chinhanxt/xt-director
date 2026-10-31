@@ -9,17 +9,17 @@ Thư viện) vẫn là "Đã qua Hậu kỳ" khi thư mục bản dựng đã xo
     python -m export_receipt ledger-add <file.mp4> --data <thư mục data FlowFit> [--edit <id>] [--job <id>] [--title <tên>]
 """
 import argparse
+import hashlib
 import json
 import logging
 import re
-import shutil
 import subprocess
 import time
 from pathlib import Path
 
 from fastapi import HTTPException
 
-from post_plan import digest
+from post_plan import digest, write_json
 
 RECEIPT, COVER, LEDGER = 'receipt.json', 'cover.jpg', 'export-ledger'
 SHA = re.compile(r'^[0-9a-f]{64}$')
@@ -48,13 +48,11 @@ def record(job: dict, final: Path) -> dict | None:
     try:
         final = Path(final)
         receipt = {'kind': 'hau-ky-export', 'file': final.name, 'sha256': digest(final), 'edit': job.get('edit'),
-                   'job': job.get('id'), 'exported_at': time.time()}
+                   'job': job.get('id'), 'exported_at': time.time(), 'size': final.stat().st_size}
         make_cover(final, final.parent / COVER)
-        tmp = final.parent / (RECEIPT + '.tmp')
-        tmp.write_text(json.dumps(receipt, ensure_ascii=False, indent=1))
-        tmp.replace(final.parent / RECEIPT)
+        write_json(final.parent / RECEIPT, receipt)
         try:  # final = <data>/post/<bản dựng>/render-<job>/<file>.mp4
-            ledger_put(final.parents[3], receipt, title=_title(final.parents[1]), size=final.stat().st_size)
+            ledger_put(final.parents[3], receipt, title=_title(final.parents[1]), size=receipt['size'])
         except Exception:
             logger.exception('Không ghi được sổ biên nhận bản xuất')
         return receipt
@@ -76,9 +74,8 @@ def ledger_put(data: Path, receipt: dict, *, title: str = '', size: int | None =
              'size': size}
     folder = Path(data) / LEDGER
     folder.mkdir(parents=True, exist_ok=True)
-    tmp = folder / f'{sha}.tmp'
-    tmp.write_text(json.dumps(entry, ensure_ascii=False, indent=1))
-    tmp.replace(folder / f'{sha}.json')
+    write_json(folder / f'{sha}.json', entry)
+    _index.pop(_key(data), None)
     return entry
 
 
@@ -92,6 +89,11 @@ def ledger_add(data: Path, path: Path, *, edit: str | None = None, job: str | No
 
 
 _backfilled: set[str] = set()
+_index: dict[str, tuple[int, dict[str, dict]]] = {}  # data → (mtime_ns thư mục sổ, sha256 → entry)
+
+
+def _key(data: Path) -> str:
+    return str(Path(data).resolve())
 
 
 def ledger_backfill(data: Path, edit_folder: Path | None = None) -> int:
@@ -106,8 +108,8 @@ def ledger_backfill(data: Path, edit_folder: Path | None = None) -> int:
         if receipt_file.is_symlink() or not SHA.match(sha) or (data / LEDGER / f'{sha}.json').is_file(): continue
         video = receipt_file.parent / str(receipt.get('file') or '')
         try:
-            ledger_put(data, receipt, title=_title(receipt_file.parent.parent),
-                       size=video.stat().st_size if receipt.get('file') and _plain(video) else None)
+            size = video.stat().st_size if receipt.get('file') and _plain(video) else receipt.get('size')
+            ledger_put(data, receipt, title=_title(receipt_file.parent.parent), size=size)
             n += 1
         except (OSError, ValueError):
             logger.exception('Không chép được biên nhận %s vào sổ', receipt_file)
@@ -115,7 +117,7 @@ def ledger_backfill(data: Path, edit_folder: Path | None = None) -> int:
 
 
 def _ensure_backfill(data: Path):
-    key = str(Path(data).resolve())
+    key = _key(data)
     if key not in _backfilled:
         _backfilled.add(key)
         ledger_backfill(data)
@@ -125,10 +127,15 @@ def ledger_entries(data: Path) -> dict[str, dict]:
     """sha256 → entry của mọi bản Xuất trong sổ (đã chép biên nhận cũ vào sổ)."""
     data = Path(data)
     _ensure_backfill(data)
+    try: stamp = (data / LEDGER).stat().st_mtime_ns
+    except OSError: stamp = -1
+    got = _index.get(_key(data))
+    if got and got[0] == stamp: return got[1]
     out = {}
     for f in (data / LEDGER).glob('*.json'):
         entry = _read(f) if _plain(f) else {}
         if entry.get('sha256') == f.stem and SHA.match(f.stem): out[f.stem] = entry
+    _index[_key(data)] = (stamp, out)
     return out
 
 
@@ -144,31 +151,46 @@ PICK_KINDS = ('library', 'upload')
 APPROVED = 'hau-ky-export'  # #231: video chọn (Thư viện / Máy) có sha256 trong sổ = bản Xuất Hậu kỳ
 
 
-def record_pick(data: Path, src: Path, kind: str, name: str) -> dict:
+def _stat_mark(path: Path) -> list[int]:
+    st = path.stat()
+    return [st.st_size, st.st_mtime_ns]
+
+
+def _copy_hashed(src: Path, dst: Path) -> str:
+    """Chép src → dst, băm sha256 ngay lúc chép (đọc src một lượt)."""
+    h = hashlib.sha256()
+    with Path(src).open('rb') as fi, dst.open('wb') as fo:
+        for block in iter(lambda: fi.read(1024 * 1024), b''):
+            h.update(block)
+            fo.write(block)
+    return h.hexdigest()
+
+
+def record_pick(data: Path, src: Path, kind: str, name: str, sha: str | None = None) -> dict:
     """Chép video đã chọn vào picks/<sha256[:16]>/video.mp4 + receipt.json + cover.jpg. Cùng nội dung thì dùng lại.
-    sha256 có trong sổ biên nhận → kind = 'hau-ky-export' (+ edit, job, title của bản Xuất)."""
+    sha256 có trong sổ biên nhận → kind = 'hau-ky-export' (+ edit, job, title của bản Xuất). `sha`: sha256 đã biết của
+    src (Đăng bài cache theo tên, cỡ, mtime), khỏi băm lại; bản sao cũ cùng cỡ + mtime như biên nhận ghi thì không băm lại."""
     assert kind in PICK_KINDS
-    sha = digest(src)
+    sha = sha if SHA.match(str(sha or '')) else digest(src)
     ledger = ledger_get(data, sha)
     if ledger: kind = APPROVED
     folder = Path(data) / 'picks' / sha[:16]
     video, receipt_file = folder / 'video.mp4', folder / RECEIPT
     old = _read(receipt_file) if _plain(receipt_file) else {}
-    same = old.get('sha256') == sha and _plain(video) and digest(video) == sha
+    same = old.get('sha256') == sha and _plain(video) and (
+        old.get('stat') == _stat_mark(video) or digest(video) == sha)
     if not same or (old.get('kind') == APPROVED) != bool(ledger):  # có / mất trong sổ từ lần chọn trước: ghi lại
         folder.mkdir(parents=True, exist_ok=True)
         if not same:
             tmp = folder / 'video.tmp'
-            shutil.copyfile(src, tmp)
-            if digest(tmp) != sha:
+            if _copy_hashed(src, tmp) != sha:
                 tmp.unlink(missing_ok=True)
                 raise HTTPException(409, 'Video đổi trong lúc chọn, chọn lại')
             tmp.replace(video)
-        old = {'kind': kind, 'file': video.name, 'name': name, 'sha256': sha, 'picked_at': time.time()}
+        old = {'kind': kind, 'file': video.name, 'name': name, 'sha256': sha, 'picked_at': time.time(),
+               'stat': _stat_mark(video)}
         if ledger: old.update(edit=ledger.get('edit'), job=ledger.get('job'), title=ledger.get('title') or '')
-        tmp = folder / (RECEIPT + '.tmp')
-        tmp.write_text(json.dumps(old, ensure_ascii=False, indent=1))
-        tmp.replace(receipt_file)
+        write_json(receipt_file, old)
     cover = folder / COVER
     has_cover = _plain(cover) or make_cover(video, cover)
     rel = folder.relative_to(data).as_posix()
@@ -238,6 +260,7 @@ def forget(data: Path, sha: str) -> int:
     entry = Path(data) / LEDGER / f'{sha}.json'
     if SHA.match(str(sha or '')) and _plain(entry):
         entry.unlink(missing_ok=True)
+        _index.pop(_key(data), None)
         n += 1
     for receipt_file in (Path(data) / 'post').glob('*/render-*/' + RECEIPT):
         if receipt_file.is_symlink():
