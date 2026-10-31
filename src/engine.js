@@ -231,9 +231,10 @@ function buildProbeVideoDurationJs(targetSrc) {
 
 // Muse báo giới hạn (lượt / số việc cùng lúc): hiện nguyên văn câu của Muse. Không dùng chữ "hết hạn" — store coi đó
 // là lỗi đăng nhập và đánh tài khoản DIE, trong khi giới hạn tự hết sau một lúc.
+const MUSE_LIMIT_RE = /额度不足|积分不足|out of credits|达到上限|token limit/i;
 function museLimitMessage(tail) {
   const t = String(tail || "").replace(/\s+/g, " ");
-  const m = t.match(/额度不足|积分不足|out of credits|达到上限|token limit/i);
+  const m = t.match(MUSE_LIMIT_RE);
   const at = m ? m.index : 0;
   const quote = t.slice(Math.max(0, at - 120), at + 120).trim();
   return `Muse báo giới hạn lượt, thử lại sau: "${quote}"`;
@@ -2545,8 +2546,10 @@ foreach ($p in $procs) {
       const statusStep = String(st.statusStep || "").trim();
       const hasStop = Boolean(st.stop);
 
-      if (/额度不足|积分不足|out of credits|达到上限|token limit/i.test(tail)) {
-        throw new Error(museLimitMessage(tail));
+      // chỉ xét câu trả lời cuối của Muse khi đã xong lượt: tail là cả trang (có nhật ký "Searched memory…" chứa chữ
+      // token limit / quota) → báo nhầm giới hạn, đánh lỗi mọi clip dù Muse vẫn tạo được
+      if (!hasStop && curCnt > baseAgentCnt && MUSE_LIMIT_RE.test(curTxt)) {
+        throw new Error(museLimitMessage(curTxt));
       }
       if (!hasStop && /Still sending|Delivery not confirmed|正在发送|未确认送达/i.test(tail) && sinceSendSec >= 18) {
         if (await this._tryClickRetrySendButton(cdp)) {
@@ -3157,8 +3160,10 @@ foreach ($p in $procs) {
         const statusStep = String(st.statusStep || "").trim();
         const hasStop = Boolean(st.stop);
 
-        if (/额度不足|积分不足|out of credits|达到上限|token limit/i.test(tail)) {
-          throw new Error(museLimitMessage(tail));
+        // chỉ xét câu trả lời cuối của Muse khi đã xong lượt: tail là cả trang (có nhật ký "Searched memory…" chứa chữ
+        // token limit / quota) → báo nhầm giới hạn, đánh lỗi mọi clip dù Muse vẫn tạo được
+        if (!hasStop && curCnt > baseAgentCnt && MUSE_LIMIT_RE.test(curTxt)) {
+          throw new Error(museLimitMessage(curTxt));
         }
 
         const isStillSending =
