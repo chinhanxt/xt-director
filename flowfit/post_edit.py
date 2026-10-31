@@ -84,10 +84,10 @@ class Grade(Model):  # #92: chỉnh màu (độ lệch quanh 0); preset cộng t
     preset: Literal['', 'natural-portrait', 'product-polish'] = ''
 
 
-class Speed(Model):  # #92: một đoạn [t0, t1] (mốc file gốc) chạy chậm rate lần; tiếng tắt hoặc giữ cao độ
+class Speed(Model):  # #92: một đoạn [t0, t1] (mốc file gốc) chạy rate lần tốc độ gốc; tiếng tắt hoặc giữ cao độ
     t0: float = Field(ge=0)
     t1: float = Field(gt=0)
-    rate: float = Field(ge=0.6, le=1.0)
+    rate: float = Field(ge=0.6, le=1.5)  # < 1 chậm, > 1 nhanh (#221: Khoe đồ nhanh tăng tốc 1,15)
     audio: Literal['mute', 'keep'] = 'mute'
 
 
@@ -705,7 +705,7 @@ class ClipSpeed(Op):  # rate 1.0 = bỏ đổi tốc độ
     index: int
     t0: float = Field(ge=0)
     t1: float = Field(gt=0)
-    rate: float = Field(ge=0.6, le=1.0)
+    rate: float = Field(ge=0.6, le=1.5)  # < 1 chậm, > 1 nhanh (#221: Khoe đồ nhanh tăng tốc 1,15)
     audio: Literal['mute', 'keep'] = 'mute'
 
 

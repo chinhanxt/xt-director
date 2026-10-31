@@ -94,12 +94,13 @@ Mặc định chưa có ai hỏi tới, plan tự chọn:
 - **Ảnh nền tham chiếu…**: chọn một ảnh. Giống "Tham chiếu" của Flow, dùng prompt outfit swap.
 
 **Thời lượng:**
-- Tổng 40s, mỗi clip 8s, tức 5 clip.
+- Tổng 18s, mỗi clip 6s, tức 3 clip (#221: video review 15–20s, mỗi clip 5–6s). Tổng 10–40s.
 - Mỗi clip chọn từ 5 đến 10s, vì Muse tạo tối đa 10s một clip.
 - Số clip = ceil(tổng / mỗi clip), kẹp trong khoảng 2–8.
 
 **Chuyển cảnh:**
-- Hòa tan 0,3s (mặc định).
+- Ngẫu nhiên 0,3s (mặc định, #221): mỗi chỗ nối một kiểu trong hòa tan, nhòe, tối dần, lóe sáng, vệt sáng, không trùng chỗ liền trước. Chọn được một kiểu cố định.
+- Ghép tăng tốc nhẹ mọi clip ×1,15 (`clip.speed` của Hậu kỳ) cho nhịp giống TikTok.
 - Các kiểu khác: Tối dần, Nhòe, Lóe sáng, Vệt sáng, Cắt thẳng.
 - Dùng đúng các `JoinType` Hậu kỳ đã có: `fade`, `fade-through`, `blur`, `flash`, `light-leak`, `cut`.
 
@@ -166,7 +167,7 @@ POST /admin/generate
 - **Thời lượng:** ≤10s nên chạy fast path "IMAGE OR SHORT VIDEO" của engine (`src/engine.js` ~3301). Không đụng clip mode hay snapshot chain của Đạo diễn AI.
 - **Âm thanh:** `audioMode: "off"` sẵn có. Engine dặn Muse làm video im lặng và tách tiếng sau khi tải về (Q10).
 - **Câu khung đầu** thêm vào cuối prompt: "Use the attached image as the exact first frame: same person, outfit, background, framing. Static camera." Câu này phải kiểm bằng Muse giả trước (AGENTS.md: đổi prompt gửi Muse thì kiểm Muse giả).
-- **Chạy song song:** tối đa bằng số tài khoản Muse sẵn sàng (`/admin/accounts`), mặc định 3. Còn lại xếp hàng.
+- **Chạy song song:** mỗi tài khoản Muse sẵn sàng (`/admin/accounts`) tối đa 2 clip (`PER_ACCOUNT`), hai lần gửi cách nhau 20s (`SUBMIT_GAP`). Còn lại xếp hàng (#221).
 - **Trạng thái mỗi thẻ:** chờ → đang tạo (giây đã chạy) → xong (video xem trước, tắt tiếng, tự lặp) → lỗi (kèm lý do, nút Thử lại).
 - **Clip xong** lưu vào Thư viện như mọi video Muse (engine đã làm). Job giữ tên file.
 

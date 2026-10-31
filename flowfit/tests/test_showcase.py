@@ -265,6 +265,7 @@ def test_decision_table_five_rows(inputs, bg, check, need, variant):
 
 def test_clip_count_and_skill_files():
     assert SC.clip_count(40, 8) == 5 and SC.clip_count(10, 10) == 2 and SC.clip_count(80, 5) == 8
+    assert SC.clip_count(18, 6) == 3 and SC.clip_count(20, 5) == 4 and SC.clip_count(15, 5) == 3
     ids = [b['id'] for b in SC.backgrounds()]
     assert ids == ['keep', 'phong-ngu', 'phong-thay-do', 'phong-khach', 'cua-go', 'tuong-tron', 'showroom', 'ref']
     for name in ('variant-fix', 'variant-scene', 'variant-swap', 'variant-swap-scene', 'pose-phone', 'pose-camera',
@@ -284,11 +285,17 @@ async def test_options_and_job_shape(env):
         assert o['default_background'] == 'keep' and o['pick_background'] == 'phong-ngu'
         assert [p['id'] for p in o['props']] == ['phone', 'camera']
         assert {k: o['limits'][k] for k in ('clip_min', 'clip_max', 'clips_min', 'clips_max', 'total_min', 'total_max')} \
-            == {'clip_min': 5, 'clip_max': 10, 'clips_min': 2, 'clips_max': 8, 'total_min': 10, 'total_max': 80}
-        assert [j['id'] for j in o['joins']] == ['fade', 'fade-through', 'blur', 'flash', 'light-leak', 'cut']
+            == {'clip_min': 5, 'clip_max': 10, 'clips_min': 2, 'clips_max': 8, 'total_min': 10, 'total_max': 40}
+        assert (o['limits']['total_default'], o['limits']['clip_default']) == (18, 6)  # #221: review 15–20 s, clip 5–6 s
+        assert [j['id'] for j in o['joins']] == ['random', 'fade', 'fade-through', 'blur', 'flash', 'light-leak', 'cut']
+        assert o['joins'][0]['name'] == 'Ngẫu nhiên' and o['default_join'] == 'random'
         assert [e['id'] for e in o['engines']] == ['agy', 'muse', 'aidancing', 'codex'] and o['default_engine'] == 'agy'
         job = await new_job(env)
-        assert len(job['clips']) == 5 and job['clip_sec'] == 8 and job['join'] == 'fade' and job['status'] == 'draft'
+        assert len(job['clips']) == 3 and (job['total'], job['clip_sec']) == (18, 6) and job['join'] == 'random'
+        assert job['status'] == 'draft'
+        for bad in ({'total': 41}, {'total': 9}, {'clip_sec': 4}, {'clip_sec': 11}):
+            r = await env.client.post('/api/showcase/jobs', json={'inputs': {'dressed': '/files/uploads/dressed.png'}, **bad})
+            assert r.status_code == 422, bad
         assert job['clips'][0]['row'] == f"showcase-{job['id']}-1"
         assert job_file(env, job['id'])['id'] == job['id']
         r = await env.client.post('/api/showcase/jobs', json={'inputs': {'person': '/files/uploads/person.png'}})
@@ -429,26 +436,61 @@ async def test_motion_falls_back_to_one_clip_each(env):
     assert all(c['prompt'] for c in j['clips'])
 
 
+@pytest.mark.parametrize('sec,beats', [
+    (6, 'Starting Pose (0:00-0:01), Action (0:01-0:04), Ending Pose (0:04-0:06)'),
+    (5, 'Starting Pose (0:00-0:01), Action (0:01-0:03), Ending Pose (0:03-0:05)'),
+    (8, 'Starting Pose (0:00-0:01), Hand Actions (0:01-0:03), Body Movement (0:03-0:06), Ending Pose (0:06-0:08)'),
+    (10, 'Starting Pose (0:00-0:01), Hand Actions (0:01-0:04), Body Movement (0:04-0:08), Ending Pose (0:08-0:10)'),
+])
+def test_motion_prompt_length_follows_clip_sec(sec, beats):
+    for t in ('cam-may', 'tao-dang'):
+        job = {'template': t, 'prop': 'phone', 'clip_sec': sec, 'clips': [SC.new_clip('0123456789', k) for k in (1, 2, 3)]}
+        task = SC.motion_task(job, [1, 2, 3])
+        assert beats in task and f'"{sec}-second vertical' in task and f'{sec}-second vertical outfit' in task
+        assert '<clipSec>' not in task
+        if sec != 8:
+            assert '8-second' not in task
+    rules = SC.motion_rules({'template': 'cam-may', 'clip_sec': 6})
+    assert 'Clip 1: đứng vào vị trí như ảnh gốc, rồi bước' in rules and 'Clip 2: tay chạm chi tiết đồ' in rules
+    assert 'Clip 3: tạo dáng' in rules
+    b = SC.motion_rules({'template': 'tao-dang', 'clip_sec': 6})
+    assert 'Clip 1: xoay dứt khoát 360°' in b and 'Clip 2: quay hẳn ra sau' in b and 'Clip 3: chính diện tạo dáng' in b
+
+
+def test_motion_validation_and_muse_prompt_use_clip_sec():
+    good = '6-second vertical outfit-check clip. ' + motion_prompt(1).replace('0:05-0:08', '0:04-0:06').replace('0:02-0:05', '0:01-0:04').replace('0:00-0:02', '0:00-0:01')
+    assert SC.clip_problems({'prompt': good}, 1, 6) == []
+    wrong = good.replace('6-second', '8-second')
+    assert any('"6-second"' in x for x in SC.clip_problems({'prompt': wrong}, 1, 6))
+    assert any('quá 0:06' in x for x in SC.clip_problems({'prompt': motion_prompt(1)}, 1, 6))  # mốc 0:08 > 6 s
+    job = {'template': 'tao-dang', 'prop': 'phone', 'clip_sec': 6}
+    assert SC.muse_prompt(job, {'prompt': wrong}).startswith('6-second vertical outfit-check clip.')
+
+
 # ─── (4) clip Muse ────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_clips_send_right_body_parallel_by_accounts_and_retry(env):
+    # #221: mỗi tài khoản live chạy tối đa PER_ACCOUNT (2) clip; 2 tài khoản live → 4 chỗ, clip 5 xếp hàng
+    assert SC.PER_ACCOUNT == 2
+    env.node.accounts = [{'id': 'a0', 'status': 'live'}, {'id': 'a1', 'status': 'live'},
+                         {'id': 'x', 'status': 'die'}, {'id': 'y', 'status': 'active'}]
     async with env.client:
         job = await ready_job(env)
         jid = job['id']
         r = await env.client.post(f'/api/showcase/jobs/{jid}/clips')
         assert all(c['status'] == 'queued' for c in r.json()['job']['clips'])
-        await until(lambda: len(env.node.bodies) == 3)
+        await until(lambda: len(env.node.bodies) == 4)
         await asyncio.sleep(0.1)
-        assert len(env.node.bodies) == 3 and env.node.running_max == 3  # 3 tài khoản live (1 die, 1 active)
-        assert [x['accountId'] for x in env.node.bodies] == ['a0', 'a1', 'a2']
+        assert len(env.node.bodies) == 4 and env.node.running_max == 4 and env.node.per_account_max == 2
+        assert [x['accountId'] for x in env.node.bodies] == ['a0', 'a1', 'a0', 'a1']  # ít việc nhất, xoay vòng
         master = (env.data / 'uploads' / 'person.png').read_bytes()
         b = env.node.bodies[0]
         assert b['mode'] == 'video' and b['duration'] == '8s' and b['aspectRatio'] == '9:16'
         assert b['audioMode'] == 'off' and b['museStitch'] is False and b['async'] is True
         assert b['rowId'] == f'showcase-{jid}-1' and base64.b64decode(b['characterImage']['b64']) == master
         assert b['characterImage']['mime'] == 'image/png'
-        assert len({x['characterImage']['name'] for x in env.node.bodies}) == 3  # tên riêng: video không ghi đè nhau
+        assert len({x['characterImage']['name'] for x in env.node.bodies}) == 4  # tên riêng: video không ghi đè nhau
         assert b['prompt'].endswith('\nCamera Behavior: static, locked-off, eye-level, no zoom, no pan.\n'
                                     'Audio: silent video, no music, no dialogue, no voice.\n'
                                     'Use the attached image as the exact first frame: same person, same outfit, '
@@ -457,8 +499,7 @@ async def test_clips_send_right_body_parallel_by_accounts_and_retry(env):
         env.node.finish(f'showcase-{jid}-1')
         env.node.finish(f'showcase-{jid}-2', ok=False)
         await until(lambda: len(env.node.bodies) == 5)
-        assert env.node.running_max == 3 and env.node.per_account_max == 1
-        assert sorted(x['accountId'] for x in env.node.bodies[3:]) == ['a0', 'a1']  # tài khoản vừa rảnh
+        assert env.node.bodies[4]['rowId'] == f'showcase-{jid}-5'  # tài khoản vừa rảnh (clip 1 / clip 2 trả chỗ)
         j = await until(lambda: (j := job_file(env, jid))['clips'][1]['status'] == 'error' and j)
         assert 'Muse hết lượt' in j['clips'][1]['error'] and j['clips'][0]['status'] == 'done'
         assert j['clips'][0]['file'] == f'khoe-do-{jid}-c1-t1.mp4'
@@ -466,13 +507,11 @@ async def test_clips_send_right_body_parallel_by_accounts_and_retry(env):
         assert len(env.node.bodies) == 5  # không tự thử lại
         r = await env.client.post(f'/api/showcase/jobs/{jid}/clips', json={'k': 2})  # Thử lại clip 2
         assert r.json()['job']['clips'][1]['tries'] == 2
-        await asyncio.sleep(0.1)
-        assert len(env.node.bodies) == 5  # 3 chỗ đang bận (clip 3, 4, 5): clip 2 xếp hàng
-        env.node.finish(f'showcase-{jid}-3')
         await until(lambda: len(env.node.bodies) == 6)
         assert env.node.bodies[-1]['rowId'] == f'showcase-{jid}-2'
         assert env.node.bodies[-1]['characterImage']['name'] == f'khoe-do-{jid}-c2-t2.png'
-        assert env.node.bodies[-1]['accountId'] == 'a2' and env.node.per_account_max == 1
+        other = ({'a0', 'a1'} - {env.node.bodies[4]['accountId']}).pop()  # tài khoản còn 1 chỗ
+        assert env.node.bodies[-1]['accountId'] == other and env.node.per_account_max == 2
         env.node.finish(f'showcase-{jid}-4', ok=False, error='Không tải được file video từ Muse.ai: TypeError: Failed to fetch')
         j = await until(lambda: (j := job_file(env, jid))['clips'][3]['status'] == 'error' and j)
         assert j['clips'][3]['error'] == 'Muse tạo xong nhưng tải về lỗi, bấm Thử lại'
@@ -481,6 +520,50 @@ async def test_clips_send_right_body_parallel_by_accounts_and_retry(env):
         assert {r['event'] for r in rows} >= {'job', 'clip'} and all(r['data']['job']['id'] == jid for r in rows)
         done = j['clips'][0]
         assert (done['width'], done['height'], done['dur']) == (32, 56, 8.0) and done['md5']
+        await env.client.delete(f'/api/showcase/jobs/{jid}')
+
+
+@pytest.mark.asyncio
+async def test_three_accounts_run_six_clips_at_once(env):
+    async with env.client:
+        job = await ready_job(env, n_total=40, clip_sec=5)  # 8 clip, 3 tài khoản × 2 = 6 chỗ
+        await env.client.post(f"/api/showcase/jobs/{job['id']}/clips")
+        await until(lambda: len(env.node.bodies) == 6)
+        await asyncio.sleep(0.1)
+        assert len(env.node.bodies) == 6 and env.node.per_account_max == 2
+        assert sorted(x['accountId'] for x in env.node.bodies) == ['a0', 'a0', 'a1', 'a1', 'a2', 'a2']
+        await env.client.delete(f"/api/showcase/jobs/{job['id']}")
+
+
+@pytest.mark.parametrize('raw,kind,text', [
+    ('Muse từ chối: "Mình chưa làm được video này"', 'refused',
+     'Muse từ chối: "Mình chưa làm được video này". Chỉnh ảnh gốc (vd đổi trang phục kín hơn) rồi bấm Thử lại'),
+    ('Error: Muse báo giới hạn lượt, thử lại sau: "已达到上限"', 'limit',
+     'Muse báo giới hạn lượt, thử lại sau: "已达到上限". Muse đang giới hạn lượt, thử lại sau ít phút'),
+    ('Muse hết lượt', None, 'Muse lỗi: Muse hết lượt'),
+    (None, None, 'Muse lỗi: không rõ'),
+])
+def test_muse_error_mapping(raw, kind, text):
+    assert SC.muse_error(raw) == (text, kind)
+
+
+@pytest.mark.asyncio
+async def test_refused_and_limit_errors_show_on_clip_without_prefix(env):
+    async with env.client:
+        job = await ready_job(env, n_total=24, clip_sec=8)
+        jid = job['id']
+        await env.client.post(f'/api/showcase/jobs/{jid}/clips')
+        await until(lambda: len(env.node.bodies) == 3)
+        env.node.finish(f'showcase-{jid}-1', ok=False, error='Muse từ chối: "Nội dung vi phạm"')
+        env.node.finish(f'showcase-{jid}-2', ok=False, error='Muse báo giới hạn lượt, thử lại sau: "out of credits"')
+        j = await until(lambda: (j := job_file(env, jid))['clips'][1]['status'] == 'error'
+                        and j['clips'][0]['status'] == 'error' and j)
+        c1, c2 = j['clips'][0], j['clips'][1]
+        assert c1['error_kind'] == 'refused' and not c1['error'].startswith('Muse lỗi')
+        assert c1['error'] == 'Muse từ chối: "Nội dung vi phạm". ' + SC.REFUSED_HINT
+        assert c2['error_kind'] == 'limit' and c2['error'] == 'Muse báo giới hạn lượt, thử lại sau: "out of credits". ' + SC.LIMIT_HINT
+        r = await env.client.post(f'/api/showcase/jobs/{jid}/clips', json={'k': 1})  # Thử lại: xoá loại lỗi
+        assert r.json()['job']['clips'][0]['error_kind'] is None
         await env.client.delete(f'/api/showcase/jobs/{jid}')
 
 
@@ -513,8 +596,16 @@ async def test_all_clips_done_auto_assembles_then_retry_makes_new_edit(env):
         [created] = env.edits.created
         assert [c['src'] for c in created['clips']] == [str(env.media / f'khoe-do-{jid}-c{k}-t1.mp4') for k in (1, 2, 3)]
         assert created['meta']['source'] == 'showcase' and created['meta']['job'] == jid and created['analyze'] is False
-        assert env.edits.ops == [(created['id'], [{'op': 'join.set', 'index': 0, 'type': 'fade', 'dur': 0.3},
-                                                  {'op': 'join.set', 'index': 1, 'type': 'fade', 'dur': 0.3}])]
+        [(eid, ops)] = env.edits.ops
+        assert eid == created['id']
+        # #221: tăng tốc SPEED cả clip theo độ dài đo thật, rồi nối Ngẫu nhiên (mặc định) 0,3 s, không trùng chỗ liền trước
+        assert ops[:3] == [{'op': 'clip.speed', 'index': i, 't0': 0.0, 't1': 8.0, 'rate': 1.15, 'audio': 'mute'}
+                           for i in range(3)]
+        joins = [o for o in ops[3:]]
+        assert [(o['op'], o['index'], o['dur']) for o in joins] == [('join.set', 0, 0.3), ('join.set', 1, 0.3)]
+        types = [o['type'] for o in joins]
+        assert set(types) <= set(SC.RANDOM_POOL) and types[0] != types[1]
+        assert j['assemble']['joins'] == types and j['assemble']['speed'] == SC.SPEED
         assert env.edits.renders == [(created['id'], 'final')]
         [name] = env.node.uploads
         assert name.startswith('khoe-do-') and (env.media / name).read_bytes() == b'final-' + created['id'].encode()
@@ -543,7 +634,23 @@ async def test_chosen_hf_join_used_everywhere_with_0_3(env):
         job = await ready_job(env, n_total=20, clip_sec=10, join='blur')
         await run_all(env, job['id'], 2)
         await until(lambda: job_file(env, job['id'])['assemble']['status'] == 'done')
-    assert env.edits.ops[0][1] == [{'op': 'join.set', 'index': 0, 'type': 'blur', 'dur': 0.3}]
+    assert env.edits.ops[0][1] == [{'op': 'clip.speed', 'index': i, 't0': 0.0, 't1': 8.0, 'rate': SC.SPEED, 'audio': 'mute'}
+                                   for i in range(2)] + [{'op': 'join.set', 'index': 0, 'type': 'blur', 'dur': 0.3}]
+
+
+def test_random_joins_never_repeat_back_to_back():
+    import random
+    assert SC.RANDOM_POOL == ('fade', 'blur', 'fade-through', 'flash', 'light-leak')
+    for seed in range(300):
+        types = SC.join_types('random', 7, random.Random(seed))
+        assert len(types) == 7 and set(types) <= set(SC.RANDOM_POOL)
+        assert all(a != b for a, b in zip(types, types[1:])), types
+    seen = {t for seed in range(50) for t in SC.join_types('random', 7, random.Random(seed))}
+    assert seen == set(SC.RANDOM_POOL)  # cả 5 kiểu đều được chọn
+    assert SC.join_types('flash', 3) == ['flash'] * 3 and SC.join_types('random', 0) == []
+    import post_edit
+    for t in SC.RANDOM_POOL:  # 0,3 s nằm trong khoảng dur Hậu kỳ cho phép của mọi kiểu
+        assert t in post_edit.JOIN_DUR and post_edit.JoinSet(op='join.set', index=0, type=t, dur=SC.JOIN_DUR).dur == 0.3
 
 
 def test_only_showcase_edit_is_exempt_from_no_three_in_a_row():
@@ -618,21 +725,37 @@ def colour_clip(path: Path, color: str, audio: bool):
                    check=True)
 
 
+class FirstUnused:
+    """random giả cho join_types: lần lượt mỗi kiểu một lần (ghép thật phủ đủ cả RANDOM_POOL)."""
+
+    def __init__(self):
+        self.used = []
+
+    def choice(self, xs):
+        x = next((t for t in xs if t not in self.used), xs[0])
+        self.used.append(x)
+        return x
+
+
 @pytest.mark.skipif(not FFMPEG, reason='cần ffmpeg')
+@pytest.mark.skipif(not __import__('post_hf').BIN.exists(), reason='cần HyperFrames (cd flowfit/hf && npm ci)')
 @pytest.mark.asyncio
-async def test_real_assemble_fade_silent_1080x1920(env):
-    # 5 clip 2 s, 4 chỗ nối hòa tan 0,3 s (bản dựng showcase miễn luật không lặp 3 lần)
+async def test_real_assemble_random_joins_speed_silent_1080x1920(env, monkeypatch):
+    # 6 clip 2 s, chuyển cảnh Ngẫu nhiên: 5 chỗ nối = đủ 5 kiểu RANDOM_POOL (fade ffmpeg + 4 kiểu HyperFrames), tăng tốc
+    # 1,15 mọi clip; render bản cuối thật qua Hậu kỳ (bản dựng showcase miễn luật không lặp)
     import post_render
+    monkeypatch.setattr(SC, 'random', FirstUnused())
     real = post_render.create_router(env.data, lambda *a: (_ for _ in ()).throw(RuntimeError('không dùng')),
                                      SC.probe, lambda p: '/files/' + str(Path(p).relative_to(env.data)),
                                      lambda u: env.data / u.removeprefix('/files/')).edits
     router, client = env.make(real)
     async with client:
-        job = await ready_job(env, n_total=10, clip_sec=5)  # 2 clip theo số; sửa thành 5 clip 2 s bên dưới
+        job = await ready_job(env, n_total=10, clip_sec=5)  # 2 clip theo số; sửa thành 6 clip 2 s bên dưới
         jid = job['id']
+        assert job['join'] == 'random'
         j = job_file(env, jid)
         names = []
-        for k, color in enumerate(('red', 'green', 'blue', 'yellow', 'white'), 1):
+        for k, color in enumerate(('red', 'green', 'blue', 'yellow', 'white', 'purple'), 1):
             name = f'c{k}.mp4'
             colour_clip(env.media / name, color, audio=k == 2)  # clip 2 có tiếng: phải bị tắt
             names.append(name)
@@ -642,15 +765,21 @@ async def test_real_assemble_fade_silent_1080x1920(env):
         router2, client2 = env.make(real)
         async with client2:
             await router2.resume()
-            j = await until(lambda: (j := job_file(env, jid))['assemble']['status'] in ('done', 'error') and j, 180)
+            j = await until(lambda: (j := job_file(env, jid))['assemble']['status'] in ('done', 'error') and j, 600)
     assert j['assemble']['status'] == 'done', j['assemble']
+    assert j['assemble']['joins'] == list(SC.RANDOM_POOL)
+    edit = json.loads((env.data / 'post' / j['assemble']['edit_id'] / 'edit.json').read_text())
+    assert [x['type'] for x in edit['joins']] == list(SC.RANDOM_POOL) and all(x['dur'] == 0.3 for x in edit['joins'])
+    assert all(c['speed']['rate'] == SC.SPEED for c in edit['clips'])
     out = env.media / j['assemble']['file']
     probe = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,width,height',
                                        '-show_entries', 'format=duration', '-of', 'json', str(out)],
                                       capture_output=True, text=True, check=True).stdout)
     video = [s for s in probe['streams'] if s['codec_type'] == 'video'][0]
     assert (video['width'], video['height']) == (1080, 1920)
-    assert abs(float(probe['format']['duration']) - (5 * 2 - 4 * 0.3)) < 0.25  # 8,8 s
+    expected = sum(c['dur'] for c in j['clips']) / SC.SPEED - 5 * SC.JOIN_DUR  # độ dài đo thật, ≈ 12/1,15 − 1,5
+    assert abs(float(probe['format']['duration']) - expected) < 0.25, (probe['format']['duration'], expected)
+    assert abs(j['assemble']['duration'] - expected) < 0.25
     if any(s['codec_type'] == 'audio' for s in probe['streams']):  # Hậu kỳ luôn có track tiếng: phải im lặng
         vol = subprocess.run(['ffmpeg', '-v', 'info', '-i', str(out), '-af', 'volumedetect', '-f', 'null', '-'],
                              capture_output=True, text=True).stderr

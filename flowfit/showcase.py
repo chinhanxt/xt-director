@@ -7,8 +7,10 @@
 - Chuyển động: một lượt agy trả {"clips": [{k, title, prompt}]} theo `_motion.md` + `motion-<mẫu>.md`; sai thì viết
   lại 1 lần, vẫn sai thì viết từng clip song song; "Viết lại" một clip k.
 - Clip: mỗi clip một lệnh Node POST /admin/generate (async) rồi hỏi GET /admin/generate/job/<id>; mỗi tài khoản Muse live
-  (/admin/accounts) chạy tối đa một clip, accountId xoay vòng, chung cho mọi job. Không tự thử lại.
-- Ghép: đủ clip thì tạo bản dựng Hậu kỳ (post_edit.create_edit / apply_ops), join.set mọi chỗ nối, không nhạc / SFX,
+  (/admin/accounts) chạy tối đa PER_ACCOUNT clip, accountId xoay vòng (ít việc nhất), chung cho mọi job. Không tự thử lại.
+  Muse từ chối / giới hạn lượt: lỗi riêng (error_kind refused / limit) kèm cách xử lý.
+- Ghép: đủ clip thì tạo bản dựng Hậu kỳ (post_edit.create_edit / apply_ops), clip.speed SPEED mọi clip (#221: nhịp
+  TikTok), join.set mọi chỗ nối (Ngẫu nhiên: mỗi chỗ một kiểu, không trùng chỗ liền trước), không nhạc / SFX,
   clip không tiếng, render bản cuối (biên nhận Xuất tự ghi), chép MP4 vào Thư viện qua POST /admin/media/upload.
   Thử lại clip sau khi đã ghép: bản dựng mới + file mới, bản cũ giữ trong `assemble.history`.
 - Khởi động lại: `resume()` (lifespan) theo dõi lại clip đang chạy; mất job ở Node thì tìm theo rowId trong /admin/tasks.
@@ -19,6 +21,7 @@ import functools
 import hashlib
 import json
 import math
+import random
 import re
 import shutil
 import subprocess
@@ -43,13 +46,17 @@ SKILLS = AI.SKILLS_DIR / 'showcase'
 TEMPLATES = {'cam-may': 'Cầm máy che mặt', 'tao-dang': 'Tạo dáng từng góc'}
 PROPS = {'phone': 'Điện thoại', 'camera': 'Máy ảnh'}
 PROP_EN = {'phone': 'smartphone', 'camera': 'camera'}
-# đúng JoinType của Hậu kỳ; hòa tan 0,3 s mặc định (Q9)
-JOINS = [{'id': 'fade', 'name': 'Hòa tan', 'dur': 0.3}, {'id': 'fade-through', 'name': 'Tối dần', 'dur': 0.3},
+# đúng JoinType của Hậu kỳ, 0,3 s; #221: mặc định Ngẫu nhiên = mỗi chỗ nối một kiểu trong RANDOM_POOL
+JOINS = [{'id': 'random', 'name': 'Ngẫu nhiên', 'dur': 0.3}, {'id': 'fade', 'name': 'Hòa tan', 'dur': 0.3}, {'id': 'fade-through', 'name': 'Tối dần', 'dur': 0.3},
          {'id': 'blur', 'name': 'Nhòe', 'dur': 0.3}, {'id': 'flash', 'name': 'Lóe sáng', 'dur': 0.3},
          {'id': 'light-leak', 'name': 'Vệt sáng', 'dur': 0.3}, {'id': 'cut', 'name': 'Cắt thẳng', 'dur': None}]
 JOIN_DUR = 0.3
+# kiểu mượt cho Ngẫu nhiên; mỗi kiểu đã render bản cuối thật (ffmpeg + HyperFrames) qua test ghép thật
+RANDOM_POOL = ('fade', 'blur', 'fade-through', 'flash', 'light-leak')
+SPEED = 1.15  # #221: tăng tốc nhẹ mọi clip khi ghép (clip.speed của Hậu kỳ), nhịp giống TikTok
 ENGINES = {'agy': 'AGY', 'muse': 'Muse', 'aidancing': 'AIDancing', 'codex': 'Codex'}
-LIMITS = {'total': {'min': 10, 'max': 80, 'default': 40}, 'clip_sec': {'min': 5, 'max': 10, 'default': 8},
+# #221: video review 15–20 s, mỗi clip 5–6 s (Muse tối thiểu 5 s)
+LIMITS = {'total': {'min': 10, 'max': 40, 'default': 18}, 'clip_sec': {'min': 5, 'max': 10, 'default': 6},
           'clips': {'min': 2, 'max': 8}}
 ASPECT = '9:16'
 CHECK_TIMEOUT = 30  # kiểm khớp mẫu: quá giờ = không khớp, tạo ảnh (an toàn hơn bỏ qua)
@@ -66,8 +73,12 @@ FACE_RULE = '{Prop} stays locked in front of the face, face 100% hidden at all t
 LOST = 'Mất theo dõi clip này ở Muse, bấm Thử lại'
 FETCH_FAILED = 'Muse tạo xong nhưng tải về lỗi, bấm Thử lại'
 BAD_FILE = 'File video Muse tải về bị lỗi, bấm Thử lại'
-# chạy thật 31/10: gửi dồn nhiều clip một lúc thì Muse trả file hỏng / trùng nhau → mỗi lần gửi cách nhau chừng này giây
-SUBMIT_GAP = 60.0
+# chạy thật 31/10: gửi dồn nhiều clip một lúc thì Muse trả file hỏng / trùng nhau → mỗi lần gửi cách nhau chừng này giây;
+# #221: 60 s quá chậm, nay 20 s + mỗi tài khoản PER_ACCOUNT clip cùng lúc (file vẫn kiểm ffprobe / giải mã / md5)
+SUBMIT_GAP = 20.0
+PER_ACCOUNT = 2
+REFUSED_HINT = 'Chỉnh ảnh gốc (vd đổi trang phục kín hơn) rồi bấm Thử lại'
+LIMIT_HINT = 'Muse đang giới hạn lượt, thử lại sau ít phút'
 ID = re.compile(r'^[0-9a-f]{10}$')
 IMAGE_EXT = IG.IMAGE_EXT
 
@@ -113,7 +124,7 @@ class BackgroundIn(BaseModel):
 
 TemplateId = Literal['cam-may', 'tao-dang']
 PropId = Literal['phone', 'camera']
-JoinId = Literal['fade', 'fade-through', 'blur', 'flash', 'light-leak', 'cut']
+JoinId = Literal['random', 'fade', 'fade-through', 'blur', 'flash', 'light-leak', 'cut']
 EngineId = Literal['agy', 'muse', 'aidancing', 'codex']
 Total = Field(None, ge=LIMITS['total']['min'], le=LIMITS['total']['max'])
 ClipSec = Field(None, ge=LIMITS['clip_sec']['min'], le=LIMITS['clip_sec']['max'])
@@ -126,7 +137,7 @@ class JobIn(BaseModel):
     background: BackgroundIn = BackgroundIn()
     total: int = Field(LIMITS['total']['default'], ge=LIMITS['total']['min'], le=LIMITS['total']['max'])
     clip_sec: int = Field(LIMITS['clip_sec']['default'], ge=LIMITS['clip_sec']['min'], le=LIMITS['clip_sec']['max'])
-    join: JoinId = 'fade'
+    join: JoinId = 'random'
     engine: EngineId = 'agy'
 
 
@@ -190,7 +201,8 @@ def check_inputs(data: Path, ins: 'InputsIn', bg: 'BackgroundIn'):
 def new_clip(jid: str, k: int) -> dict:
     return {'k': k, 'title': '', 'prompt': '', 'status': 'idle', 'muse_job': None, 'row': f'showcase-{jid}-{k}',
             'file': None, 'url': None, 'error': None, 'tries': 0, 'account': None, 'progress': 0, 'progress_text': '',
-            'started': None, 'finished': None, 'dur': None, 'width': None, 'height': None, 'md5': None}
+            'started': None, 'finished': None, 'dur': None, 'width': None, 'height': None, 'md5': None,
+            'error_kind': None}
 
 
 def job_status(job: dict) -> str:
@@ -384,8 +396,28 @@ async def write_master(job: dict, refs: dict[str, Path]) -> str:
 # ─── Prompt chuyển động ───────────────────────────────────────────────────────
 
 def motion_rules(job: dict) -> str:
+    """Luật chung + luật mẫu; `<clipSec>` trong skill thay bằng đúng số giây mỗi clip của job."""
     name = 'motion-' + job['template'] + '.md'
-    return f"{skill_body('_motion.md')}\n\n---\n\n{skill_body(name)}"
+    sec = str(job.get('clip_sec') or LIMITS['clip_sec']['default'])
+    return f"{skill_body('_motion.md')}\n\n---\n\n{skill_body(name)}".replace('<clipSec>', sec)
+
+
+def mmss(t: int) -> str:
+    return f'0:{t:02d}'
+
+
+def beats(clip_sec: int) -> list[tuple[str, int, int]]:
+    """Nhịp giây cho một clip (#221): clip 5–6 s chỉ 3 nhịp (vào dáng 1 s, động tác, Ending Pose 2 s) cho nhanh gọn
+    kiểu TikTok; clip dài hơn thêm một nhịp động tác."""
+    end = clip_sec - 2
+    if clip_sec <= 6:
+        return [('Starting Pose', 0, 1), ('Action', 1, end), ('Ending Pose', end, clip_sec)]
+    mid = 1 + (end - 1) // 2
+    return [('Starting Pose', 0, 1), ('Hand Actions', 1, mid), ('Body Movement', mid, end), ('Ending Pose', end, clip_sec)]
+
+
+def beats_text(clip_sec: int) -> str:
+    return ', '.join(f'{name} ({mmss(a)}-{mmss(b)})' for name, a, b in beats(clip_sec))
 
 
 def motion_task(job: dict, ks: list[int]) -> str:
@@ -401,13 +433,20 @@ def motion_task(job: dict, ks: list[int]) -> str:
 «{TEMPLATES[job['template']]}».{prop} Xem ảnh, gọi đúng tên chi tiết đồ thấy được, rồi viết prompt cho {which}.
 {('Các clip khác đã có (không lặp động tác):' + chr(10) + others) if others else ''}
 
-Mỗi prompt {MOTION_MIN}–{MOTION_MAX} ký tự, có đủ mục Starting Pose, Hand Actions, Body Movement, Dress Interaction,
-Camera Behavior, Ending Pose, chia nhịp theo giây đủ {job['clip_sec']} giây. `title` là tên ngắn tiếng Việt.
+Mỗi prompt {MOTION_MIN}–{MOTION_MAX} ký tự, mở bằng "{job['clip_sec']}-second vertical ...", có đủ mục Starting Pose,
+Hand Actions, Body Movement, Dress Interaction, Ending Pose. Clip chỉ {job['clip_sec']} giây: nhịp đúng như sau, động tác
+dứt khoát, nhanh gọn kiểu TikTok, không có mốc nào quá 0:{job['clip_sec']:02d}:
+{beats_text(job['clip_sec'])}
+(gộp được Hand Actions, Body Movement, Dress Interaction vào nhịp động tác giữa). `title` là tên ngắn tiếng Việt.
 Trả duy nhất một khối ```json:
 {{"clips": [{{"k": {ks[0]}, "title": "...", "prompt": "..."}}]}}"""
 
 
-def clip_problems(c, k: int) -> list[str]:
+SECONDS = re.compile(r'\b(\d+)-second(?= vertical)', re.I)  # câu mở "<N>-second vertical ... clip"
+STAMP = re.compile(r'\b0:(\d{2})\b')
+
+
+def clip_problems(c, k: int, clip_sec: int | None = None) -> list[str]:
     if not isinstance(c, dict) or not isinstance(c.get('prompt'), str):
         return [f'clip {k}: thiếu prompt']
     p = c['prompt'].strip()
@@ -416,23 +455,28 @@ def clip_problems(c, k: int) -> list[str]:
         out.append(f'clip {k}: prompt dài {len(p)} ký tự (cần {MOTION_MIN}–{MOTION_MAX})')
     if 'ending pose' not in p.lower():
         out.append(f'clip {k}: thiếu mục Ending Pose')
+    if clip_sec:
+        if any(int(x) != clip_sec for x in SECONDS.findall(p)):
+            out.append(f'clip {k}: phải ghi "{clip_sec}-second" (mỗi clip {clip_sec} giây)')
+        if any(int(x) > clip_sec for x in STAMP.findall(p)):
+            out.append(f'clip {k}: có mốc giây quá 0:{clip_sec:02d}')
     return out
 
 
-def validate_motion(d: dict, ks: list[int]) -> list[str]:
+def validate_motion(d: dict, ks: list[int], clip_sec: int | None = None) -> list[str]:
     clips = d.get('clips')
     if not isinstance(clips, list):
         return ['clips phải là danh sách']
     got = {c.get('k'): c for c in clips if isinstance(c, dict)}
     if sorted(k for k in got if isinstance(k, int)) != sorted(ks) or len(clips) != len(ks):
         return [f"clips phải có đúng {len(ks)} phần tử, k = {', '.join(map(str, ks))}"]
-    return [p for k in ks for p in clip_problems(got[k], k)]
+    return [p for k in ks for p in clip_problems(got[k], k, clip_sec)]
 
 
 async def ask_motion(job: dict, master: Path, ks: list[int]) -> dict[int, dict]:
     name = 'master' + ('.jpg' if master.suffix.lower() == '.jpeg' else master.suffix.lower())
     d = await AI.ask_json(motion_task(job, ks).replace('`master`', f'`{name}`'), {name: master},
-                          lambda d: validate_motion(d, ks), attempts=2, models=[IG.WRITER_MODEL],
+                          lambda d: validate_motion(d, ks, job['clip_sec']), attempts=2, models=[IG.WRITER_MODEL],
                           runner=functools.partial(S.ask_files, timeout=WRITE_TIMEOUT))
     return {c['k']: {'title': str(c.get('title') or '').strip(), 'prompt': c['prompt'].strip()} for c in d['clips']}
 
@@ -440,11 +484,22 @@ async def ask_motion(job: dict, master: Path, ks: list[int]) -> dict[int, dict]:
 def muse_prompt(job: dict, clip: dict) -> str:
     """Prompt gửi Muse = prompt chuyển động (+ luật che mặt mẫu A) + đuôi cố định đã chạy thật 31/10: camera tĩnh,
     im lặng, câu khung đầu."""
-    p = clip['prompt'].strip()
+    p = SECONDS.sub(f"{job['clip_sec']}-second", clip['prompt'].strip())  # độ dài ghi trong prompt = clip_sec
     parts = [p]
     if job['template'] == 'cam-may' and 'face 100% hidden' not in p.lower():
         parts.append(FACE_RULE.format(Prop=PROP_EN[job['prop']].capitalize()))
     return '\n'.join([*parts, CAMERA, SILENT, FIRST_FRAME])
+
+
+def join_types(join: str, n: int, rnd: random.Random | None = None) -> list[str]:
+    """Kiểu từng chỗ nối. "random": mỗi chỗ một kiểu trong RANDOM_POOL, khác chỗ liền trước (#221)."""
+    if join != 'random':
+        return [join] * n
+    rnd = rnd or random
+    out: list[str] = []
+    for _ in range(n):
+        out.append(rnd.choice([t for t in RANDOM_POOL if not out or t != out[-1]]))
+    return out
 
 
 # ─── Node (Muse, Thư viện) ────────────────────────────────────────────────────
@@ -468,22 +523,27 @@ async def live_accounts() -> list[str] | None:
 
 
 class Slots:
-    """Chỗ chạy clip Muse chung cho mọi job: mỗi tài khoản live chạy tối đa MỘT clip Khoe đồ một lúc (chạy thật 31/10:
-    5 clip cùng lúc thì engine dồn 4 tab vào một tài khoản, 2 clip lỗi lúc tải về). Clip sau lấy tài khoản rảnh lâu
-    nhất (xoay vòng). Không có tài khoản live / Node không trả lời: một chỗ, không chỉ định tài khoản."""
+    """Chỗ chạy clip Muse chung cho mọi job: mỗi tài khoản live chạy tối đa PER_ACCOUNT clip Khoe đồ một lúc (chạy thật
+    31/10: 5 clip dồn vào một tài khoản thì lỗi lúc tải về; #221: 1 clip / tài khoản quá chậm, nay 2). Clip sau lấy tài
+    khoản ít việc nhất, bằng nhau thì rảnh lâu nhất (xoay vòng). Không có tài khoản live / Node không trả lời: một chỗ,
+    không chỉ định tài khoản."""
 
     ANY = ''
 
     def __init__(self):
-        self.loop, self.cond, self.busy, self.last = None, None, set(), {}
+        self.loop, self.cond, self.busy, self.last = None, None, {}, {}
         self.turn, self.submitted = None, 0.0
 
     def _cond(self) -> asyncio.Condition:
         loop = asyncio.get_running_loop()
         if self.loop is not loop:
-            self.loop, self.cond, self.busy, self.last = loop, asyncio.Condition(), set(), {}
+            self.loop, self.cond, self.busy, self.last = loop, asyncio.Condition(), {}, {}
             self.turn, self.submitted = asyncio.Lock(), 0.0
         return self.cond
+
+    @classmethod
+    def cap(cls, acc: str) -> int:
+        return 1 if acc == cls.ANY else PER_ACCOUNT
 
     async def wait_turn(self):
         """Lần gửi Muse kế tiếp cách lần trước ít nhất SUBMIT_GAP giây (chung mọi job)."""
@@ -501,13 +561,13 @@ class Slots:
             live = await live_accounts()
             pool = live or [self.ANY]
             async with cond:
-                if prefer is not None and prefer not in self.busy:
-                    self.busy.add(prefer)
+                if prefer is not None:  # clip đã gửi Muse (khởi động lại): luôn giữ tài khoản cũ, không chờ
+                    self.busy[prefer] = self.busy.get(prefer, 0) + 1
                     return prefer
-                free = [a for a in pool if a not in self.busy]
+                free = [a for a in pool if self.busy.get(a, 0) < self.cap(a)]
                 if free:
-                    acc = min(free, key=lambda a: self.last.get(a, 0))
-                    self.busy.add(acc)
+                    acc = min(free, key=lambda a: (self.busy.get(a, 0), self.last.get(a, 0)))
+                    self.busy[acc] = self.busy.get(acc, 0) + 1
                     self.last[acc] = time.monotonic()
                     return acc
                 try:  # chờ clip khác trả chỗ; hỏi lại danh sách tài khoản mỗi 30 s (tài khoản mới live)
@@ -518,7 +578,11 @@ class Slots:
     async def release(self, acc: str):
         cond = self._cond()
         async with cond:
-            self.busy.discard(acc)
+            left = self.busy.get(acc, 0) - 1
+            if left > 0:
+                self.busy[acc] = left
+            else:
+                self.busy.pop(acc, None)
             cond.notify_all()
 
 
@@ -553,6 +617,17 @@ def inspect_clip(path: Path, clip_sec: int) -> dict:
     if dec.returncode != 0 or dec.stderr.strip():
         return {**out, 'why': 'giải mã lỗi: ' + ' '.join(dec.stderr.split())[:160]}
     return {**out, 'ok': True}
+
+
+def muse_error(err) -> tuple[str, str | None]:
+    """Lỗi Muse của engine (#222) → (lời báo trên thẻ clip, error_kind). Muse từ chối nội dung: nguyên văn câu Muse +
+    cách sửa ("refused"); Muse giới hạn lượt: nguyên văn + chờ ("limit"); còn lại "Muse lỗi: …"."""
+    err = str(err or '').strip() or 'không rõ'
+    for mark, hint, kind in (('Muse từ chối', REFUSED_HINT, 'refused'), ('Muse báo giới hạn lượt', LIMIT_HINT, 'limit')):
+        if mark in err:
+            text = err[err.index(mark):].rstrip(' .')
+            return f'{text}. {hint}', kind
+    return f'Muse lỗi: {err}', None
 
 
 def clip_file(result: dict | None) -> str:
@@ -744,6 +819,10 @@ def create_router(data: Path, edits) -> APIRouter:
             return clip.update(status='error', error='Muse xong nhưng không trả tên file')
         clip.update(status='done', file=name, url=f'/v1/media/{name}', error=None, finished=time.time(), progress=100)
 
+    def fail(clip: dict, err):
+        text, kind = muse_error(err)
+        clip.update(status='error', error=text, error_kind=kind)
+
     async def follow(job: dict, clip: dict):
         """Hỏi Node tới khi clip xong / lỗi. Node mất job (khởi động lại): tìm task theo rowId."""
         fails, row = 0, clip['row']
@@ -761,7 +840,7 @@ def create_router(data: Path, edits) -> APIRouter:
                         if d.get('status') == 'done':
                             return finish(clip, clip_file(d.get('result')))
                         if d.get('status') == 'error':
-                            return clip.update(status='error', error=f"Muse lỗi: {d.get('error') or 'không rõ'}")
+                            return fail(clip, d.get('error'))
                         progress = (d.get('progress'), d.get('progress_text'))
                     else:
                         t = await find_task(c, row, clip.get('started') or 0)
@@ -770,7 +849,7 @@ def create_router(data: Path, edits) -> APIRouter:
                         if t.get('status') == 'succeeded':
                             return finish(clip, clip_file(t.get('result')))
                         if t.get('status') == 'failed':
-                            return clip.update(status='error', error=f"Muse lỗi: {t.get('error') or 'không rõ'}")
+                            return fail(clip, t.get('error'))
                         progress = (t.get('progress'), t.get('progress_text'))
                     fails = 0
                     if progress != (clip.get('progress'), clip.get('progress_text')):
@@ -789,7 +868,7 @@ def create_router(data: Path, edits) -> APIRouter:
         same = [c['k'] for c in job['clips'] if c is not clip and c.get('md5') and c['md5'] == got['md5']]
         why = got['why'] or (f"trùng hệt clip {', '.join(map(str, same))}" if same else '')
         if why:
-            clip.update(status='error', error=BAD_FILE, error_detail=why)
+            clip.update(status='error', error=BAD_FILE, error_detail=why, error_kind='bad_file')
 
     async def run_clip(job: dict, clip: dict):
         resumed = clip['status'] == 'running'  # khởi động lại: clip đã gửi Muse, chỉ theo dõi tiếp (không gửi lại)
@@ -875,11 +954,16 @@ def create_router(data: Path, edits) -> APIRouter:
                 'source': 'showcase', 'job': job['id']}, analyze=False)  # clip im lặng: khỏi chạy Whisper
             for c, ec in zip(job['clips'], edit['clips']):
                 c['dur'] = ec['dur']  # độ dài thật đo bằng ffprobe
-            # mọi chỗ nối đúng kiểu đã chọn, 0,3 s (cắt thẳng: không chồng); meta.source = showcase miễn luật không lặp
-            t = job['join']
-            ops = [{'op': 'join.set', 'index': i, 'type': t, **({} if t == 'cut' else {'dur': JOIN_DUR})}
-                   for i in range(len(srcs) - 1)]
-            edit = edits.apply_ops(edit['id'], ops, by='showcase') if ops else edit
+            # #221: tăng tốc nhẹ cả clip (mốc file gốc, độ dài đo thật), rồi nối: kiểu đã chọn hoặc Ngẫu nhiên, 0,3 s
+            # (cắt thẳng: không chồng); meta.source = showcase miễn luật không lặp
+            ops = [{'op': 'clip.speed', 'index': i, 't0': float(ec.get('in') or 0.0),
+                    't1': float(ec.get('out') or ec['dur']), 'rate': SPEED, 'audio': 'mute'}
+                   for i, ec in enumerate(edit['clips'])]
+            types = join_types(job['join'], len(srcs) - 1)
+            ops += [{'op': 'join.set', 'index': i, 'type': t, **({} if t == 'cut' else {'dur': JOIN_DUR})}
+                    for i, t in enumerate(types)]
+            a.update(joins=types, speed=SPEED)
+            edit = edits.apply_ops(edit['id'], ops, by='showcase')
             if edit['audio'].get('music') or edit.get('sounds'):
                 raise RuntimeError('bản dựng có nhạc / âm thanh ngoài ý muốn')
             a.update(edit_id=edit['id'], status='waiting')
@@ -984,13 +1068,14 @@ def create_router(data: Path, edits) -> APIRouter:
                                                        if k == 'cam-may' else {})} for k, v in TEMPLATES.items()],
                 'default_template': 'cam-may', 'default_prop': 'phone',
                 'backgrounds': bgs, 'default_background': 'keep', 'pick_background': 'phong-ngu',
-                'joins': JOINS, 'default_join': 'fade',
+                'joins': JOINS, 'default_join': 'random',
                 'engines': [{'id': k, 'name': v} for k, v in ENGINES.items()], 'default_engine': 'agy',
                 'props': [{'id': p, 'name': n} for p, n in PROPS.items()],
                 'limits': {'clip_min': LIMITS['clip_sec']['min'], 'clip_max': LIMITS['clip_sec']['max'],
                            'clip_default': LIMITS['clip_sec']['default'], 'clips_min': LIMITS['clips']['min'],
                            'clips_max': LIMITS['clips']['max'], 'total_min': LIMITS['total']['min'],
-                           'total_max': LIMITS['total']['max'], 'total_default': LIMITS['total']['default']}}
+                           'total_max': LIMITS['total']['max'], 'total_default': LIMITS['total']['default'],
+                           'per_account': PER_ACCOUNT, 'submit_gap': SUBMIT_GAP}}
 
     @router.post('/jobs')
     async def create(body: JobIn):
@@ -1163,6 +1248,7 @@ def create_router(data: Path, edits) -> APIRouter:
             raise HTTPException(422, f"Clip {', '.join(map(str, missing))} chưa có prompt")
         for c in todo:
             c.update(status='queued', muse_job=None, account=None, width=None, height=None, md5=None, error_detail=None,
+                     error_kind=None,
                      file=None, url=None, error=None, progress=0, progress_text='',
                      started=None, finished=None, dur=None, tries=c['tries'] + 1)
         if todo:
