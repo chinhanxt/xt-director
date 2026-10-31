@@ -17,6 +17,7 @@
 """
 import asyncio
 import base64
+import collections
 import functools
 import hashlib
 import json
@@ -34,14 +35,15 @@ from typing import Literal, Optional
 from urllib.parse import quote
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 import agy_session as S
 import director as AI
 import image_gen as IG
-from post_edit import Events, write_json
+from flow_import import has_audio
+from post_edit import write_json
 
 SKILLS = AI.SKILLS_DIR / 'showcase'
 TEMPLATES = {'cam-may': 'Cầm máy che mặt', 'tao-dang': 'Tạo dáng từng góc'}
@@ -70,7 +72,7 @@ TRIM_HEAD = 1.0
 TRIM_HEAD_FIRST = 0.8
 TRIM_KEEP = 2.5
 SPEED = 1.15  # #221: tăng tốc nhẹ mọi clip khi ghép (clip.speed của Hậu kỳ), nhịp giống TikTok
-ENGINES = {'agy': 'AGY', 'muse': 'Muse', 'aidancing': 'AIDancing', 'codex': 'Codex'}
+ENGINES = IG.ENGINE_NAMES
 # #221: video review 15–20 s, mỗi clip 5–6 s (Muse tối thiểu 5 s)
 LIMITS = {'total': {'min': 10, 'max': 40, 'default': 18}, 'clip_sec': {'min': 5, 'max': 10, 'default': 6},
           'clips': {'min': 2, 'max': 8}}
@@ -85,6 +87,8 @@ STILL = re.compile(r'\b(?:stand|stands|standing|hold|holds|holding|stay|stays|st
                    r'\bhold(?:s|ing)?\s+(?:the|this|that|her)\s+pose\b|\bfor a beat\b', re.I)
 STILL_MAX = 1
 POLL = 3.0  # giây giữa hai lần hỏi Node
+TICK_WRITE = 3.0  # tiến độ: job.json ghi tối đa mỗi chừng này giây / job (đổi trạng thái ghi ngay)
+DELETE_PARALLEL = 4  # Dọn clip: số lệnh xoá Thư viện gửi Node cùng lúc
 NODE_FAILS = 20  # Node không trả lời chừng này lần liền thì báo lỗi clip
 CLIP_TIMEOUT = 45 * 60
 FIRST_FRAME = ('Use the attached image as the exact first frame: same person, same outfit, same background, '
@@ -103,8 +107,6 @@ REFUSED_HINT = 'Chỉnh ảnh gốc (vd đổi trang phục kín hơn) rồi b�
 LIMIT_HINT = 'Muse đang giới hạn lượt, thử lại sau ít phút'
 ID = re.compile(r'^[0-9a-f]{10}$')
 CLEANED = 'Đã dọn clip của job này (chỉ giữ video), tạo job mới để làm lại'
-DONE_LOG = re.compile(r'^Clip \d+ xong: (.+)$')
-IMAGE_EXT = IG.IMAGE_EXT
 
 
 def clip_count(total: int, clip_sec: int) -> int:
@@ -148,9 +150,8 @@ class BackgroundIn(BaseModel):
 
 TemplateId = Literal['cam-may', 'tao-dang']
 PropId = Literal['phone', 'camera']
-JoinId = Literal['random', 'random-hf', 'fade', 'dissolve', 'fadeblack', 'slideleft', 'smoothleft', 'circleopen',
-                 'fade-through', 'blur', 'flash', 'light-leak', 'cut']
-EngineId = Literal['agy', 'muse', 'aidancing', 'codex']
+JoinId = Literal[tuple(j['id'] for j in JOINS)]
+EngineId = Literal[IG.ENGINES]
 Total = Field(None, ge=LIMITS['total']['min'], le=LIMITS['total']['max'])
 ClipSec = Field(None, ge=LIMITS['clip_sec']['min'], le=LIMITS['clip_sec']['max'])
 
@@ -182,7 +183,7 @@ class OptionsIn(BaseModel):
 
 
 class MasterIn(BaseModel):
-    engine: Optional[Literal['agy', 'muse', 'aidancing', 'codex']] = None
+    engine: Optional[EngineId] = None
     prompt: Optional[str] = Field(None, max_length=8000)
 
 
@@ -229,7 +230,7 @@ def new_clip(jid: str, k: int) -> dict:
     return {'k': k, 'title': '', 'prompt': '', 'status': 'idle', 'muse_job': None, 'row': f'showcase-{jid}-{k}',
             'file': None, 'url': None, 'error': None, 'tries': 0, 'account': None, 'progress': 0, 'progress_text': '',
             'started': None, 'finished': None, 'dur': None, 'width': None, 'height': None, 'md5': None,
-            'error_kind': None}
+            'has_audio': None, 'error_kind': None, 'error_detail': None}
 
 
 def job_status(job: dict) -> str:
@@ -244,14 +245,7 @@ def job_status(job: dict) -> str:
     return 'draft'
 
 
-def local_image(data: Path, url: str, what: str) -> Path:
-    """Ảnh trong Studio (/files/…) → đường dẫn; sai thì 400 tiếng Việt."""
-    if not isinstance(url, str) or not url.startswith('/files/') or '?' in url or '#' in url or '\\' in url:
-        raise HTTPException(400, f'{what}: phải là ảnh trong Studio (/files/…)')
-    path = (data / url.removeprefix('/files/')).resolve()
-    if not path.is_relative_to(data.resolve()) or not path.is_file() or path.suffix.lower() not in IMAGE_EXT:
-        raise HTTPException(400, f'{what}: không tìm thấy ảnh hợp lệ')
-    return path
+local_image = IG.local_file  # ảnh trong Studio (/files/…) → đường dẫn; sai thì 400 tiếng Việt
 
 
 def two_images(job: dict) -> bool:
@@ -327,7 +321,7 @@ def match(template: str, prop: str, raw: dict) -> tuple[bool, str]:
 
 async def check_image(template: str, prop: str, image: Path) -> dict:
     """agy xem ảnh (DESCRIBE_MODEL). Lỗi / quá CHECK_TIMEOUT giây ⇒ không khớp (sẽ tạo ảnh)."""
-    name = 'input' + ('.jpg' if image.suffix.lower() == '.jpeg' else image.suffix.lower())
+    name = IG.ref_name('input', image)
     try:
         raw = await asyncio.wait_for(AI.ask_json(
             check_prompt().replace('`input`', f'`{name}`'), {name: image}, validate_check, attempts=1,
@@ -342,17 +336,15 @@ async def check_image(template: str, prop: str, image: Path) -> dict:
 
 # ─── Prompt ảnh gốc ───────────────────────────────────────────────────────────
 
-def master_refs(data: Path, job: dict) -> dict[str, Path]:
+def ref_urls(job: dict) -> list[str]:
     """Ảnh tham chiếu theo thứ tự ref-1 (người / ảnh đã mặc đồ), ref-2.. (trang phục), cuối: ảnh nền tham chiếu."""
     ins = job['inputs']
     urls = [ins['dressed']] if ins.get('dressed') else [ins['person'], *ins.get('outfits', [])]
-    if job['background']['id'] == 'ref':
-        urls.append(job['background']['ref'])
-    out = {}
-    for n, url in enumerate(urls, 1):
-        p = local_image(data, url, f'Ảnh {n}')
-        out[f"ref-{n}{'.jpg' if p.suffix.lower() == '.jpeg' else p.suffix.lower()}"] = p
-    return out
+    return urls + ([job['background']['ref']] if job['background']['id'] == 'ref' else [])
+
+
+def master_refs(data: Path, job: dict) -> dict[str, Path]:
+    return IG.ref_files([{'n': n, 'path': local_image(data, url, f'Ảnh {n}')} for n, url in enumerate(ref_urls(job), 1)])
 
 
 def pose_key(job: dict) -> str:
@@ -535,7 +527,7 @@ def validate_motion(d: dict, ks: list[int], clip_sec: int | None = None) -> list
 
 
 async def ask_motion(job: dict, master: Path, ks: list[int]) -> dict[int, dict]:
-    name = 'master' + ('.jpg' if master.suffix.lower() == '.jpeg' else master.suffix.lower())
+    name = IG.ref_name('master', master)
     d = await AI.ask_json(motion_task(job, ks).replace('`master`', f'`{name}`'), {name: master},
                           lambda d: validate_motion(d, ks, job['clip_sec']), attempts=2, models=[IG.WRITER_MODEL],
                           runner=functools.partial(S.ask_files, timeout=WRITE_TIMEOUT))
@@ -658,21 +650,28 @@ SLOTS = Slots()
 
 def inspect_clip(path: Path, clip_sec: int) -> dict:
     """Kiểm file clip Muse (chạy thật 31/10: có file "done" mà hỏng / trùng / nhỏ): có hình, đủ dài
-    (≥ clip_sec − 1,5 s), giải mã 2 giây đầu không lỗi. Trả {ok, width, height, dur, md5, why}."""
-    out = {'ok': False, 'width': None, 'height': None, 'dur': None, 'md5': None, 'why': ''}
+    (≥ clip_sec − 1,5 s), giải mã 2 giây đầu không lỗi. Một lượt ffprobe (hình, độ dài, có tiếng). Trả {ok, width,
+    height, dur, has_audio, md5, why}."""
+    out = {'ok': False, 'width': None, 'height': None, 'dur': None, 'has_audio': None, 'md5': None, 'why': ''}
     if not path.is_file():
         return {**out, 'why': 'không thấy file'}
-    out['md5'] = hashlib.md5(path.read_bytes()).hexdigest()
-    r = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height',
+    md5 = hashlib.md5()
+    with path.open('rb') as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b''):
+            md5.update(chunk)
+    out['md5'] = md5.hexdigest()
+    r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,width,height',
                         '-show_entries', 'format=duration', '-of', 'json', str(path)], capture_output=True, text=True)
     try:
         info = json.loads(r.stdout or '{}')
     except ValueError:
         info = {}
     streams = info.get('streams') or []
-    if not streams:
+    video = [x for x in streams if x.get('codec_type') == 'video']
+    if not video:
         return {**out, 'why': 'không có hình'}
-    out.update(width=streams[0].get('width'), height=streams[0].get('height'))
+    out.update(width=video[0].get('width'), height=video[0].get('height'),
+               has_audio=any(x.get('codec_type') == 'audio' for x in streams))
     try:
         out['dur'] = round(float((info.get('format') or {}).get('duration')), 3)
     except (TypeError, ValueError):
@@ -712,25 +711,86 @@ async def media_dir() -> Path:
     return Path(d)
 
 
-def has_audio(path: Path) -> bool:
-    out = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index',
-                          '-of', 'csv=p=0', str(path)], capture_output=True, text=True)
-    return bool(out.stdout.strip())
-
-
 def stamp() -> str:
     return time.strftime('%Y%m%d-%H%M%S')
+
+
+async def file_chunks(path: Path, size: int = 1024 * 1024):
+    """Đọc file từng khối ở thread (gửi lên Node không nạp cả file vào RAM, không chặn vòng lặp)."""
+    with path.open('rb') as f:
+        while chunk := await asyncio.to_thread(f.read, size):
+            yield chunk
+
+
+def summary(job: dict) -> dict:
+    """Một dòng Lịch sử (GET /jobs): đủ cho nhãn trạng thái + ảnh nhỏ, không kèm nhật ký / clip."""
+    m, a, ins = job['master'], job['assemble'], job['inputs']
+    return {'id': job['id'], 'created': job.get('created'), 'updated': job.get('updated'), 'template': job['template'],
+            'status': job.get('status') or job_status(job), 'cleaned': bool(job.get('cleaned')),
+            'master': {'path': m.get('path'), 'status': m.get('status')},
+            'inputs': {'dressed': ins.get('dressed'), 'person': ins.get('person')},
+            'assemble': {'status': a.get('status'), 'file': a.get('file')},
+            'prompted': any(c.get('prompt') for c in job['clips'])}
+
+
+def sse(eid: int, kind: str, data: dict) -> str:
+    return f"id: {eid}\nevent: {kind}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+class Live:
+    """Luồng SSE của một job (#233): ghi events.jsonl như Events của Hậu kỳ nhưng chỉ giữ KEEP sự kiện gần nhất trong
+    RAM. Client mới / nối lại (Last-Event-ID) nhận ngay ảnh chụp job đầy đủ rồi mới tới sự kiện mới, không phát lại cả
+    lịch sử tiến độ; client tụt quá KEEP sự kiện cũng nhận lại ảnh chụp."""
+
+    KEEP = 100
+
+    def __init__(self, path: Path):
+        self.path = path
+        with path.open('a+') as f:
+            f.seek(0)
+            self.last = sum(1 for _ in f)
+        self.recent: collections.deque = collections.deque(maxlen=self.KEEP)
+        self.bell = asyncio.Event()
+
+    def emit(self, kind: str, data: dict):
+        self.last += 1
+        ev = {'id': self.last, 'event': kind, 'data': data}
+        self.recent.append(ev)
+        with self.path.open('a') as f:
+            f.write(json.dumps(ev, ensure_ascii=False) + '\n')
+        bell, self.bell = self.bell, asyncio.Event()
+        bell.set()
+
+    async def stream(self, snapshot, ping: float = 15.0):
+        after = None
+        while True:
+            if after is None or (self.recent and self.recent[0]['id'] > after + 1):
+                after = self.last
+                yield sse(after, 'job', snapshot())
+            for ev in [e for e in self.recent if e['id'] > after]:
+                after = ev['id']
+                yield sse(ev['id'], ev['event'], ev['data'])
+            bell = self.bell
+            try:
+                await asyncio.wait_for(bell.wait(), ping)
+            except TimeoutError:
+                yield ': ping\n\n'
 
 
 # ─── Router ───────────────────────────────────────────────────────────────────
 
 def create_router(data: Path, edits) -> APIRouter:
-    """`edits` = hàm bản dựng của Hậu kỳ (post_edit.register: create_edit, apply_ops, start_render)."""
+    """`edits` = hàm bản dựng của Hậu kỳ (post_edit.register: create_edit, apply_ops, start_render, probe,
+    delete_edit)."""
     router = APIRouter(prefix='/api/showcase')
     root = data / 'showcase'
     root.mkdir(parents=True, exist_ok=True)
     jobs: dict[str, dict] = {}
-    logs: dict[str, Events] = {}
+    loaded = []  # đã đọc mọi job.json trên đĩa (khởi động / lần GET /jobs đầu)
+    logs: dict[str, Live] = {}
+    written: dict[str, float] = {}  # job → lúc ghi job.json gần nhất (tiến độ ghi thưa, TICK_WRITE giây)
+    masters: dict[str, tuple] = {}  # job → ((đường dẫn, mtime_ns), b64) ảnh gốc gửi Muse
+    node_tasks: dict[str, tuple] = {}  # job → (lúc hỏi, task GET /admin/tasks) dùng chung các clip trong một nhịp
     pumps: dict[str, asyncio.Task] = {}  # job → bộ chạy clip + ghép
     pokes: dict[str, asyncio.Event] = {}
     work: dict[str, set] = {}  # job → các task nền khác (kiểm, viết, vẽ)
@@ -740,6 +800,7 @@ def create_router(data: Path, edits) -> APIRouter:
         return root / jid
 
     def load_all():
+        loaded.append(True)
         for path in root.glob('*/job.json'):
             if path.parent.name not in jobs and ID.match(path.parent.name):
                 try:
@@ -755,9 +816,9 @@ def create_router(data: Path, edits) -> APIRouter:
             jobs[jid] = json.loads(path.read_text())
         return jobs[jid]
 
-    def log_of(jid: str) -> Events:
+    def log_of(jid: str) -> Live:
         if jid not in logs:
-            logs[jid] = Events(folder(jid) / 'events.jsonl')
+            logs[jid] = Live(folder(jid) / 'events.jsonl')
         return logs[jid]
 
     def save(job: dict, text: str = ''):
@@ -769,14 +830,19 @@ def create_router(data: Path, edits) -> APIRouter:
         if not folder(job['id']).is_dir():  # job đã xoá: không ghi lại
             return
         write_json(folder(job['id']) / 'job.json', job)
+        written[job['id']] = time.monotonic()
         log_of(job['id']).emit('job', {'type': 'job', 'job': job, **({'text': text} if text else {})})
 
-    def tick(job: dict, clip: dict):
-        """Tiến độ clip (mỗi lần hỏi Node): ghi đĩa + sự kiện nhẹ `clip`, không phát cả job."""
+    def tick(job: dict, kind: str, patch: dict, **extra):
+        """Tiến độ (clip: mỗi lần hỏi Node; assemble: mỗi nhịp render): sự kiện nhẹ `kind` chỉ kèm phần đổi
+        {type, patch, …extra}; job.json ghi thưa (TICK_WRITE giây / job), đổi trạng thái thì save() ghi ngay."""
         job['updated'] = time.time()
-        if folder(job['id']).is_dir():
+        if not folder(job['id']).is_dir():
+            return
+        if time.monotonic() - written.get(job['id'], 0.0) >= TICK_WRITE:
             write_json(folder(job['id']) / 'job.json', job)
-            log_of(job['id']).emit('clip', {'type': 'clip', 'k': clip['k'], 'job': job})
+            written[job['id']] = time.monotonic()
+        log_of(job['id']).emit(kind, {'type': kind, **extra, 'patch': patch})
 
     def background(jid: str, coro):
         task = asyncio.get_running_loop().create_task(coro)
@@ -843,11 +909,6 @@ def create_router(data: Path, edits) -> APIRouter:
             job['master'].update(status='error', error=f'{ENGINES[engine]}: {exc}')
             save(job, f"Không tạo được ảnh gốc ({ENGINES[engine]}): {exc}")
 
-    def ref_urls(job: dict) -> list[str]:
-        ins = job['inputs']
-        urls = [ins['dressed']] if ins.get('dressed') else [ins['person'], *ins.get('outfits', [])]
-        return urls + ([job['background']['ref']] if job['background']['id'] == 'ref' else [])
-
     # ── chuyển động ──
 
     async def run_motion(job: dict, k: int | None):
@@ -876,9 +937,17 @@ def create_router(data: Path, edits) -> APIRouter:
 
     # ── clip Muse ──
 
-    async def find_task(c: httpx.AsyncClient, row: str, since: float) -> dict | None:
+    async def fetch_tasks(c: httpx.AsyncClient) -> list[dict]:
         r = await c.get('/admin/tasks', params={'limit': 200})
-        tasks = r.json().get('tasks') or [] if r.status_code == 200 else []
+        return r.json().get('tasks') or [] if r.status_code == 200 else []
+
+    async def find_task(c: httpx.AsyncClient, jid: str, row: str, since: float) -> dict | None:
+        """Task Node theo rowId (Node mất job). Các clip của một job dùng chung một lần hỏi /admin/tasks mỗi nhịp POLL."""
+        at, task = node_tasks.get(jid, (0.0, None))
+        if task is None or time.monotonic() - at >= POLL:
+            task = asyncio.ensure_future(fetch_tasks(c))
+            node_tasks[jid] = (time.monotonic(), task)
+        tasks = await asyncio.shield(task)
         return next((t for t in tasks if t.get('row_id') == row and float(t.get('created_at') or 0) >= since - 5), None)
 
     def finish(clip: dict, name: str):
@@ -910,7 +979,7 @@ def create_router(data: Path, edits) -> APIRouter:
                             return fail(clip, d.get('error'))
                         progress = (d.get('progress'), d.get('progress_text'))
                     else:
-                        t = await find_task(c, row, clip.get('started') or 0)
+                        t = await find_task(c, job['id'], row, clip.get('started') or 0)
                         if t is None:
                             return clip.update(status='error', error=LOST)
                         if t.get('status') == 'succeeded':
@@ -921,7 +990,8 @@ def create_router(data: Path, edits) -> APIRouter:
                     fails = 0
                     if progress != (clip.get('progress'), clip.get('progress_text')):
                         clip['progress'], clip['progress_text'] = progress
-                        tick(job, clip)
+                        tick(job, 'clip', {'progress': progress[0], 'progress_text': progress[1],
+                                           'status': clip['status']}, k=clip['k'])
                 except (httpx.HTTPError, ValueError) as exc:
                     fails += 1
                     if fails >= NODE_FAILS:
@@ -931,11 +1001,19 @@ def create_router(data: Path, edits) -> APIRouter:
     async def validate(job: dict, clip: dict):
         """Clip "done": file phải xem được, đủ dài, không trùng md5 clip khác của job; hỏng thì lỗi (không tự thử)."""
         got = await asyncio.to_thread(inspect_clip, await media_dir() / clip['file'], job['clip_sec'])
-        clip.update(width=got['width'], height=got['height'], md5=got['md5'], dur=got['dur'])
+        clip.update(width=got['width'], height=got['height'], md5=got['md5'], dur=got['dur'], has_audio=got['has_audio'])
         same = [c['k'] for c in job['clips'] if c is not clip and c.get('md5') and c['md5'] == got['md5']]
         why = got['why'] or (f"trùng hệt clip {', '.join(map(str, same))}" if same else '')
         if why:
             clip.update(status='error', error=BAD_FILE, error_detail=why, error_kind='bad_file')
+
+    def master_b64(jid: str, path: Path) -> str:
+        """Ảnh gốc base64 gửi Muse, đọc một lần mỗi job (theo đường dẫn + mtime), các clip dùng lại."""
+        key = (str(path), path.stat().st_mtime_ns)
+        got = masters.get(jid)
+        if not got or got[0] != key:
+            masters[jid] = got = (key, base64.b64encode(path.read_bytes()).decode())
+        return got[1]
 
     async def run_clip(job: dict, clip: dict):
         resumed = clip['status'] == 'running'  # khởi động lại: clip đã gửi Muse, chỉ theo dõi tiếp (không gửi lại)
@@ -948,22 +1026,20 @@ def create_router(data: Path, edits) -> APIRouter:
                 if clip['status'] != 'queued':
                     return
                 master = local_image(data, job['master']['path'], 'Ảnh gốc')
-                mime = 'image/png' if master.suffix.lower() == '.png' else \
-                    'image/webp' if master.suffix.lower() == '.webp' else 'image/jpeg'
                 # Muse đặt tên video theo tên ảnh nhân vật: mỗi clip một tên riêng, kẻo clip chạy song song ghi đè nhau
                 body = {'mode': 'video', 'prompt': muse_prompt(job, clip), 'duration': f"{job['clip_sec']}s",
                         'aspectRatio': ASPECT, 'audioMode': 'off', 'museStitch': False, 'async': True,
                         'rowId': clip['row'], **({'accountId': acc} if acc else {}),
-                        'characterImage': {'b64': base64.b64encode(master.read_bytes()).decode(), 'mime': mime,
+                        'characterImage': {'b64': master_b64(job['id'], master), 'mime': IG.mime_of(master),
                                            'name': f"khoe-do-{job['id']}-c{clip['k']}-t{clip['tries']}{master.suffix.lower()}"}}
                 clip.update(status='running', started=time.time(), progress=0, progress_text='Đang gửi Muse',
                             account=acc or None)
                 save(job, f"Clip {clip['k']}: gửi Muse" + (f' (tài khoản {acc})' if acc else ''))
                 async with node() as c:
                     r = await c.post('/admin/generate', json=body)
-                    d = r.json() if r.headers.get('content-type', '').startswith('application/json') else {}
+                    d = IG.json_of(r)
                 if r.status_code != 200 or not d.get('jobId'):
-                    clip.update(status='error', error=f"Muse không nhận lệnh: {d.get('error') or f'HTTP {r.status_code}'}")
+                    clip.update(status='error', error=f"Muse không nhận lệnh: {IG.error_text(d) or f'HTTP {r.status_code}'}")
                     return
                 clip['muse_job'] = d['jobId']
                 save(job)
@@ -994,9 +1070,8 @@ def create_router(data: Path, edits) -> APIRouter:
 
     async def assemble(job: dict):
         a = job['assemble']
-        if a.get('edit_id') or a.get('file'):  # lần ghép trước giữ lại, bản dựng + file cũ không xoá
-            a.setdefault('history', []).append({k: a.get(k) for k in ('edit_id', 'render_job', 'file', 'url', 'export',
-                                                                       'finished', 'clips')})
+        if a.get('edit_id') or a.get('file'):  # lần ghép trước giữ lại (Dọn clip đọc), bản dựng + file cũ không xoá
+            a.setdefault('history', []).append({k: a.get(k) for k in ('edit_id', 'file', 'clips', 'finished')})
         a.update(status='editing', clips=clip_files(job), edit_id=None, render_job=None, file=None, url=None,
                  export=None, error=None, progress=0)
         save(job, 'Đủ clip, đang ghép trong Hậu kỳ')
@@ -1007,7 +1082,10 @@ def create_router(data: Path, edits) -> APIRouter:
                 path = media / c['file']
                 if not path.is_file():
                     raise RuntimeError(f"không thấy clip {c['k']} trong Thư viện: {c['file']}")
-                if await asyncio.to_thread(has_audio, path):  # Q10: tắt tiếng gốc (bản cắt câm, file gốc giữ nguyên)
+                sound = c.get('has_audio')  # đo lúc kiểm clip; clip cũ chưa có thì đo
+                if sound is None:
+                    sound = await asyncio.to_thread(has_audio, path)
+                if sound:  # Q10: tắt tiếng gốc (bản cắt câm, file gốc giữ nguyên)
                     silent = folder(job['id']) / 'silent' / f"c{c['k']}-{path.name}"
                     silent.parent.mkdir(exist_ok=True)
                     if not silent.is_file():
@@ -1016,13 +1094,13 @@ def create_router(data: Path, edits) -> APIRouter:
                                                 check=True, capture_output=True)
                     path = silent
                 srcs.append(str(path))
-            edit = edits.create_edit([{'src': s} for s in srcs], {
+            edit = await asyncio.to_thread(edits.create_edit, [{'src': s} for s in srcs], {
                 'name': f"Khoe đồ · {time.strftime('%H:%M')}", 'title': f"Khoe đồ · {time.strftime('%H:%M %d/%m')}",
                 'source': 'showcase', 'job': job['id']}, analyze=False)  # clip im lặng: khỏi chạy Whisper
             for c, ec in zip(job['clips'], edit['clips']):
                 c['dur'] = ec['dur']  # độ dài thật đo bằng ffprobe
             # #221: tăng tốc nhẹ cả clip (mốc file gốc, độ dài đo thật), rồi nối: kiểu đã chọn hoặc Ngẫu nhiên, 0,3 s
-            # (cắt thẳng: không chồng); meta.source = showcase miễn luật không lặp
+            # (cắt thẳng: không chồng); lượt thao tác by='showcase' miễn luật không lặp
             ops = [{'op': 'clip.speed', 'index': i, 't0': float(ec.get('in') or 0.0),
                     't1': float(ec.get('out') or ec['dur']), 'rate': SPEED, 'audio': 'mute'}
                    for i, ec in enumerate(edit['clips'])]
@@ -1034,7 +1112,7 @@ def create_router(data: Path, edits) -> APIRouter:
             ops += [{'op': 'join.set', 'index': i, 'type': t, **({} if t == 'cut' else {'dur': JOIN_DUR})}
                     for i, t in enumerate(types)]
             a.update(joins=types, speed=SPEED, trims=trims)
-            edit = edits.apply_ops(edit['id'], ops, by='showcase')
+            edit = await asyncio.to_thread(edits.apply_ops, edit['id'], ops, by='showcase')
             if edit['audio'].get('music') or edit.get('sounds'):
                 raise RuntimeError('bản dựng có nhạc / âm thanh ngoài ý muốn')
             a.update(edit_id=edit['id'], status='waiting')
@@ -1049,34 +1127,27 @@ def create_router(data: Path, edits) -> APIRouter:
                     save(job, 'Đang ghép (render bản cuối 1080×1920)' if st == 'rendering' else '')
                 elif prog != a.get('progress'):
                     a.update(progress=prog, stage=rj.get('stage'))
-                    tick_assemble(job)
+                    tick(job, 'assemble', {'status': a['status'], 'progress': prog, 'stage': a['stage']})
                 await asyncio.wait({task}, timeout=1)
             if rj.get('status') != 'done':
                 raise RuntimeError(f"render lỗi: {rj.get('error') or rj.get('status')}")
             final = data / rj['file'].removeprefix('/files/')
             name = f'khoe-do-{stamp()}.mp4'
             async with node() as c:
-                r = await c.post('/admin/media/upload', params={'name': name}, content=final.read_bytes(),
-                                 headers={'content-type': 'video/mp4'}, timeout=600)
-                saved = r.json() if r.headers.get('content-type', '').startswith('application/json') else {}
+                r = await c.post('/admin/media/upload', params={'name': name}, content=file_chunks(final),
+                                 headers={'content-type': 'video/mp4', 'content-length': str(final.stat().st_size)},
+                                 timeout=600)
+                saved = IG.json_of(r)
             if r.status_code != 200 or not saved.get('name'):
-                err = saved.get('error')
-                err = err.get('message') if isinstance(err, dict) else err
-                raise RuntimeError(f"không chép được vào Thư viện: {err or f'HTTP {r.status_code}'}")
+                raise RuntimeError(f"không chép được vào Thư viện: {IG.error_text(saved) or f'HTTP {r.status_code}'}")
             a.update(status='done', export=rj['file'], file=saved['name'],
                      url=saved.get('url') or f"/v1/media/{saved['name']}", progress=1.0, finished=time.time(),
-                     duration=round(await asyncio.to_thread(probe, final), 3))
+                     duration=round(await asyncio.to_thread(edits.probe, final), 3))
             save(job, f"Đã ghép xong, lưu vào Thư viện: {saved['name']}")
         except Exception as exc:  # noqa: BLE001
             traceback.print_exc()
             a.update(status='error', error=f'Ghép lỗi: {exc}')
             save(job, a['error'])
-
-    def tick_assemble(job: dict):
-        job['updated'] = time.time()
-        if folder(job['id']).is_dir():
-            write_json(folder(job['id']) / 'job.json', job)
-            log_of(job['id']).emit('assemble', {'type': 'assemble', 'job': job})
 
     async def pump(jid: str, force: bool = False):
         """Bộ chạy của job: chạy các clip đang chờ / đang chạy (song song theo SLOTS), đủ clip thì ghép."""
@@ -1211,18 +1282,21 @@ def create_router(data: Path, edits) -> APIRouter:
 
     @router.get('/jobs')
     async def list_jobs():
-        load_all()
-        return {'jobs': sorted(jobs.values(), key=lambda j: j.get('created', 0), reverse=True)[:50]}
+        """50 job mới nhất, mỗi job một dòng tóm tắt (summary); đĩa chỉ đọc lúc khởi động / lần gọi đầu."""
+        if not loaded:
+            load_all()
+        return {'jobs': [summary(j) for j in sorted(jobs.values(), key=lambda j: j.get('created', 0), reverse=True)[:50]]}
 
     @router.get('/jobs/{jid}')
     async def show(jid: str):
         return {'job': get(jid)}
 
     @router.get('/jobs/{jid}/stream')
-    async def stream(jid: str, last_event_id: Optional[str] = Header(None)):
+    async def stream(jid: str):
+        """SSE: ngay khi nối (cả nối lại kèm Last-Event-ID) gửi `job` = cả job, sau đó job / clip / assemble mới."""
         get(jid)
-        after = int(last_event_id) if last_event_id and last_event_id.isdigit() else 0
-        return StreamingResponse(log_of(jid).stream(after), media_type='text/event-stream',
+        return StreamingResponse(log_of(jid).stream(lambda: {'type': 'job', 'job': get(jid)}),
+                                 media_type='text/event-stream',
                                  headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
     @router.post('/jobs/{jid}/check')
@@ -1325,10 +1399,8 @@ def create_router(data: Path, edits) -> APIRouter:
         for c in todo:
             if c.get('file'):  # #229: file lần thử trước vẫn trong Thư viện, Dọn clip xoá cả
                 c['old_files'] = [*c.get('old_files', []), c['file']]
-            c.update(status='queued', muse_job=None, account=None, width=None, height=None, md5=None, error_detail=None,
-                     error_kind=None,
-                     file=None, url=None, error=None, progress=0, progress_text='',
-                     started=None, finished=None, dur=None, tries=c['tries'] + 1)
+            fresh = {x: v for x, v in new_clip(jid, c['k']).items() if x not in ('title', 'prompt')}
+            c.update(fresh, status='queued', tries=c['tries'] + 1)
         if todo:
             save(job, f"Xếp hàng {len(todo)} clip cho Muse")
             kick(jid)
@@ -1347,12 +1419,11 @@ def create_router(data: Path, edits) -> APIRouter:
         return {'job': job}
 
     def clip_names(job: dict, media: Path) -> set[str]:
-        """Mọi file clip của job trong Thư viện (mọi lần thử): clip hiện tại, old_files, các lần ghép, nhật ký
-        "Clip k xong: …" (job cũ chưa có old_files), file khoe-do-<id>-c* (Muse đặt tên theo ảnh gửi đi)."""
+        """Mọi file clip của job trong Thư viện (mọi lần thử): clip hiện tại, old_files, các lần ghép, file
+        khoe-do-<id>-c* (Muse đặt tên theo ảnh gửi đi)."""
         a = job['assemble']
         names = {c.get('file') for c in job['clips']} | {f for c in job['clips'] for f in c.get('old_files') or []}
         names |= set(a.get('clips') or []) | {f for h in a.get('history') or [] for f in h.get('clips') or []}
-        names |= {m[1].strip() for x in job.get('log') or [] if (m := DONE_LOG.match(str(x.get('text') or '')))}
         if media.is_dir():
             names |= {p.name for p in media.glob(f"khoe-do-{job['id']}-c*") if p.is_file()}
         return {n for n in names if n and isinstance(n, str) and n == Path(n).name and n != a.get('file')}
@@ -1377,12 +1448,18 @@ def create_router(data: Path, edits) -> APIRouter:
         clips_ = clip_names(job, media)
         finals = {h.get('file') for h in a.get('history') or []} - {None, '', a['file']}
         deleted, missing, failed = [], [], []
+        gate = asyncio.Semaphore(DELETE_PARALLEL)
         async with node() as c:
-            for name in sorted(clips_) + sorted(f for f in finals if f == Path(f).name):
-                try:
-                    r = await c.delete(f'/admin/media/{quote(name)}')
-                except httpx.HTTPError as exc:
-                    failed.append(f'{name} ({exc})')
+            async def remove(name: str):
+                async with gate:
+                    try:
+                        return name, await c.delete(f'/admin/media/{quote(name)}')
+                    except httpx.HTTPError as exc:
+                        return name, exc
+            names = sorted(clips_) + sorted(f for f in finals if f == Path(f).name)
+            for name, r in await asyncio.gather(*(remove(x) for x in names)):
+                if isinstance(r, Exception):
+                    failed.append(f'{name} ({r})')
                     continue
                 (deleted if r.status_code == 200 else missing if r.status_code == 404 else failed).append(
                     name if r.status_code in (200, 404) else f'{name} (HTTP {r.status_code})')
@@ -1411,17 +1488,9 @@ def create_router(data: Path, edits) -> APIRouter:
             if t is not None and not t.done():
                 t.cancel()
         shutil.rmtree(folder(jid), ignore_errors=True)
-        jobs.pop(jid, None)
-        logs.pop(jid, None)
+        for d in (jobs, logs, written, masters, node_tasks):
+            d.pop(jid, None)
         return {'ok': True}
 
     return router
 
-
-def probe(path: Path) -> float:
-    out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', str(path)],
-                         capture_output=True, text=True).stdout.strip()
-    try:
-        return float(out)
-    except ValueError:
-        return 0.0
