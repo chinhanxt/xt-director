@@ -3116,6 +3116,7 @@ foreach ($p in $procs) {
       let txtStable = 0;
       let textOnlyReloaded = false;
       let refusalTicks = 0;
+      let lazyWakes = 0;
       let lastRefusalTxt = "";
       let mediaWaitTicks = 0;
       let mediaReloads = 0;
@@ -3358,7 +3359,7 @@ foreach ($p in $procs) {
               throw new Error(`Muse từ chối: "${curTxt.replace(/\[\[PRODUCT_TITLE:[^\]]*\]\]/g, "").trim().slice(0, 300)}"`);
             }
           } else if (curCnt > baseAgentCnt && curTxt && !hasStop && newMatchingAtts.length === 0) {
-            const isMediaReport = /\.(?:webp|png|jpe?g|mp4|webm)|imagine_media|deliverable|generated\s+.*image|verified\s+generated|artifact|video|render|panel|sheet|\bimage\b|ảnh|bảng/i.test(
+            const isMediaReport = /\.(?:webp|png|jpe?g|mp4|webm)|imagine_media|deliverable|generated\s+.*image|verified|artifact|video|\bclip\b|attached|đính kèm|render|panel|sheet|\bimage\b|ảnh|bảng/i.test(
               curTxt
             );
             if (!isMediaReport) {
@@ -3367,6 +3368,13 @@ foreach ($p in $procs) {
               } else {
                 lastTxt = curTxt;
                 txtStable = 0;
+              }
+              if (txtStable >= 12 && expect === "video" && lazyWakes < 3) {
+                // tệp video có thể còn là khung chờ (skeleton) ngoài tầm nhìn: cuộn tới cho tải rồi xem lại
+                lazyWakes += 1;
+                txtStable = 0;
+                await cdp.evaluate(JS_WAKE_LAZY_IMAGES).catch(() => {});
+                continue;
               }
               if (txtStable >= 12 && elapsedSec > 10 && !textOnlyReloaded) {
                 // Muse hay trả lời chữ trước rồi ảnh mới hiện sau khi tải lại luồng: tải lại 1 lần trước khi báo lỗi
@@ -3384,6 +3392,8 @@ foreach ($p in $procs) {
               }
             } else {
               txtStable = 0;
+              // video: tệp có thể còn là khung chờ ngoài tầm nhìn → cuộn tới cho tải (ảnh đã được đánh thức ở đầu vòng)
+              if (expect === "video") await cdp.evaluate(JS_WAKE_LAZY_IMAGES).catch(() => {});
               // Muse đã nói về ảnh / bản vẽ mà chưa thấy tệp: tải lại luồng định kỳ (tối đa 3 lần) cho tệp hiện ra
               mediaWaitTicks += 1;
               if (mediaWaitTicks >= 12 && mediaReloads < 3) {
