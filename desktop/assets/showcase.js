@@ -4,7 +4,8 @@
    bên phải "Việc tiếp theo" một nút chính theo trạng thái job (ảnh gốc viết prompt + tạo một lần bấm, tự Phân tích
    chuyển động khi có ảnh gốc, "Tạo video" là bước duyệt, không tự chạy Muse), dưới là hàng Ảnh gốc · thẻ clip · Video.
    Job tạo ở thao tác đầu (POST /jobs), id giữ trong localStorage để mở lại tab vẫn còn.
-   Cập nhật qua SSE /jobs/<id>/stream, mất SSE thì hỏi lại GET job mỗi 3 giây. Client chịu được trường lạ / thiếu trường phụ. */
+   Cập nhật qua SSE /jobs/<id>/stream (#233: nối là có `job` đầy đủ, rồi `clip` / `assemble` chỉ kèm phần đổi), mất SSE
+   thì hỏi lại GET job mỗi 3 giây. Mọi route trả {job}. */
 (() => {
   const DEFAULTS = {
     templates: [
@@ -40,14 +41,13 @@
       { id: "aidancing", name: "AIDancing" },
       { id: "codex", name: "Codex" },
     ],
-    limits: { clip_min: 5, clip_max: 10, clips_min: 2, clips_max: 8, total: 18, clip_sec: 6, total_min: 10, total_max: 40 },
+    // dự phòng khi FlowFit chưa chạy; có /options thì lấy giới hạn + mặc định (total_default, clip_default) của server
+    limits: { clip_min: 5, clip_max: 10, clips_min: 2, clips_max: 8, total_default: 18, clip_default: 6, total_min: 10, total_max: 40 },
   };
 
-  // danh sách từ /options: chuỗi hoặc {id|k|value, name|label|nm}; thiếu thì dùng mặc định
+  // danh sách {id, name} từ /options; thiếu thì dùng dự phòng
   const normList = (raw, def) => {
-    const list = (Array.isArray(raw) ? raw : [])
-      .map((x) => (typeof x === "string" ? { id: x, name: (def.find((d) => d.id === x) || {}).name || x } : x && { ...x, id: String(x.id ?? x.k ?? x.value ?? ""), name: String(x.name ?? x.label ?? x.nm ?? x.id ?? "") }))
-      .filter((x) => x && x.id);
+    const list = (Array.isArray(raw) ? raw : []).filter((x) => x && x.id);
     return list.length ? list : def;
   };
 
@@ -61,7 +61,7 @@
       templates: normList(raw.templates, DEFAULTS.templates),
       props: normList(raw.props, DEFAULTS.props),
       backgrounds: [keep, ...bgs.filter((b) => b.id !== "keep" && b.id !== "ref"), bgs.find((b) => b.id === "ref")],
-      joins: normList(raw.joins || raw.transitions, DEFAULTS.joins),
+      joins: normList(raw.joins, DEFAULTS.joins),
       engines: normList(raw.engines, DEFAULTS.engines),
       limits: { ...DEFAULTS.limits, ...(raw.limits && typeof raw.limits === "object" ? raw.limits : {}) },
     };
@@ -69,7 +69,7 @@
 
   // Số clip = ceil(tổng / mỗi clip), kẹp trong 2–8 (plan §2 bước 2)
   function clipCount(total, clipSec, lim = DEFAULTS.limits) {
-    const n = Math.ceil((Number(total) || lim.total) / (Number(clipSec) || lim.clip_sec));
+    const n = Math.ceil((Number(total) || lim.total_default) / (Number(clipSec) || lim.clip_default));
     return Math.min(lim.clips_max, Math.max(lim.clips_min, n));
   }
 
@@ -83,9 +83,6 @@
     return `/v1/media/${encodeURIComponent(p)}`;
   }
 
-  const unwrap = (r) => (r && r.job && typeof r.job === "object" ? r.job : r);
-  const isJob = (x) => Boolean(x && typeof x === "object" && x.id && (x.clips || x.master || x.inputs || x.template));
-
   if (typeof module !== "undefined" && module.exports) {
     module.exports = { normOpts, clipCount, fileUrl, DEFAULTS };
     return;
@@ -98,6 +95,7 @@
   const SET_V = 3; // #221: mặc định 18 s / 6 s / Ngẫu nhiên; 3: bỏ mẫu + thời lượng + chuyển cảnh bị ghi nhầm từ job cũ
   const TOTAL_CHIPS = [15, 18, 20, 30]; // #227: Thời lượng chọn nhanh
   const SEC_CHIPS = [5, 6, 8];
+  const OPTS_TRIES = 10;
   const CLEANED = "Đã dọn clip của job này, tạo job mới để làm lại";
   const $ = (sel) => document.querySelector(sel);
   const ic = (name, cls) => `<i data-lucide="${name}"${cls ? ` class="${cls}"` : ""}></i>`;
@@ -130,8 +128,8 @@
       prop: saved.prop || "phone",
       bg: saved.bg || "keep",
       bgRef: "",
-      total: Number(saved.total) || DEFAULTS.limits.total,
-      clipSec: Number(saved.clipSec) || DEFAULTS.limits.clip_sec,
+      total: Number(saved.total) || DEFAULTS.limits.total_default,
+      clipSec: Number(saved.clipSec) || DEFAULTS.limits.clip_default,
       join: saved.join || "random",
       engine: saved.engine || "agy",
       note: "", // #227: Ghi chú ghép, theo job
@@ -148,8 +146,9 @@
     es: null,
     poll: null,
     tick: null,
-    refetchT: null,
     checkT: null,
+    optsTries: 0, // #233: tải lại /options lùi dần (3 s, 6 s, 12 s…), tối đa OPTS_TRIES lần
+    histKey: "",
     slot: "", // ô đang chờ ảnh từ máy
   };
 
@@ -161,23 +160,7 @@
     localStorage.setItem(SET_KEY, JSON.stringify({ ...prefs, v: SET_V }));
   };
 
-  async function api(url, opts = {}) {
-    const isForm = opts.body instanceof FormData;
-    const res = await fetch(url, {
-      method: opts.method || "GET",
-      headers: opts.body !== undefined && !isForm ? { "Content-Type": "application/json" } : {},
-      body: opts.body === undefined || isForm ? opts.body : JSON.stringify(opts.body),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const d = data.detail;
-      const e = data.error?.message || (typeof data.error === "string" ? data.error : "") || (typeof d === "string" ? d : Array.isArray(d) ? d.map((x) => x.msg).join("; ") : "");
-      const err = new Error(res.status === 503 ? "Cần dịch vụ FlowFit, hiện chưa chạy." : e || `HTTP ${res.status}`);
-      err.status = res.status;
-      throw err;
-    }
-    return data;
-  }
+  const api = (url, opts) => window.KolPicker.api(url, opts); // fetch JSON + lỗi tiếng Việt dùng chung (kol-picker.js)
   const jobUrl = (tail = "") => `${API}/jobs/${encodeURIComponent(st.job.id)}${tail}`;
 
   // ---------- dữ liệu từ job ----------
@@ -220,20 +203,19 @@
     if (job.prop) st.set.prop = job.prop;
     const bg = job.background;
     if (bg) {
-      st.set.bg = typeof bg === "string" ? bg : bg.id || "keep";
-      st.set.bgRef = (typeof bg === "object" && bg.ref) || "";
+      st.set.bg = bg.id || "keep";
+      st.set.bgRef = bg.ref || "";
     }
     if (Number(job.total)) st.set.total = Number(job.total);
     if (Number(job.clip_sec)) st.set.clipSec = Number(job.clip_sec);
     if (job.join) st.set.join = job.join;
     const eng = job.master?.engine || job.engine;
     if (eng) st.set.engine = eng;
-    st.set.note = String(job.master_note ?? job.note ?? "");
+    st.set.note = String(job.master_note ?? "");
   }
 
   function setJob(job, { adopt = false } = {}) {
-    job = unwrap(job);
-    if (!isJob(job)) return;
+    if (!job?.id) return;
     const changed = st.job?.id !== job.id;
     st.job = job;
     if (changed) {
@@ -262,8 +244,8 @@
     if (!st.job) return;
     const id = st.job.id;
     try {
-      const j = unwrap(await api(jobUrl()));
-      if (st.job?.id === id) setJob(j);
+      const { job } = await api(jobUrl());
+      if (st.job?.id === id) setJob(job);
     } catch (err) {
       if (err.status === 404 && st.job?.id === id) {
         toast("Job này không còn trên FlowFit", true);
@@ -271,10 +253,22 @@
       }
     }
   }
-  const refetchSoon = () => {
-    clearTimeout(st.refetchT);
-    st.refetchT = setTimeout(refetch, 150);
-  };
+  // #233: tiến độ chỉ kèm phần đổi: clip vẽ lại đúng thẻ clip đó, ghép vẽ lại phần Việc tiếp theo + Video; đổi trạng thái thì vẽ cả
+  function applyPatch(d) {
+    if (d.type === "clip") {
+      const c = clips().find((x) => Number(x.k) === Number(d.k));
+      if (!c) return;
+      const moved = d.patch.status !== undefined && d.patch.status !== c.status;
+      Object.assign(c, d.patch);
+      return moved ? paint() : paintClips(c.k);
+    }
+    const a = (st.job.assemble ||= {});
+    const moved = d.patch.status !== undefined && d.patch.status !== a.status;
+    Object.assign(a, d.patch);
+    if (moved) return paint();
+    paintStepper(paintNext());
+    paintFinal();
+  }
   function onEvent(ev) {
     let d = null;
     try {
@@ -282,10 +276,9 @@
     } catch {}
     clearInterval(st.poll); // SSE sống lại thì thôi hỏi lại
     st.poll = null;
-    const j = unwrap(d);
-    if (isJob(j) && j.id === st.job?.id) return setJob(j);
-    if (d && typeof d === "object" && d.patch && typeof d.patch === "object" && st.job) return setJob({ ...st.job, ...d.patch });
-    refetchSoon(); // sự kiện lẻ (clip, master, log…): lấy job đầy đủ
+    if (!d || !st.job) return;
+    if (d.job) return d.job.id === st.job.id ? setJob(d.job) : undefined;
+    if (d.patch && (d.type === "clip" || d.type === "assemble")) applyPatch(d);
   }
   function connect() {
     stopLive();
@@ -294,10 +287,7 @@
     const id = st.job.id;
     const es = new EventSource(jobUrl("/stream"));
     st.es = es;
-    es.onmessage = onEvent;
-    ["job", "state", "update", "snapshot", "clip", "master", "assemble", "check", "motion", "done", "error"].forEach((n) =>
-      es.addEventListener(n, (ev) => (ev.data ? onEvent(ev) : null))
-    );
+    ["job", "clip", "assemble"].forEach((n) => es.addEventListener(n, onEvent));
     es.onerror = () => {
       if (st.es !== es || st.job?.id !== id) return;
       startPoll();
@@ -312,9 +302,9 @@
     st.busy.create = true;
     paint();
     try {
-      const j = unwrap(await api(`${API}/jobs`, { method: "POST", body: { inputs: inputsBody(), ...settingsBody() } }));
-      if (!isJob(j)) throw new Error("FlowFit không trả job");
-      setJob(j);
+      const { job } = await api(`${API}/jobs`, { method: "POST", body: { inputs: inputsBody(), ...settingsBody() } });
+      if (!job?.id) throw new Error("FlowFit không trả job");
+      setJob(job);
       loadHistory();
       return st.job;
     } finally {
@@ -324,10 +314,10 @@
 
   async function openJob(id) {
     try {
-      const j = unwrap(await api(`${API}/jobs/${encodeURIComponent(id)}`));
+      const { job } = await api(`${API}/jobs/${encodeURIComponent(id)}`);
       stopLive();
       st.job = null;
-      setJob(j, { adopt: true });
+      setJob(job, { adopt: true });
       paintSettings();
       paint();
     } catch (err) {
@@ -365,10 +355,7 @@
     paint();
     try {
       await ensureJob();
-      const r = await api(jobUrl("/check"), { method: "POST", body: { inputs: inputsBody(), ...settingsBody() } });
-      const j = unwrap(r);
-      if (isJob(j)) setJob(j);
-      else if (r && typeof r === "object" && ("ok" in r || "reason" in r)) setJob({ ...st.job, check: r });
+      setJob((await api(jobUrl("/check"), { method: "POST", body: { inputs: inputsBody(), ...settingsBody() } })).job);
     } catch (err) {
       toast(`Kiểm ảnh lỗi: ${err.message}`, true);
     } finally {
@@ -385,9 +372,7 @@
     try {
       await ensureJob();
       const r = await fn();
-      const j = unwrap(r);
-      if (isJob(j)) setJob(j);
-      else refetchSoon();
+      setJob(r?.job);
       return r;
     } catch (err) {
       if (!err.quiet) toast(err.message, true);
@@ -398,17 +383,13 @@
     }
   }
 
-  const askMasterPrompt = () => api(jobUrl("/master/prompt"), { method: "POST", body: { inputs: inputsBody(), ...settingsBody() } });
-  const takePrompt = (r) => {
-    const p = typeof r?.prompt === "string" ? r.prompt : "";
-    if (p) {
-      st.promptDirty = false;
-      $("#scMasterPrompt").value = p;
-    }
-    return p;
+  // FlowFit viết ngầm (master.status writing → idle + prompt qua SSE); ô prompt nhận prompt mới khi chưa sửa tay
+  const askMasterPrompt = () => {
+    st.promptDirty = false;
+    return api(jobUrl("/master/prompt"), { method: "POST", body: { inputs: inputsBody(), ...settingsBody() } });
   };
 
-  const writeMasterPrompt = () => act("mprompt", async () => (takePrompt(await askMasterPrompt()), {}));
+  const writeMasterPrompt = () => act("mprompt", askMasterPrompt);
 
   // FlowFit viết prompt ảnh gốc ngầm (master.status writing → idle + prompt): chờ qua SSE, hỏi lại mỗi 1,5 giây
   async function waitMasterPrompt(jid, ms = 180000) {
@@ -432,10 +413,8 @@
       const jid = st.job.id; // đổi job giữa chừng (Job mới / Lịch sử) thì dừng, không tạo nhầm sang job khác
       let prompt = $("#scMasterPrompt").value.trim();
       if (!prompt) {
-        const r = await askMasterPrompt();
-        const j = unwrap(r);
-        if (isJob(j)) setJob(j);
-        prompt = takePrompt(r) || (await waitMasterPrompt(jid));
+        setJob((await askMasterPrompt()).job);
+        prompt = await waitMasterPrompt(jid);
         if (st.job?.id !== jid) return {};
         st.promptDirty = false;
         $("#scMasterPrompt").value = prompt;
@@ -456,14 +435,9 @@
     const c = clips().find((x) => Number(x.k) === k);
     if (c && c.prompt === prompt) return void delete st.dirty[k];
     try {
-      const r = await api(jobUrl(`/clips/${k}`), { method: "PUT", body: { prompt } });
+      const { job } = await api(jobUrl(`/clips/${k}`), { method: "PUT", body: { prompt } });
       if (st.dirty[k] === prompt) delete st.dirty[k];
-      const j = unwrap(r);
-      if (isJob(j)) setJob(j);
-      else if (c) {
-        c.prompt = prompt;
-        paint();
-      }
+      setJob(job);
     } catch (err) {
       toast(`Lưu prompt clip ${pad(k)} lỗi: ${err.message}`, true);
     }
@@ -718,7 +692,7 @@
     const s = c?.status || "idle";
     if (s === "running") {
       const key = `${c.k}:${c.tries || 0}`;
-      const t0 = Number(c.started) ? Number(c.started) * (Number(c.started) < 1e12 ? 1000 : 1) : (st.seenRun[key] ||= Date.now());
+      const t0 = Number(c.started) ? Number(c.started) * 1000 : (st.seenRun[key] ||= Date.now());
       return { cls: "run", icon: "loader-circle", spin: true, text: `Đang tạo ${Math.max(0, Math.round((Date.now() - t0) / 1000))}s` };
     }
     if (s === "queued") return { cls: "run", icon: "clock", text: "Đang xếp hàng" };
@@ -754,17 +728,19 @@
     });
   }
 
-  function paintClips() {
+  // only = k: chỉ vẽ lại thẻ clip k (tiến độ #233)
+  function paintClips(only) {
     const box = $("#scClips");
     const cs = clips();
     const n = cs.length || wantN();
     const sec = clipSec();
     const list = cs.length ? cs : Array.from({ length: n }, (_, i) => ({ k: i + 1, status: "idle", prompt: "" }));
     const keys = new Set(list.map((c) => String(c.k)));
-    box.querySelectorAll(".showcase-clip").forEach((el) => !keys.has(el.dataset.k) && el.remove());
+    if (only === undefined) box.querySelectorAll(".showcase-clip").forEach((el) => !keys.has(el.dataset.k) && el.remove());
     const hasMaster = Boolean(masterPath());
     list.forEach((c, i) => {
       const k = Number(c.k) || i + 1;
+      if (only !== undefined && k !== Number(only)) return;
       let el = box.querySelector(`.showcase-clip[data-k="${k}"]`);
       if (!el) {
         el = document.createElement("div");
@@ -891,10 +867,23 @@
     return nx;
   }
 
+  function paintFinal() {
+    const av = assembleView();
+    const a = st.job?.assemble || {};
+    $("#scFinalBadge").textContent = av.badge;
+    const fs = $("#scFinalStatus");
+    fs.className = `showcase-final-status ${av.cls}`;
+    setHtml(fs, line(av));
+    setMedia($("#scFinalBox"), "video", a.status === "done" ? fileUrl(a.url || a.file) : "", `${ic("film")}<span>Video ghép xong</span>`);
+    $("#scOpenPost").disabled = !a.edit_id;
+    $("#scOpenPost").classList.toggle("hidden", Boolean(st.job?.cleaned));
+    $("#scOpenPost").title = a.edit_id ? "Mở bản dựng trong Hậu kỳ để sửa tiếp" : "Chưa có bản dựng";
+  }
+
   function paint() {
     if (!$("#showcaseView")) return;
     paintInputs();
-    const tot = Number(st.set.total) || DEFAULTS.limits.total;
+    const tot = Number(st.set.total) || st.opts.limits.total_default;
     $("#scClipN").textContent = `→ ${wantN()} clip`;
     $("#scClipN").title = `${tot}s / ${st.set.clipSec}s mỗi clip, kẹp ${st.opts.limits.clips_min}–${st.opts.limits.clips_max} clip`;
 
@@ -906,19 +895,10 @@
     const drawing = st.busy.master || st.busy.make || m.status === "drawing";
     setMedia($("#scMasterBox"), "img", fileUrl(mp), drawing ? `${ic("loader-circle", "spin")}<span>Đang tạo ảnh gốc…</span>` : `${ic("image")}<span>Ảnh gốc 9:16</span>`);
     $("#scMasterBadge").textContent = mp ? (m.status === "skipped" ? "Ảnh vào" : "Đã có") : drawing ? "Đang tạo" : "Chưa có";
-    const av = assembleView();
-    const a = st.job?.assemble || {};
-    $("#scFinalBadge").textContent = av.badge;
-    const fs = $("#scFinalStatus");
-    fs.className = `showcase-final-status ${av.cls}`;
-    setHtml(fs, line(av));
-    setMedia($("#scFinalBox"), "video", a.status === "done" ? fileUrl(a.url || a.file) : "", `${ic("film")}<span>Video ghép xong</span>`);
-    $("#scOpenPost").disabled = !a.edit_id;
-    $("#scOpenPost").classList.toggle("hidden", Boolean(st.job?.cleaned));
-    $("#scOpenPost").title = a.edit_id ? "Mở bản dựng trong Hậu kỳ để sửa tiếp" : "Chưa có bản dựng";
+    paintFinal();
     $("#scJobLine").textContent = st.job ? `Job ${st.job.id} · ${nameOf("templates", st.set.template)} · ${wantN()} clip ${st.set.clipSec}s · ${nameOf("joins", st.set.join)}` : st.optsError || "1 bộ đồ ra 1 video khoe đồ dọc, không nhạc, không thoại";
     paintClips();
-    paintHistory();
+    if (histKey() !== st.histKey) paintHistory(); // #233: Lịch sử chỉ vẽ lại khi tải lại hoặc job đổi trạng thái
 
     const live = clips().some((c) => c.status === "running");
     if (live && !st.tick) st.tick = setInterval(paintStatusOnly, 1000);
@@ -934,37 +914,33 @@
   }
 
   // ---------- lịch sử (ô bật ra từ nút Lịch sử) ----------
+  // GET /jobs trả tóm tắt {id, created, template, status (done | error | running | draft), cleaned, master, inputs, prompted};
+  // job đang mở thì lấy theo job đầy đủ
   function jobStatus(j) {
-    if (j.status && typeof j.status === "string" && !/^(idle|new|draft)$/.test(j.status)) {
-      const map = { done: j.cleaned ? "Đã xong · đã dọn clip" : "Đã xong", running: "Đang chạy", error: "Lỗi", assembling: "Đang ghép" };
-      return map[j.status] || j.status;
-    }
-    const a = j.assemble?.status;
-    if (a === "done") return j.cleaned ? "Đã xong · đã dọn clip" : "Đã xong";
-    if (a === "error") return "Ghép lỗi";
-    if (a && a !== "idle") return "Đang ghép";
-    const cs = Array.isArray(j.clips) ? j.clips : [];
-    if (cs.some((c) => ["running", "queued"].includes(c.status))) return `Đang tạo clip ${cs.filter((c) => c.status === "done").length}/${cs.length}`;
-    if (cs.some((c) => c.status === "error")) return "Có clip lỗi";
-    if (cs.some((c) => c.prompt)) return "Đã có prompt";
+    if (j.status === "done") return j.cleaned ? "Đã xong · đã dọn clip" : "Đã xong";
+    if (j.status === "running") return "Đang chạy";
+    if (j.status === "error") return "Lỗi";
+    if (Array.isArray(j.clips) ? j.clips.some((c) => c.prompt) : j.prompted) return "Đã có prompt";
     if (j.master?.path || j.master?.status === "skipped") return "Có ảnh gốc";
     return "Mới tạo";
   }
+  const histKey = () => `${st.job?.id || ""}|${st.job?.status || ""}|${st.job?.template || ""}|${st.job?.cleaned || ""}`;
   function timeText(t) {
     if (!t) return "";
-    const d = new Date(typeof t === "number" ? (t < 1e12 ? t * 1000 : t) : t);
+    const d = new Date(t * 1000);
     if (Number.isNaN(d.getTime())) return "";
     const p2 = (n) => String(n).padStart(2, "0");
     const today = d.toDateString() === new Date().toDateString();
     return today ? `${p2(d.getHours())}:${p2(d.getMinutes())}` : `${p2(d.getDate())}/${p2(d.getMonth() + 1)} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
   }
   function paintHistory() {
+    st.histKey = histKey();
     const list = st.history.map((h) => (st.job && h.id === st.job.id ? { ...h, ...st.job } : h));
     const html = list.length
       ? list
           .slice(0, 50)
           .map((j) => {
-            const th = j.thumb || j.master?.path || j.inputs?.dressed || j.inputs?.person || "";
+            const th = j.master?.path || j.inputs?.dressed || j.inputs?.person || "";
             return `<button class="showcase-hist${st.job?.id === j.id ? " is-current" : ""}" type="button" data-sc-job="${esc(j.id)}" title="Mở lại job ${esc(j.id)}">
               <span class="sh-th">${th ? `<img src="${esc(fileUrl(th))}" alt="" loading="lazy" />` : ic("image")}</span>
               <span class="sh-tx"><b>${esc(nameOf("templates", j.template) || "Khoe đồ")}</b><small>${esc(jobStatus(j))}</small></span>
@@ -977,9 +953,7 @@
   }
   async function loadHistory() {
     try {
-      const r = await api(`${API}/jobs`);
-      const list = Array.isArray(r) ? r : r.jobs || r.items || [];
-      st.history = list.filter((j) => j && j.id);
+      st.history = ((await api(`${API}/jobs`)).jobs || []).filter((j) => j && j.id);
     } catch {
       st.history = [];
     }
@@ -988,16 +962,24 @@
 
   // ---------- tùy chọn ----------
   async function loadOptions() {
+    clearTimeout(st.optsRetry);
     try {
       st.opts = normOpts(await api(`${API}/options`));
       st.optsLoaded = true;
       st.optsError = "";
+      st.optsTries = 0;
+      // chưa tự chọn thời lượng (chưa lưu, chưa đổi, chưa mở job): theo mặc định của FlowFit
+      const lim = st.opts.limits;
+      if (!st.job && !Number(saved.total) && prefs.total === DEFAULTS.limits.total_default)
+        st.set.total = prefs.total = Number(lim.total_default) || prefs.total;
+      if (!st.job && !Number(saved.clipSec) && prefs.clipSec === DEFAULTS.limits.clip_default)
+        st.set.clipSec = prefs.clipSec = Number(lim.clip_default) || prefs.clipSec;
     } catch (err) {
       st.opts = normOpts(null);
       st.optsError = `FlowFit chưa có Khoe đồ nhanh (${err.message}), đang dùng tùy chọn mặc định`;
-      // FlowFit còn đang bật cùng app: thử lại sau, có danh sách bối cảnh đầy đủ thì vẽ lại
-      clearTimeout(st.optsRetry);
-      st.optsRetry = setTimeout(loadOptions, 3000);
+      // FlowFit còn đang bật cùng app: thử lại sau (lùi dần 3 s, 6 s, 12 s… tối đa 1 phút, OPTS_TRIES lần), có danh
+      // sách bối cảnh đầy đủ thì vẽ lại; vào lại chế độ Khoe đồ nhanh thì thử lại từ đầu
+      if (st.optsTries < OPTS_TRIES) st.optsRetry = setTimeout(loadOptions, Math.min(60000, 3000 * 2 ** st.optsTries++));
     }
     if (!st.opts.backgrounds.some((b) => b.id === st.set.bg)) st.set.bg = "keep";
     if (!st.opts.joins.some((b) => b.id === st.set.join)) st.set.join = st.opts.joins[0].id;
@@ -1019,7 +1001,10 @@
       loadHistory();
       return;
     }
-    if (!st.optsLoaded) loadOptions();
+    if (!st.optsLoaded) {
+      st.optsTries = 0;
+      loadOptions();
+    }
     if (st.job && !st.es && !st.poll) connect();
     loadHistory();
   }
