@@ -170,8 +170,8 @@ class FakeEdits:
         self.ops.append((edit_id, ops))
         return {'id': edit_id, 'audio': {'music': ''}, 'sounds': []}
 
-    def delete_edit(self, edit_id, job, keep_render=None):
-        self.deleted.append((edit_id, job, keep_render))
+    def delete_edit(self, edit_id, job):
+        self.deleted.append((edit_id, job))
         return True
 
     def start_render(self, edit_id, quality='draft'):
@@ -1031,7 +1031,7 @@ async def test_cleanup_deletes_clips_and_old_finals_keeps_final_and_master(env):
                                                  f'khoe-do-{jid}-c2-t2.mp4', f'khoe-do-{jid}-c3-t1.mp4',
                                                  f'khoe-do-{jid}-c3-t9.mp4', 'khoe-do-20261031-110000.mp4'])
         assert 'khoe-do-20261031-120000.mp4' not in env.node.deletes and out['missing'] == []
-        assert env.edits.deleted == [('e1e1e1e1e1', jid, None), ('e2e2e2e2e2', jid, 'r2r2r2r2r2')]
+        assert env.edits.deleted == [('e1e1e1e1e1', jid), ('e2e2e2e2e2', jid)]  # #231: cả bản dựng hiện tại
         assert not (env.data / 'showcase' / jid / 'silent').exists()
         assert job['cleaned'] is True and job['cleaned_at'] and job['status'] == 'done'
         a = job['assemble']
@@ -1069,25 +1069,47 @@ async def test_cleanup_with_files_already_gone_and_not_done_job(env):
         assert r.status_code == 422 and 'Chưa có video hoàn chỉnh' in r.json()['detail']
 
 
-def test_delete_edit_keeps_only_the_final_export_for_publishing(env):
+def test_delete_edit_removes_whole_edit_and_final_stays_approved_via_ledger(env):
+    """#231: Dọn clip xoá cả thư mục bản dựng (kể cả bản render); sổ biên nhận theo sha256 giữ video cuối trong Thư viện
+    là "Đã qua Hậu kỳ". Biên nhận cũ (trước #231, chưa có trong sổ) được chép vào sổ trước khi xoá."""
+    import export_receipt
     import post_render
+    from fastapi.testclient import TestClient
+    from post_plan import digest
+    from publishing import Publishing
     edits = post_render.create_router(env.data, lambda *a: None, SC.probe,
                                       lambda p: '/files/' + str(Path(p).relative_to(env.data)),
                                       lambda u: env.data / u.removeprefix('/files/')).edits
     colour_clip(env.media / 'a.mp4', 'red', audio=False, sec=1)
-    mine = edits.create_edit([{'src': str(env.media / 'a.mp4')}], {'source': 'showcase', 'job': 'abcabcabca'}, analyze=False)
+    colour_clip(env.media / 'b.mp4', 'blue', audio=False, sec=1)
+    mine = edits.create_edit([{'src': str(env.media / 'a.mp4')}], {'source': 'showcase', 'job': 'abcabcabca',
+                                                                   'title': 'Khoe đồ · 10:22'}, analyze=False)
     other = edits.create_edit([{'src': str(env.media / 'a.mp4')}], {'source': 'showcase', 'job': 'zzz'}, analyze=False)
     f = env.data / 'post' / mine['id']
-    keep, old = f / 'render-1111111111', f / 'render-2222222222'
-    for d in (keep, old):
+    new, old = f / 'render-1111111111', f / 'render-2222222222'
+    for d, src in ((new, 'a.mp4'), (old, 'b.mp4')):
         d.mkdir()
-        (d / 'hau_ky.mp4').write_bytes(b'v')
+        (d / 'hau_ky.mp4').write_bytes((env.media / src).read_bytes())
         (d / 'job.json').write_text('{}')
-        (d / 'receipt.json').write_text(json.dumps({'file': 'hau_ky.mp4', 'sha256': 'x'}))
-    (keep / 'cover.jpg').write_bytes(b'c')
+    export_receipt.record({'id': '1111111111', 'edit': mine['id']}, new / 'hau_ky.mp4')
+    export_receipt.record({'id': '2222222222', 'edit': mine['id']}, old / 'hau_ky.mp4')
+    old_sha = digest(old / 'hau_ky.mp4')
+    (env.data / 'export-ledger' / f'{old_sha}.json').unlink()  # bản Xuất trước #231: chỉ có receipt.json cạnh render
+    export_receipt._backfilled.add(str(env.data.resolve()))  # chưa chép lười: delete_edit phải tự chép
     assert edits.delete_edit(other['id'], 'abcabcabca') is False and (env.data / 'post' / other['id']).is_dir()
-    assert edits.delete_edit(mine['id'], 'abcabcabca', '1111111111') is True
-    assert sorted(p.name for p in f.rglob('*')) == ['cover.jpg', 'hau_ky.mp4', 'receipt.json', keep.name]
+    assert edits.delete_edit(mine['id'], 'abcabcabca') is True and not f.exists()
+    assert export_receipt.ledger_get(env.data, old_sha)['edit'] == mine['id']
+    entry = export_receipt.ledger_get(env.data, digest(env.media / 'a.mp4'))
+    assert (entry['edit'], entry['job'], entry['title']) == (mine['id'], '1111111111', 'Khoe đồ · 10:22')
     assert edits.delete_edit(mine['id'], 'abcabcabca') is False  # không còn edit.json: bỏ qua
     assert edits.delete_edit('../x', 'abcabcabca') is False and edits.delete_edit(None, 'abcabcabca') is False
     assert edits.delete_edit(other['id'], 'zzz') is True and not (env.data / 'post' / other['id']).exists()
+    # video cuối trong Thư viện (bản sao byte-giống-hệt bản render) vẫn là bản Xuất đã duyệt ở Đăng bài
+    service = Publishing(env.data, lambda s: export_receipt.source(env.data, s), enabled=True, library=env.media)
+    app = FastAPI(); app.include_router(service.router)
+    client = TestClient(app)
+    videos = {v['name']: v for v in client.get('/api/publishing/library').json()['videos']}
+    assert videos['a.mp4']['approved'] is True and videos['a.mp4']['title'] == 'Khoe đồ · 10:22'
+    pick = client.post('/api/publishing/picks', json={'library': 'a.mp4'}).json()
+    assert pick['kind'] == 'hau-ky-export'
+    assert export_receipt.source(env.data, pick['source'])['video_sha256'] == digest(env.media / 'a.mp4')

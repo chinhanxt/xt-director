@@ -4,9 +4,14 @@ Lúc Xuất (render bản cuối, không phải nháp) ghi receipt.json + cover.
 Tab Đăng bài chỉ nhận video có biên nhận khớp sha256: "bản đã duyệt" = bản Xuất của Hậu kỳ.
 #190: video ngoài Hậu kỳ (Thư viện / tải từ máy) được chép vào picks/<sha>/video.mp4 kèm biên nhận
 lúc chọn (sha256, nguồn, thời gian) — người dùng đã xác nhận "Video chưa qua Hậu kỳ, vẫn đăng?".
+#231: sổ biên nhận theo sha256 (<data>/export-ledger/<sha256>.json): bản sao byte-giống-hệt của bản Xuất (vd. trong
+Thư viện) vẫn là "Đã qua Hậu kỳ" khi thư mục bản dựng đã xoá. CLI ghi tay một file:
+    python -m export_receipt ledger-add <file.mp4> --data <thư mục data FlowFit> [--edit <id>] [--job <id>] [--title <tên>]
 """
+import argparse
 import json
 import logging
+import re
 import shutil
 import subprocess
 import time
@@ -16,7 +21,8 @@ from fastapi import HTTPException
 
 from post_plan import digest
 
-RECEIPT, COVER = 'receipt.json', 'cover.jpg'
+RECEIPT, COVER, LEDGER = 'receipt.json', 'cover.jpg', 'export-ledger'
+SHA = re.compile(r'^[0-9a-f]{64}$')
 MISSING = 'Video này chưa được Xuất MP4 từ Hậu kỳ nên chưa đăng được. Vào Hậu kỳ, bấm Xuất MP4 rồi chọn lại.'
 CHANGED = 'Video đã đổi sau khi Xuất. Vào Hậu kỳ, bấm Xuất MP4 lại rồi chọn bản mới.'
 logger = logging.getLogger(__name__)
@@ -47,39 +53,127 @@ def record(job: dict, final: Path) -> dict | None:
         tmp = final.parent / (RECEIPT + '.tmp')
         tmp.write_text(json.dumps(receipt, ensure_ascii=False, indent=1))
         tmp.replace(final.parent / RECEIPT)
+        try:  # final = <data>/post/<bản dựng>/render-<job>/<file>.mp4
+            ledger_put(final.parents[3], receipt, title=_title(final.parents[1]), size=final.stat().st_size)
+        except Exception:
+            logger.exception('Không ghi được sổ biên nhận bản xuất')
         return receipt
     except Exception:
         logger.exception('Không ghi được biên nhận bản xuất')
         return None
 
 
+def _title(edit_folder: Path) -> str:
+    return str((_read(Path(edit_folder) / 'edit.json').get('meta') or {}).get('title') or '')
+
+
+def ledger_put(data: Path, receipt: dict, *, title: str = '', size: int | None = None) -> dict:
+    """Ghi <data>/export-ledger/<sha256>.json = {kind, sha256, edit, job, title, exported_at, file, size}."""
+    sha = str(receipt.get('sha256') or '')
+    if not SHA.match(sha): raise ValueError('sha256 không hợp lệ')
+    entry = {'kind': 'hau-ky-export', 'sha256': sha, 'edit': receipt.get('edit'), 'job': receipt.get('job'),
+             'title': title, 'exported_at': receipt.get('exported_at') or time.time(), 'file': receipt.get('file'),
+             'size': size}
+    folder = Path(data) / LEDGER
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f'{sha}.tmp'
+    tmp.write_text(json.dumps(entry, ensure_ascii=False, indent=1))
+    tmp.replace(folder / f'{sha}.json')
+    return entry
+
+
+def ledger_add(data: Path, path: Path, *, edit: str | None = None, job: str | None = None, title: str = '',
+               exported_at: float | None = None) -> dict:
+    """Ghi tay 1 bản Xuất đã có (vd. video cuối trong Thư viện mà thư mục bản dựng đã mất) vào sổ biên nhận."""
+    path = Path(path)
+    if not _plain(path): raise FileNotFoundError(path)
+    return ledger_put(data, {'sha256': digest(path), 'edit': edit, 'job': job, 'file': path.name,
+                             'exported_at': exported_at or path.stat().st_mtime}, title=title, size=path.stat().st_size)
+
+
+_backfilled: set[str] = set()
+
+
+def ledger_backfill(data: Path, edit_folder: Path | None = None) -> int:
+    """Chép biên nhận cạnh bản render (post/<bản dựng>/render-*/receipt.json) vào sổ, entry đã có thì giữ.
+    edit_folder = None: cả post/ (1 lần mỗi tiến trình, gọi lười từ ledger_get)."""
+    data = Path(data)
+    n = 0
+    for receipt_file in (Path(edit_folder) if edit_folder else data / 'post').glob(
+            ('' if edit_folder else '*/') + 'render-*/' + RECEIPT):
+        receipt = _read(receipt_file)
+        sha = str(receipt.get('sha256') or '')
+        if receipt_file.is_symlink() or not SHA.match(sha) or (data / LEDGER / f'{sha}.json').is_file(): continue
+        video = receipt_file.parent / str(receipt.get('file') or '')
+        try:
+            ledger_put(data, receipt, title=_title(receipt_file.parent.parent),
+                       size=video.stat().st_size if receipt.get('file') and _plain(video) else None)
+            n += 1
+        except (OSError, ValueError):
+            logger.exception('Không chép được biên nhận %s vào sổ', receipt_file)
+    return n
+
+
+def _ensure_backfill(data: Path):
+    key = str(Path(data).resolve())
+    if key not in _backfilled:
+        _backfilled.add(key)
+        ledger_backfill(data)
+
+
+def ledger_entries(data: Path) -> dict[str, dict]:
+    """sha256 → entry của mọi bản Xuất trong sổ (đã chép biên nhận cũ vào sổ)."""
+    data = Path(data)
+    _ensure_backfill(data)
+    out = {}
+    for f in (data / LEDGER).glob('*.json'):
+        entry = _read(f) if _plain(f) else {}
+        if entry.get('sha256') == f.stem and SHA.match(f.stem): out[f.stem] = entry
+    return out
+
+
+def ledger_get(data: Path, sha: str) -> dict | None:
+    if not SHA.match(str(sha or '')): return None
+    _ensure_backfill(data)
+    f = Path(data) / LEDGER / f'{sha}.json'
+    entry = _read(f) if _plain(f) else {}
+    return entry if entry.get('sha256') == sha else None
+
+
 PICK_KINDS = ('library', 'upload')
+APPROVED = 'hau-ky-export'  # #231: video chọn (Thư viện / Máy) có sha256 trong sổ = bản Xuất Hậu kỳ
 
 
 def record_pick(data: Path, src: Path, kind: str, name: str) -> dict:
-    """Chép video đã chọn vào picks/<sha256[:16]>/video.mp4 + receipt.json + cover.jpg. Cùng nội dung thì dùng lại."""
+    """Chép video đã chọn vào picks/<sha256[:16]>/video.mp4 + receipt.json + cover.jpg. Cùng nội dung thì dùng lại.
+    sha256 có trong sổ biên nhận → kind = 'hau-ky-export' (+ edit, job, title của bản Xuất)."""
     assert kind in PICK_KINDS
     sha = digest(src)
+    ledger = ledger_get(data, sha)
+    if ledger: kind = APPROVED
     folder = Path(data) / 'picks' / sha[:16]
     video, receipt_file = folder / 'video.mp4', folder / RECEIPT
     old = _read(receipt_file) if _plain(receipt_file) else {}
-    if old.get('sha256') != sha or not _plain(video) or digest(video) != sha:
+    same = old.get('sha256') == sha and _plain(video) and digest(video) == sha
+    if not same or (old.get('kind') == APPROVED) != bool(ledger):  # có / mất trong sổ từ lần chọn trước: ghi lại
         folder.mkdir(parents=True, exist_ok=True)
-        tmp = folder / 'video.tmp'
-        shutil.copyfile(src, tmp)
-        if digest(tmp) != sha:
-            tmp.unlink(missing_ok=True)
-            raise HTTPException(409, 'Video đổi trong lúc chọn, chọn lại')
-        tmp.replace(video)
+        if not same:
+            tmp = folder / 'video.tmp'
+            shutil.copyfile(src, tmp)
+            if digest(tmp) != sha:
+                tmp.unlink(missing_ok=True)
+                raise HTTPException(409, 'Video đổi trong lúc chọn, chọn lại')
+            tmp.replace(video)
         old = {'kind': kind, 'file': video.name, 'name': name, 'sha256': sha, 'picked_at': time.time()}
+        if ledger: old.update(edit=ledger.get('edit'), job=ledger.get('job'), title=ledger.get('title') or '')
         tmp = folder / (RECEIPT + '.tmp')
         tmp.write_text(json.dumps(old, ensure_ascii=False, indent=1))
         tmp.replace(receipt_file)
     cover = folder / COVER
     has_cover = _plain(cover) or make_cover(video, cover)
     rel = folder.relative_to(data).as_posix()
-    return {'source': f'/files/{rel}/video.mp4', 'kind': old['kind'], 'title': old.get('name') or name,
-            'sha256': sha, 'size': video.stat().st_size, 'picked_at': old.get('picked_at'),
+    return {'source': f'/files/{rel}/video.mp4', 'kind': old['kind'], 'title': old.get('title') or old.get('name') or name,
+            'name': old.get('name') or name, 'edit': old.get('edit'), 'sha256': sha, 'size': video.stat().st_size, 'picked_at': old.get('picked_at'),
             'cover': f'/files/{rel}/{COVER}' if has_cover else None}
 
 
@@ -107,7 +201,7 @@ def source(data: Path, url: str) -> dict:
         raise HTTPException(409, MISSING)
     receipt_file = video.parent / RECEIPT
     receipt = _read(receipt_file) if _plain(receipt_file) else {}
-    if receipt.get('file') != video.name or not receipt.get('sha256') or (pick and receipt.get('kind') not in PICK_KINDS):
+    if receipt.get('file') != video.name or not receipt.get('sha256') or (pick and receipt.get('kind') not in (*PICK_KINDS, APPROVED)):
         raise HTTPException(409, MISSING)
     sha = digest(video)
     if sha != receipt['sha256']:
@@ -138,8 +232,13 @@ def exports(data: Path) -> list[dict]:
 
 
 def forget(data: Path, sha: str) -> int:
-    """Thư viện xoá video (#203): bỏ biên nhận Xuất có cùng sha256 để Đăng bài không còn liệt kê. Giữ file video."""
+    """Thư viện xoá video (#203): bỏ biên nhận Xuất có cùng sha256 (cạnh bản render + sổ biên nhận #231) để Đăng bài
+    không còn liệt kê / không còn coi là đã qua Hậu kỳ. Giữ file video."""
     n = 0
+    entry = Path(data) / LEDGER / f'{sha}.json'
+    if SHA.match(str(sha or '')) and _plain(entry):
+        entry.unlink(missing_ok=True)
+        n += 1
     for receipt_file in (Path(data) / 'post').glob('*/render-*/' + RECEIPT):
         if receipt_file.is_symlink():
             continue
@@ -147,3 +246,21 @@ def forget(data: Path, sha: str) -> int:
             receipt_file.unlink(missing_ok=True)
             n += 1
     return n
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog='python -m export_receipt')
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    add = sub.add_parser('ledger-add', help='ghi 1 file MP4 vào sổ biên nhận Hậu kỳ (theo sha256)')
+    add.add_argument('file')
+    add.add_argument('--data', required=True, help='thư mục data của FlowFit (app: <repo>/data/flowfit)')
+    add.add_argument('--edit')
+    add.add_argument('--job')
+    add.add_argument('--title', default='')
+    a = ap.parse_args(argv)
+    print(json.dumps(ledger_add(Path(a.data), Path(a.file), edit=a.edit, job=a.job, title=a.title), ensure_ascii=False))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

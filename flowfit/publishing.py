@@ -156,6 +156,7 @@ class Publishing:
         self.data = data.resolve()
         self.library = Path(library or self.data.parent / 'media').resolve()  # Thư viện của Studio (/v1/media)
         self.cover_gate = asyncio.Semaphore(2)
+        self.library_sha = {}  # (tên, cỡ, mtime_ns) → sha256 của video Thư viện (#231)
         self.root = self.data.parent / '.publishing-runtime'
         self.store = Store(self.root)
         self.source_receipt = source_receipt
@@ -323,13 +324,28 @@ class Publishing:
         return path
 
     async def library_videos(self):
+        """Video Thư viện; approved = sha256 có trong sổ biên nhận Hậu kỳ (#231). Chỉ băm file có cỡ khớp 1 entry
+        trong sổ, cache theo (tên, cỡ, mtime_ns)."""
+        import export_receipt
+
         def scan():
+            ledger = export_receipt.ledger_entries(self.data)
+            sizes = {e.get('size') for e in ledger.values()}
             found = []
             for path in self.library.glob('*.mp4') if self.library.is_dir() else []:
                 if path.is_symlink() or not path.is_file(): continue
                 st = path.stat()
+                entry = None
+                if st.st_size in sizes or None in sizes:
+                    key = (path.name, st.st_size, st.st_mtime_ns)
+                    if key not in self.library_sha:
+                        try: self.library_sha[key] = digest(path)
+                        except OSError: continue
+                    entry = ledger.get(self.library_sha[key])
                 found.append({'name': path.name, 'url': f'/v1/media/{quote(path.name)}', 'size': st.st_size,
-                              'created_at': st.st_mtime, 'cover': f'/api/publishing/library/cover?name={quote(path.name)}'})
+                              'created_at': st.st_mtime, 'cover': f'/api/publishing/library/cover?name={quote(path.name)}',
+                              'approved': bool(entry), 'title': (entry or {}).get('title') or '',
+                              'edit': (entry or {}).get('edit')})
             return sorted(found, key=lambda v: v['created_at'], reverse=True)
         return {'videos': await asyncio.to_thread(scan)}
 
@@ -347,7 +363,8 @@ class Publishing:
         return FileResponse(cache, media_type='image/jpeg', headers={'Cache-Control': 'max-age=86400'})
 
     async def pick(self, body: PickIn):
-        """Chọn video Thư viện: ghi biên nhận (sha256, nguồn, thời gian) để vẫn kiểm toàn vẹn lúc đăng."""
+        """Chọn video Thư viện: ghi biên nhận (sha256, nguồn, thời gian) để vẫn kiểm toàn vẹn lúc đăng; sha256 có trong
+        sổ biên nhận Hậu kỳ thì kind = 'hau-ky-export' (#231)."""
         import export_receipt
         path = self.library_file(body.library)
         return await asyncio.to_thread(export_receipt.record_pick, self.data, path, 'library', path.name)
