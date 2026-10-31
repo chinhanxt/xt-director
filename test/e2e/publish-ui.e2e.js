@@ -114,6 +114,9 @@ from post_plan import digest
 from publish_store import Store
 mp4 = Path(${JSON.stringify(mp4)})
 export_receipt.record({'id': 'j158', 'edit': 'e158'}, mp4)
+# #231: video cuối của Khoe đồ đã dọn (thư mục bản dựng đã xoá): chỉ còn trong Thư viện + sổ biên nhận theo sha256
+export_receipt.ledger_add(mp4.parents[3], Path(${JSON.stringify(media)}) / 'thu-vien-03-túi-xách.mp4', edit='e231', job='j231',
+                          title='Túi xách khoe đồ')
 sha = digest(mp4)
 products = ${JSON.stringify(PRODUCTS)}
 now = time.time()
@@ -320,6 +323,29 @@ async function main() {
       assert.strictEqual(receipt.kind, "library");
       assert.strictEqual(receipt.name, "thu-vien-07-áo-len.mp4");
       assert.match(receipt.sha256, /^[a-f0-9]{64}$/);
+      await ev(`const s=document.querySelector('#pbSearch'); s && (s.value=''); window.PublishView.state.q=''`);
+    });
+
+    await check("Thư viện: video có trong sổ biên nhận Hậu kỳ hiện Đã qua Hậu kỳ, chọn không hỏi xác nhận (#231)", async () => {
+      await ev(`document.querySelector('[data-pb-open="video"]')?.click()`);
+      await waitFor(`document.querySelector('[data-pb-src="library"]')`);
+      await ev(`document.querySelector('[data-pb-src="library"]').click()`);
+      const approved = await ev(`return window.PublishView.state.library.filter((v) => v.approved).map((v) => v.name).sort()`);
+      assert.deepStrictEqual(approved, ["hau-ky-20261030-101500.mp4", "thu-vien-03-túi-xách.mp4"]);
+      await ev(`const s=document.querySelector('#pbSearch'); s.value='thu vien 0'; s.dispatchEvent(new Event('input',{bubbles:true}))`);
+      await waitFor(`document.querySelectorAll('#pbGrid .pb-tile').length >= 2`);
+      const badges = await ev(`return [...document.querySelectorAll('#pbGrid .pb-tile')].map((t) => [t.querySelector('.pb-tile-name').textContent, Boolean(t.querySelector('.pb-tile-ok'))])`);
+      assert.deepStrictEqual(badges.filter(([, b]) => b).map(([n]) => n), ["thu-vien-03-túi-xách.mp4"]);
+      assert.match(await ev(`return document.querySelector('.pb-tile-ok').innerText`), /Đã qua Hậu kỳ/);
+      await both("publish-library-approved");
+      await ev(`window.__asked=[]; [...document.querySelectorAll('#pbGrid .pb-tile')].find((t) => t.querySelector('.pb-tile-ok')).click()`);
+      await waitFor(`window.PublishView.state.picks[window.PublishView.state.source]?.kind === 'hau-ky-export' && document.querySelector('[data-pb-step="video"].is-folded')`);
+      assert.strictEqual((await ev(`return window.__asked`)).length, 0);
+      assert.match(await ev(`return document.querySelector('.pb-side').innerText`), /Bản Xuất Hậu kỳ, đã kiểm toàn vẹn/);
+      assert.match(await ev(`return document.querySelector('[data-pb-step="video"]').innerText`), /Túi xách khoe đồ/);
+      const src = await ev(`return window.PublishView.state.source`);
+      const receipt = JSON.parse(fs.readFileSync(path.join(ffData, src.replace("/files/", "")).replace(/video\.mp4$/, "receipt.json"), "utf8"));
+      assert.deepStrictEqual([receipt.kind, receipt.edit, receipt.job], ["hau-ky-export", "e231", "j231"]);
       await ev(`const s=document.querySelector('#pbSearch'); s && (s.value=''); window.PublishView.state.q=''`);
     });
 

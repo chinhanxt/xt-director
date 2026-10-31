@@ -1442,9 +1442,10 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
             auto_analyze(edit.id)
         return dump(edit)
 
-    def delete_edit(edit_id: str, job: str, keep_render: str | None = None) -> bool:
-        """Xoá bản dựng Khoe đồ (#229 Dọn clip): thư mục post/<id>, chỉ khi meta.job = job. keep_render: giữ bản Xuất
-        render-<id> (MP4 + biên nhận + ảnh bìa) để Đăng bài vẫn nhận video cuối. Không có / không khớp: False."""
+    def delete_edit(edit_id: str, job: str) -> bool:
+        """Xoá bản dựng Khoe đồ (#229 Dọn clip): cả thư mục post/<id> (gồm bản render), chỉ khi meta.job = job.
+        #231: trước khi xoá chép biên nhận bản Xuất vào sổ theo sha256, video cuối trong Thư viện vẫn "Đã qua Hậu kỳ".
+        Không có / không khớp: False."""
         f = root / str(edit_id or '')
         if not ID.match(str(edit_id or '')) or not f.is_dir() or f.is_symlink():
             return False
@@ -1457,26 +1458,8 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         if (t := mixing.pop(edit_id, None)) is not None:
             t.cancel()
         events.pop(edit_id, None)
-        keep = f / f'render-{keep_render}' if keep_render and ID.match(keep_render) else None
-        receipt = export_receipt._read(keep / export_receipt.RECEIPT) if keep and keep.is_dir() else {}
-        if not receipt.get('file'):
-            shutil.rmtree(f, ignore_errors=True)
-            return True
-        wanted = {str(receipt['file']), export_receipt.RECEIPT, export_receipt.COVER}
-
-        def remove(x: Path):
-            if x.is_dir() and not x.is_symlink():
-                shutil.rmtree(x, ignore_errors=True)
-            else:
-                x.unlink(missing_ok=True)
-
-        for child in f.iterdir():
-            if child == keep:
-                for x in child.iterdir():
-                    if x.name not in wanted:
-                        remove(x)
-            else:
-                remove(child)
+        export_receipt.ledger_backfill(root.parent, f)
+        shutil.rmtree(f, ignore_errors=True)
         return True
 
     def apply_ops(edit_id: str, ops: list[dict], by: str = 'showcase', group: str = '') -> dict:

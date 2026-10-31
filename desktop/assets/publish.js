@@ -12,6 +12,8 @@
   const SOURCES = { export: "Bản xuất Hậu kỳ", library: "Thư viện", upload: "Máy" };
   const PAGE = 48; // số ô ảnh bìa vẽ mỗi lượt cuộn
   const NOT_HAU_KY = "Video chưa qua Hậu kỳ, vẫn đăng?";
+  // #231: video Thư viện / Máy có sha256 trong sổ biên nhận Hậu kỳ = bản Xuất đã duyệt (server ghi kind hau-ky-export)
+  const APPROVED_KINDS = ["export", "hau-ky-export"];
   // Trạng thái hàng đợi (publish_store) → nhãn tiếng Việt, màu badge, nút xử lý
   const STATUS = {
     scheduled: { label: "Chờ lịch", cls: "badge-idle", action: "cancel" },
@@ -156,7 +158,7 @@
   const exportItems = () => st.exports.map((e) => ({ key: e.source, kind: "export", source: e.source, title: e.title || "Bản xuất Hậu kỳ",
     cover: ff(e.cover), time: e.exported_at, size: e.size, edit: e.edit }));
   const libraryItems = () => st.library.map((v) => ({ key: "lib:" + v.name, kind: "library", name: v.name, title: v.name,
-    cover: ff(v.cover), time: v.created_at, size: v.size }));
+    cover: ff(v.cover), time: v.created_at, size: v.size, approved: Boolean(v.approved) }));
   const uploadItems = () => st.uploads.map((p) => ({ key: p.source, kind: "upload", source: p.source, title: p.title,
     cover: ff(p.cover), time: p.picked_at, size: p.size }));
   const itemsOf = (tab) => (tab === "library" ? libraryItems() : tab === "upload" ? uploadItems() : exportItems());
@@ -166,7 +168,7 @@
     const e = st.exports.find((x) => x.source === st.source);
     if (e) return { kind: "export", source: e.source, title: e.title || "Bản xuất Hậu kỳ", cover: ff(e.cover), edit: e.edit, size: e.size };
     const p = st.picks[st.source];
-    return p ? { kind: p.kind, source: p.source, title: p.title, cover: ff(p.cover), size: p.size } : null;
+    return p ? { kind: p.kind, source: p.source, title: p.title, cover: ff(p.cover), size: p.size, edit: p.edit } : null;
   }
   const chosenAccount = () => st.accounts.find((a) => a.id === st.account);
 
@@ -225,6 +227,7 @@
     const busy = st.picking === v.key;
     return `<button class="pb-tile${on ? " is-active" : ""}" data-pb-item="${esc(v.key)}" title="${esc(v.title)}">
       <span class="pb-tile-img">${v.cover ? `<img src="${esc(v.cover)}" alt="" loading="lazy" decoding="async" />` : ic("film")}
+        ${v.approved ? `<span class="badge badge-ok pb-tile-ok" title="Đã qua Hậu kỳ">${ic("shield-check")}Đã qua Hậu kỳ</span>` : ""}
         ${on ? `<span class="pb-tile-check">${ic("check")}</span>` : ""}${busy ? `<span class="pb-tile-busy">${ic("loader")}</span>` : ""}</span>
       <span class="pb-tile-name">${esc(v.title)}</span>
       <span class="pb-tile-sub">${esc(fromEpoch(v.time))}${v.size ? ` · ${mb(v.size)}` : ""}</span>
@@ -264,7 +267,7 @@
         <select class="select sm" id="pbSort" title="Sắp xếp"><option value="new" ${st.sort === "new" ? "selected" : ""}>Mới nhất</option><option value="name" ${st.sort === "name" ? "selected" : ""}>Tên A–Z</option></select>
       </div>
       <div class="pb-grid-box" id="pbGrid">${gridHtml()}</div>`;
-    const summary = v ? `${v.cover ? `<img src="${esc(v.cover)}" alt="" />` : ""}<span class="pb-sum-text">${esc(v.title)}</span><span class="chip">${SOURCES[v.kind]}</span>` : "";
+    const summary = v ? `${v.cover ? `<img src="${esc(v.cover)}" alt="" />` : ""}<span class="pb-sum-text">${esc(v.title)}</span><span class="chip">${v.kind === "hau-ky-export" ? "Đã qua Hậu kỳ" : SOURCES[v.kind]}</span>` : "";
     return step("video", 1, "film", "Video", Boolean(v), summary, body);
   }
 
@@ -365,7 +368,7 @@
         <div class="pb-pv-meta">
           <div class="pb-pv-line">${ic("user-round")}<span>${acc ? `${esc(PLATFORMS[acc.platform])} · ${esc(accountName(acc))}` : "Chưa chọn tài khoản"}</span></div>
           <div class="pb-pv-line">${ic("clock")}<span>${esc(at)}</span></div>
-          ${v ? `<div class="pb-pv-line">${ic(v.kind === "export" ? "shield-check" : "triangle-alert")}<span>${v.kind === "export" ? "Bản Xuất Hậu kỳ, đã kiểm toàn vẹn" : `${SOURCES[v.kind]}, chưa qua Hậu kỳ`}</span></div>` : ""}
+          ${v ? `<div class="pb-pv-line">${ic(APPROVED_KINDS.includes(v.kind) ? "shield-check" : "triangle-alert")}<span>${APPROVED_KINDS.includes(v.kind) ? "Bản Xuất Hậu kỳ, đã kiểm toàn vẹn" : `${SOURCES[v.kind]}, chưa qua Hậu kỳ`}</span></div>` : ""}
           <div class="pb-pv-cap${st.caption ? "" : " is-empty"}" id="pbPvCap">${esc(st.caption || "Caption hiện ở đây")}</div>
         </div>
         <div class="pb-submit">
@@ -441,9 +444,10 @@
     paint();
   }
 
-  // Video Thư viện: hỏi 1 lần, server chép + ghi biên nhận sha256
+  // Video Thư viện: hỏi 1 lần (trừ video Đã qua Hậu kỳ theo sổ biên nhận), server chép + ghi biên nhận sha256
   async function pickLibrary(name) {
-    if (!window.confirm(`${NOT_HAU_KY}\n\n"${name}" lấy từ Thư viện, không phải bản Xuất MP4 của Hậu kỳ.`)) return false;
+    const approved = st.library.some((v) => v.name === name && v.approved);
+    if (!approved && !window.confirm(`${NOT_HAU_KY}\n\n"${name}" lấy từ Thư viện, không phải bản Xuất MP4 của Hậu kỳ.`)) return false;
     st.picking = "lib:" + name;
     paintGrid();
     try {

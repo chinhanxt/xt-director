@@ -1360,9 +1360,9 @@ def create_router(data: Path, edits) -> APIRouter:
     @router.post('/jobs/{jid}/cleanup')
     async def cleanup(jid: str):
         """#229 Dọn clip, chỉ giữ video: xoá mọi file clip (mọi lần thử) và video ghép cũ khỏi Thư viện qua Node
-        DELETE /admin/media/<tên> (Node bỏ luôn biên nhận Xuất cùng sha256), xoá bản dựng Hậu kỳ của job (bản hiện tại
-        giữ đúng bản Xuất cho Đăng bài), xoá bản câm silent/; giữ video hoàn chỉnh + ảnh gốc + prompt. File đã mất: bỏ
-        qua. Gọi lại được (idempotent)."""
+        DELETE /admin/media/<tên> (Node bỏ luôn biên nhận Xuất cùng sha256), xoá hết các bản dựng Hậu kỳ của job (cả bản
+        render của bản hiện tại: sổ biên nhận theo sha256 #231 giữ video cuối trong Thư viện là "Đã qua Hậu kỳ"), xoá bản
+        câm silent/; giữ video hoàn chỉnh + ảnh gốc + prompt. File đã mất: bỏ qua. Gọi lại được (idempotent)."""
         job = get(jid)
         a = job['assemble']
         if a.get('status') != 'done' or not a.get('file'):
@@ -1392,7 +1392,7 @@ def create_router(data: Path, edits) -> APIRouter:
             if h.get('edit_id'):
                 await asyncio.to_thread(edits.delete_edit, h['edit_id'], jid)
         if a.get('edit_id'):
-            await asyncio.to_thread(edits.delete_edit, a['edit_id'], jid, a.get('render_job'))
+            await asyncio.to_thread(edits.delete_edit, a['edit_id'], jid)
         shutil.rmtree(folder(jid) / 'silent', ignore_errors=True)
         for cl in job['clips']:
             cl.pop('old_files', None)
