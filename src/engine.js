@@ -229,6 +229,20 @@ function buildProbeVideoDurationJs(targetSrc) {
 `;
 }
 
+// Muse báo giới hạn (lượt / số việc cùng lúc): hiện nguyên văn câu của Muse. Không dùng chữ "hết hạn" — store coi đó
+// là lỗi đăng nhập và đánh tài khoản DIE, trong khi giới hạn tự hết sau một lúc.
+function museLimitMessage(tail) {
+  const t = String(tail || "").replace(/\s+/g, " ");
+  const m = t.match(/额度不足|积分不足|out of credits|达到上限|token limit/i);
+  const at = m ? m.index : 0;
+  const quote = t.slice(Math.max(0, at - 120), at + 120).trim();
+  return `Muse báo giới hạn lượt, thử lại sau: "${quote}"`;
+}
+
+// Muse trả lời bằng chữ là không làm (nội dung bị chặn…): nhận ra để báo ngay thay vì chờ hết giờ
+const MUSE_REFUSAL_RE =
+  /chưa làm được|không thể (tạo|làm)|không (tạo|làm) được|từ chối|vi phạm|tiếc ghê|can'?t (help|create|make|generate)|cannot (create|generate|make|help)|unable to (create|generate|make)|not able to (create|generate|make)|I'?m sorry|against (our|the) (policy|guidelines)/i;
+
 const JS_POLL_AGENT_STATUS = `
 (() => {
   const scope = document.querySelector('main, [class*="chat-scroll"], [class*="hatch-chat-scroll"]') || document.body;
@@ -2532,7 +2546,7 @@ foreach ($p in $procs) {
       const hasStop = Boolean(st.stop);
 
       if (/额度不足|积分不足|out of credits|达到上限|token limit/i.test(tail)) {
-        throw new Error("Tài khoản Muse đã hết hạn mức (Out of credits / Token limit)");
+        throw new Error(museLimitMessage(tail));
       }
       if (!hasStop && /Still sending|Delivery not confirmed|正在发送|未确认送达/i.test(tail) && sinceSendSec >= 18) {
         if (await this._tryClickRetrySendButton(cdp)) {
@@ -3101,6 +3115,8 @@ foreach ($p in $procs) {
       let lastTxt = "";
       let txtStable = 0;
       let textOnlyReloaded = false;
+      let refusalTicks = 0;
+      let lastRefusalTxt = "";
       let mediaWaitTicks = 0;
       let mediaReloads = 0;
       let extractedProductTitle = "";
@@ -3141,7 +3157,7 @@ foreach ($p in $procs) {
         const hasStop = Boolean(st.stop);
 
         if (/额度不足|积分不足|out of credits|达到上限|token limit/i.test(tail)) {
-          throw new Error("Tài khoản Muse đã hết hạn mức (Out of credits / Token limit)");
+          throw new Error(museLimitMessage(tail));
         }
 
         const isStillSending =
@@ -3334,7 +3350,14 @@ foreach ($p in $procs) {
             `Muse.ai đang tạo ${expect === "video" ? "Video" : "Ảnh"} (${elapsedSec}s)${stepInfo}`
           );
 
-          if (curCnt > baseAgentCnt && curTxt && !hasStop && newMatchingAtts.length === 0) {
+          if (curCnt > baseAgentCnt && curTxt && !hasStop && newMatchingAtts.length === 0 && MUSE_REFUSAL_RE.test(curTxt)) {
+            // Muse đã xong lượt, không có tệp, câu trả lời là từ chối: chờ chữ đứng yên vài nhịp rồi báo nguyên văn
+            refusalTicks = curTxt === lastRefusalTxt ? refusalTicks + 1 : 0;
+            lastRefusalTxt = curTxt;
+            if (refusalTicks >= 6) {
+              throw new Error(`Muse từ chối: "${curTxt.replace(/\[\[PRODUCT_TITLE:[^\]]*\]\]/g, "").trim().slice(0, 300)}"`);
+            }
+          } else if (curCnt > baseAgentCnt && curTxt && !hasStop && newMatchingAtts.length === 0) {
             const isMediaReport = /\.(?:webp|png|jpe?g|mp4|webm)|imagine_media|deliverable|generated\s+.*image|verified\s+generated|artifact|video|render|panel|sheet|\bimage\b|ảnh|bảng/i.test(
               curTxt
             );
@@ -3992,6 +4015,9 @@ foreach ($p in $procs) {
 
 module.exports = {
   MuseEngine,
+  museLimitMessage,
+  MUSE_REFUSAL_RE,
+  _js: { JS_GET_ATTACHMENTS, JS_POLL_AGENT_STATUS, JS_HYDRATION_STATE }, // test: Muse giả trả lời theo đoạn JS
   resolveModel,
   findChromeBinary,
   MODEL_ALIASES,
