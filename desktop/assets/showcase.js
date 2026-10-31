@@ -87,7 +87,7 @@
   const API = "/flowfit/api/showcase";
   const JOB_KEY = "embong_showcase_job";
   const SET_KEY = "embong_showcase_settings";
-  const SET_V = 2; // #221: mặc định mới 18 s / 6 s / Ngẫu nhiên, bỏ thời lượng + chuyển cảnh đã lưu theo bản cũ
+  const SET_V = 3; // #221: mặc định 18 s / 6 s / Ngẫu nhiên; 3: bỏ mẫu + thời lượng + chuyển cảnh bị ghi nhầm từ job cũ
   const $ = (sel) => document.querySelector(sel);
   const ic = (name, cls) => `<i data-lucide="${name}"${cls ? ` class="${cls}"` : ""}></i>`;
   const esc = (s) =>
@@ -99,7 +99,7 @@
   const saved = (() => {
     try {
       const s = JSON.parse(localStorage.getItem(SET_KEY) || "{}") || {};
-      if (s.v !== SET_V) for (const k of ["total", "clipSec", "join"]) delete s[k];
+      if (s.v !== SET_V) for (const k of ["template", "total", "clipSec", "join"]) delete s[k];
       return s;
     } catch {
       return {};
@@ -137,9 +137,12 @@
     slot: "", // ô đang chờ ảnh từ máy
   };
 
+  // cài đặt người dùng tự chọn (khác tùy chọn của job đang mở): Job mới quay về đây, mở job cũ không ghi đè
+  let prefs = (({ bgRef, ...rest }) => (void bgRef, rest))(st.set);
   const saveSet = () => {
     const { bgRef, ...rest } = st.set;
     void bgRef;
+    prefs = rest;
     localStorage.setItem(SET_KEY, JSON.stringify({ ...rest, v: SET_V }));
   };
 
@@ -321,9 +324,7 @@
     st.dirty = {};
     st.promptDirty = false;
     st.inputs = { dressed: "", person: "", outfits: [] };
-    st.set.bgRef = "";
-    st.set.bg = "keep"; // job mới: bối cảnh về mặc định "Giữ bối cảnh của ảnh"
-    saveSet();
+    Object.assign(st.set, prefs, { bg: "keep", bgRef: "" }); // job mới: cài đặt tự chọn, bối cảnh "Giữ bối cảnh của ảnh"
     $("#scMasterPrompt").value = "";
     localStorage.removeItem(JOB_KEY);
     paintSettings();
