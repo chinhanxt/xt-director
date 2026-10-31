@@ -39,20 +39,27 @@ import export_receipt
 
 MIN_KEEP = 0.2  # giống post_render: clip sau khi cắt còn ít nhất chừng này giây
 # Kiểu nối (#120). cut / lien: không chồng hình. Các kiểu còn lại chồng hai clip `dur` giây (mặc định ở JOIN_DUR);
-# fade vẽ được bằng ffmpeg, kiểu khác vẽ ở HyperFrames trên lớp clip (post_hf.clip_layer), xem trước y như bản xuất.
+# fade + XFADE_JOINS vẽ được bằng ffmpeg, kiểu khác vẽ ở HyperFrames trên lớp clip (post_hf.clip_layer), xem trước y như bản xuất.
 # #141 thêm push, slide, wipe, mask, morph, glitch, spin (spin như zoom: tối đa 1 lần mỗi video).
+# #229 thêm dissolve, fadeblack, slideleft, smoothleft, circleopen: ffmpeg xfade vẽ thẳng (ghép nhanh, không HyperFrames).
 JoinType = Literal['cut', 'fade', 'lien', 'blur', 'fade-through', 'flash', 'light-leak', 'whip', 'iris', 'zoom',
-                   'push', 'slide', 'wipe', 'mask', 'morph', 'glitch', 'spin']
+                   'push', 'slide', 'wipe', 'mask', 'morph', 'glitch', 'spin',
+                   'dissolve', 'fadeblack', 'slideleft', 'smoothleft', 'circleopen']
 JOIN_DUR = {'fade': 0.25, 'blur': 0.35, 'fade-through': 0.5, 'flash': 0.4, 'light-leak': 0.6, 'whip': 0.3, 'iris': 0.5,
             'zoom': 0.5, 'push': 0.4, 'slide': 0.45, 'wipe': 0.4, 'mask': 0.5, 'morph': 0.5, 'glitch': 0.3,
-            'spin': 0.5}  # fade không ghi dur = 0,25 s như bản dựng cũ
+            'spin': 0.5, 'dissolve': 0.4, 'fadeblack': 0.5, 'slideleft': 0.4, 'smoothleft': 0.4,
+            'circleopen': 0.5}  # fade không ghi dur = 0,25 s như bản dựng cũ
 ONCE = ('zoom', 'spin')  # kiểu nối tối đa 1 lần mỗi video (chinhan ghét chuyển động lặp)
-HF_JOINS = frozenset(JOIN_DUR) - {'fade'}  # kiểu nối cần lớp clip HyperFrames
+# kiểu nối ffmpeg vẽ được: kiểu → transition của bộ lọc xfade (bản xuất không qua HyperFrames)
+XFADE_JOINS = {'fade': 'fade', 'dissolve': 'dissolve', 'fadeblack': 'fadeblack', 'slideleft': 'slideleft',
+               'smoothleft': 'smoothleft', 'circleopen': 'circleopen'}
+HF_JOINS = frozenset(JOIN_DUR) - set(XFADE_JOINS)  # kiểu nối cần lớp clip HyperFrames
 SMOOTH = 'fade'  # kiểu nối mặc định khi không ai chỉ định (chinhan 29/10: không cắt cứng)
 SMOOTH_DUR = 0.3
 SMOOTH_ALT = 'blur'  # thay khi mặc định sẽ lặp quá 2 lần liền (rồi tới fade-through)
 AUDIO_XFADE = 0.2  # crossfade tiếng ở mọi chỗ nối (giây)
-JOIN_TO_RENDER = {'cut': 'cut', 'fade': 'fade', 'lien': 'trim', **{t: 'fade' for t in HF_JOINS}}  # edit.json → render()
+# edit.json → render(): mọi kiểu chồng hình là 'fade' (xfade) của render(), kiểu vẽ cụ thể ở ClipIn.transition
+JOIN_TO_RENDER = {'cut': 'cut', 'lien': 'trim', **{t: 'fade' for t in JOIN_DUR}}
 ID = re.compile(r'^[0-9a-f]{10}$')
 
 
@@ -1435,6 +1442,43 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
             auto_analyze(edit.id)
         return dump(edit)
 
+    def delete_edit(edit_id: str, job: str, keep_render: str | None = None) -> bool:
+        """Xoá bản dựng Khoe đồ (#229 Dọn clip): thư mục post/<id>, chỉ khi meta.job = job. keep_render: giữ bản Xuất
+        render-<id> (MP4 + biên nhận + ảnh bìa) để Đăng bài vẫn nhận video cuối. Không có / không khớp: False."""
+        f = root / str(edit_id or '')
+        if not ID.match(str(edit_id or '')) or not f.is_dir() or f.is_symlink():
+            return False
+        try:
+            meta = json.loads((f / 'edit.json').read_text()).get('meta') or {}
+        except (OSError, ValueError):
+            return False
+        if meta.get('job') != job:
+            return False
+        if (t := mixing.pop(edit_id, None)) is not None:
+            t.cancel()
+        events.pop(edit_id, None)
+        keep = f / f'render-{keep_render}' if keep_render and ID.match(keep_render) else None
+        receipt = export_receipt._read(keep / export_receipt.RECEIPT) if keep and keep.is_dir() else {}
+        if not receipt.get('file'):
+            shutil.rmtree(f, ignore_errors=True)
+            return True
+        wanted = {str(receipt['file']), export_receipt.RECEIPT, export_receipt.COVER}
+
+        def remove(x: Path):
+            if x.is_dir() and not x.is_symlink():
+                shutil.rmtree(x, ignore_errors=True)
+            else:
+                x.unlink(missing_ok=True)
+
+        for child in f.iterdir():
+            if child == keep:
+                for x in child.iterdir():
+                    if x.name not in wanted:
+                        remove(x)
+            else:
+                remove(child)
+        return True
+
     def apply_ops(edit_id: str, ops: list[dict], by: str = 'showcase', group: str = '') -> dict:
         """Áp thao tác (như POST /edits/{id}/ops) từ Python (#214). Thao tác sai: OpError, không áp nửa vời."""
         return commit(edit_id, plan(edit_id, [OP.validate_python(o) for o in ops], group), by, group=group)
@@ -1803,4 +1847,5 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                                                        start_analyze=start_analyze, analysed=analysed, data=data,
                                                        source=source))
     # #214: Khoe đồ nhanh dựng bản ghép bằng chính các hàm này (không qua HTTP)
-    return SimpleNamespace(create_edit=create_edit, apply_ops=apply_ops, start_render=start_render, load=load)
+    return SimpleNamespace(create_edit=create_edit, apply_ops=apply_ops, start_render=start_render, load=load,
+                           delete_edit=delete_edit)

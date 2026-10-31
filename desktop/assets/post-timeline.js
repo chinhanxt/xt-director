@@ -6,7 +6,8 @@
   const XFADE = 0.25;
   // post_edit.JOIN_DUR (#120): giây chồng hình mặc định của từng kiểu nối; cut / lien không chồng
   const JOIN_DUR = { fade: XFADE, blur: 0.35, "fade-through": 0.5, flash: 0.4, "light-leak": 0.6, whip: 0.3, iris: 0.5, zoom: 0.5,
-    push: 0.4, slide: 0.45, wipe: 0.4, mask: 0.5, morph: 0.5, glitch: 0.3, spin: 0.5 }; // #141: 7 kiểu nối mới
+    push: 0.4, slide: 0.45, wipe: 0.4, mask: 0.5, morph: 0.5, glitch: 0.3, spin: 0.5, // #141: 7 kiểu nối mới
+    dissolve: 0.4, fadeblack: 0.5, slideleft: 0.4, smoothleft: 0.4, circleopen: 0.5 }; // #229: kiểu ffmpeg xfade (ghép nhanh)
   const overlap = (j) => (j && JOIN_DUR[j.type] != null ? (j.dur ?? JOIN_DUR[j.type]) : 0);
   const MIN_KEEP = 0.2; // post_edit.MIN_KEEP: clip sau khi cắt còn ít nhất chừng này giây
   const EPS = 1e-3;
@@ -407,10 +408,12 @@
   const EMPTY = { txt: "Kéo chữ từ thư viện vào đây", cap: "Kéo kiểu phụ đề vào đây, hoặc bấm Tạo phụ đề tự động", vid: "Kéo clip từ Nguồn vào đây", fx: "Kéo hiệu ứng vào đây", au: "Kéo nhạc hoặc hiệu ứng âm thanh vào đây", ov: "Kéo clip từ Nguồn vào đây để chồng hình" };
   const JOIN_ICON = { cut: "square-split-horizontal", fade: "blend", lien: "link", blur: "layers", "fade-through": "sun",
     "light-leak": "sparkles", flash: "zap", whip: "arrow-right", iris: "eye", zoom: "zoom-in",
-    push: "arrow-left-to-line", slide: "arrow-up-to-line", wipe: "columns-2", mask: "triangle-right", morph: "waves", glitch: "audio-waveform", spin: "rotate-cw" };
+    push: "arrow-left-to-line", slide: "arrow-up-to-line", wipe: "columns-2", mask: "triangle-right", morph: "waves", glitch: "audio-waveform", spin: "rotate-cw",
+    dissolve: "combine", fadeblack: "moon", slideleft: "arrow-left-right", smoothleft: "columns-2", circleopen: "maximize-2" };
   const JOIN_NAME = { cut: "Cắt thẳng", fade: "Mờ chéo", lien: "Nối liền", blur: "Mờ nhoè", "fade-through": "Mờ qua sáng",
     "light-leak": "Vệt sáng", flash: "Lóe sáng", whip: "Lia nhanh", iris: "Mở tròn", zoom: "Phóng qua",
-    push: "Đẩy ngang", slide: "Trượt lên", wipe: "Quét ngang", mask: "Mặt nạ chéo", morph: "Hoà biến hình", glitch: "Nhiễu nhẹ", spin: "Xoay nhẹ" };
+    push: "Đẩy ngang", slide: "Trượt lên", wipe: "Quét ngang", mask: "Mặt nạ chéo", morph: "Hoà biến hình", glitch: "Nhiễu nhẹ", spin: "Xoay nhẹ",
+    dissolve: "Tan điểm", fadeblack: "Mờ qua đen", slideleft: "Trượt ngang", smoothleft: "Lướt mượt", circleopen: "Mở vòng" };
   const POINTER = `<svg viewBox="0 0 24 24"><path d="M4.04 4.95a.75.75 0 0 1 .91-.91l15.2 5.6a.75.75 0 0 1-.02 1.42l-6.06 2.04a1 1 0 0 0-.63.63l-2.04 6.06a.75.75 0 0 1-1.42.02z" fill="var(--agent)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
   const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 

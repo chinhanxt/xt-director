@@ -31,6 +31,7 @@ import traceback
 import uuid
 from pathlib import Path
 from typing import Literal, Optional
+from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Header, HTTPException
@@ -46,13 +47,22 @@ SKILLS = AI.SKILLS_DIR / 'showcase'
 TEMPLATES = {'cam-may': 'Cầm máy che mặt', 'tao-dang': 'Tạo dáng từng góc'}
 PROPS = {'phone': 'Điện thoại', 'camera': 'Máy ảnh'}
 PROP_EN = {'phone': 'smartphone', 'camera': 'camera'}
-# đúng JoinType của Hậu kỳ, 0,3 s; #221: mặc định Ngẫu nhiên = mỗi chỗ nối một kiểu trong RANDOM_POOL
-JOINS = [{'id': 'random', 'name': 'Ngẫu nhiên', 'dur': 0.3}, {'id': 'fade', 'name': 'Hòa tan', 'dur': 0.3}, {'id': 'fade-through', 'name': 'Tối dần', 'dur': 0.3},
-         {'id': 'blur', 'name': 'Nhòe', 'dur': 0.3}, {'id': 'flash', 'name': 'Lóe sáng', 'dur': 0.3},
-         {'id': 'light-leak', 'name': 'Vệt sáng', 'dur': 0.3}, {'id': 'cut', 'name': 'Cắt thẳng', 'dur': None}]
+# đúng JoinType của Hậu kỳ, 0,3 s. #229: mặc định "Ngẫu nhiên (nhanh)" = mỗi chỗ nối một kiểu ffmpeg trong RANDOM_POOL
+# (ghép ~1 phút); "Ngẫu nhiên (nâng cao)" = RANDOM_HF_POOL, có kiểu HyperFrames (đẹp hơn, ghép ~10 phút)
+JOINS = [{'id': 'random', 'name': 'Ngẫu nhiên (nhanh)', 'dur': 0.3},
+         {'id': 'random-hf', 'name': 'Ngẫu nhiên (nâng cao)', 'dur': 0.3,
+          'hint': 'Đẹp hơn nhưng ghép lâu hơn, ~10 phút (cần HyperFrames)'},
+         {'id': 'fade', 'name': 'Hòa tan', 'dur': 0.3}, {'id': 'dissolve', 'name': 'Tan điểm', 'dur': 0.3},
+         {'id': 'fadeblack', 'name': 'Mờ qua đen', 'dur': 0.3}, {'id': 'slideleft', 'name': 'Trượt ngang', 'dur': 0.3},
+         {'id': 'smoothleft', 'name': 'Lướt mượt', 'dur': 0.3}, {'id': 'circleopen', 'name': 'Mở vòng', 'dur': 0.3},
+         {'id': 'fade-through', 'name': 'Tối dần', 'dur': 0.3}, {'id': 'blur', 'name': 'Nhòe', 'dur': 0.3},
+         {'id': 'flash', 'name': 'Lóe sáng', 'dur': 0.3}, {'id': 'light-leak', 'name': 'Vệt sáng', 'dur': 0.3},
+         {'id': 'cut', 'name': 'Cắt thẳng', 'dur': None}]
 JOIN_DUR = 0.3
-# kiểu mượt cho Ngẫu nhiên; mỗi kiểu đã render bản cuối thật (ffmpeg + HyperFrames) qua test ghép thật
-RANDOM_POOL = ('fade', 'blur', 'fade-through', 'flash', 'light-leak')
+# kiểu cho Ngẫu nhiên; mỗi kiểu đã render bản cuối thật qua test ghép thật (nhanh: chỉ ffmpeg xfade)
+RANDOM_POOL = ('fade', 'dissolve', 'fadeblack', 'slideleft', 'smoothleft', 'circleopen')
+RANDOM_HF_POOL = ('fade', 'blur', 'fade-through', 'flash', 'light-leak')
+POOLS = {'random': RANDOM_POOL, 'random-hf': RANDOM_HF_POOL}
 # #227: Muse mở mọi clip bằng ~1 s đứng yên đúng tư thế ảnh gốc → bỏ đầu mỗi clip bằng clip.trim của Hậu kỳ (không
 # mã hoá lại), chỗ nối hòa tan che vết cắt. Clip 1 chỉ bỏ 0,8 s để còn thấy bước / động tác đầu; clip nào cũng giữ lại
 # ít nhất TRIM_KEEP giây (clip quá ngắn thì bỏ ít hơn hoặc không bỏ).
@@ -92,6 +102,8 @@ PER_ACCOUNT = 2
 REFUSED_HINT = 'Chỉnh ảnh gốc (vd đổi trang phục kín hơn) rồi bấm Thử lại'
 LIMIT_HINT = 'Muse đang giới hạn lượt, thử lại sau ít phút'
 ID = re.compile(r'^[0-9a-f]{10}$')
+CLEANED = 'Đã dọn clip của job này (chỉ giữ video), tạo job mới để làm lại'
+DONE_LOG = re.compile(r'^Clip \d+ xong: (.+)$')
 IMAGE_EXT = IG.IMAGE_EXT
 
 
@@ -136,7 +148,8 @@ class BackgroundIn(BaseModel):
 
 TemplateId = Literal['cam-may', 'tao-dang']
 PropId = Literal['phone', 'camera']
-JoinId = Literal['random', 'fade', 'fade-through', 'blur', 'flash', 'light-leak', 'cut']
+JoinId = Literal['random', 'random-hf', 'fade', 'dissolve', 'fadeblack', 'slideleft', 'smoothleft', 'circleopen',
+                 'fade-through', 'blur', 'flash', 'light-leak', 'cut']
 EngineId = Literal['agy', 'muse', 'aidancing', 'codex']
 Total = Field(None, ge=LIMITS['total']['min'], le=LIMITS['total']['max'])
 ClipSec = Field(None, ge=LIMITS['clip_sec']['min'], le=LIMITS['clip_sec']['max'])
@@ -546,13 +559,13 @@ def head_trim(index: int, dur: float) -> float:
 
 
 def join_types(join: str, n: int, rnd: random.Random | None = None) -> list[str]:
-    """Kiểu từng chỗ nối. "random": mỗi chỗ một kiểu trong RANDOM_POOL, khác chỗ liền trước (#221)."""
-    if join != 'random':
+    """Kiểu từng chỗ nối. "random" / "random-hf": mỗi chỗ một kiểu trong POOLS[join], khác chỗ liền trước (#221)."""
+    if join not in POOLS:
         return [join] * n
     rnd = rnd or random
     out: list[str] = []
     for _ in range(n):
-        out.append(rnd.choice([t for t in RANDOM_POOL if not out or t != out[-1]]))
+        out.append(rnd.choice([t for t in POOLS[join] if not out or t != out[-1]]))
     return out
 
 
@@ -983,7 +996,7 @@ def create_router(data: Path, edits) -> APIRouter:
         a = job['assemble']
         if a.get('edit_id') or a.get('file'):  # lần ghép trước giữ lại, bản dựng + file cũ không xoá
             a.setdefault('history', []).append({k: a.get(k) for k in ('edit_id', 'render_job', 'file', 'url', 'export',
-                                                                       'finished')})
+                                                                       'finished', 'clips')})
         a.update(status='editing', clips=clip_files(job), edit_id=None, render_job=None, file=None, url=None,
                  export=None, error=None, progress=0)
         save(job, 'Đủ clip, đang ghép trong Hậu kỳ')
@@ -1295,6 +1308,8 @@ def create_router(data: Path, edits) -> APIRouter:
         """Tạo clip: không có k = mọi clip chưa xong (Tạo tất cả, cũng là bước duyệt Q5); có k = Tạo / Thử lại clip k."""
         job = get(jid)
         k = body.k if body else None
+        if job.get('cleaned'):
+            raise HTTPException(409, CLEANED)
         if not job['master'].get('path') or job['master']['status'] not in ('done', 'skipped'):
             raise HTTPException(422, 'Chưa có ảnh gốc')
         if k is not None:
@@ -1308,6 +1323,8 @@ def create_router(data: Path, edits) -> APIRouter:
         if missing := [c['k'] for c in todo if not c['prompt'].strip()]:
             raise HTTPException(422, f"Clip {', '.join(map(str, missing))} chưa có prompt")
         for c in todo:
+            if c.get('file'):  # #229: file lần thử trước vẫn trong Thư viện, Dọn clip xoá cả
+                c['old_files'] = [*c.get('old_files', []), c['file']]
             c.update(status='queued', muse_job=None, account=None, width=None, height=None, md5=None, error_detail=None,
                      error_kind=None,
                      file=None, url=None, error=None, progress=0, progress_text='',
@@ -1320,12 +1337,71 @@ def create_router(data: Path, edits) -> APIRouter:
     @router.post('/jobs/{jid}/assemble')
     async def assemble_again(jid: str):
         job = get(jid)
+        if job.get('cleaned'):
+            raise HTTPException(409, CLEANED)
         if not all(c['status'] == 'done' and c.get('file') for c in job['clips']):
             raise HTTPException(422, 'Chưa đủ clip để ghép')
         if job['assemble']['status'] in ('editing', 'waiting', 'rendering'):
             raise HTTPException(409, 'Đang ghép')
         kick(jid, force=True)
         return {'job': job}
+
+    def clip_names(job: dict, media: Path) -> set[str]:
+        """Mọi file clip của job trong Thư viện (mọi lần thử): clip hiện tại, old_files, các lần ghép, nhật ký
+        "Clip k xong: …" (job cũ chưa có old_files), file khoe-do-<id>-c* (Muse đặt tên theo ảnh gửi đi)."""
+        a = job['assemble']
+        names = {c.get('file') for c in job['clips']} | {f for c in job['clips'] for f in c.get('old_files') or []}
+        names |= set(a.get('clips') or []) | {f for h in a.get('history') or [] for f in h.get('clips') or []}
+        names |= {m[1].strip() for x in job.get('log') or [] if (m := DONE_LOG.match(str(x.get('text') or '')))}
+        if media.is_dir():
+            names |= {p.name for p in media.glob(f"khoe-do-{job['id']}-c*") if p.is_file()}
+        return {n for n in names if n and isinstance(n, str) and n == Path(n).name and n != a.get('file')}
+
+    @router.post('/jobs/{jid}/cleanup')
+    async def cleanup(jid: str):
+        """#229 Dọn clip, chỉ giữ video: xoá mọi file clip (mọi lần thử) và video ghép cũ khỏi Thư viện qua Node
+        DELETE /admin/media/<tên> (Node bỏ luôn biên nhận Xuất cùng sha256), xoá bản dựng Hậu kỳ của job (bản hiện tại
+        giữ đúng bản Xuất cho Đăng bài), xoá bản câm silent/; giữ video hoàn chỉnh + ảnh gốc + prompt. File đã mất: bỏ
+        qua. Gọi lại được (idempotent)."""
+        job = get(jid)
+        a = job['assemble']
+        if a.get('status') != 'done' or not a.get('file'):
+            raise HTTPException(422, 'Chưa có video hoàn chỉnh, chưa dọn được')
+        task = pumps.get(jid)
+        if (task is not None and not task.done()) or any(c['status'] in ('queued', 'running') for c in job['clips']):
+            raise HTTPException(409, 'Job đang chạy, chờ xong rồi dọn')
+        try:
+            media = await media_dir()
+        except (httpx.HTTPError, ValueError, RuntimeError) as exc:
+            raise HTTPException(502, f'Không gọi được Node ở {IG.MUSE_URL}: {exc}')
+        clips_ = clip_names(job, media)
+        finals = {h.get('file') for h in a.get('history') or []} - {None, '', a['file']}
+        deleted, missing, failed = [], [], []
+        async with node() as c:
+            for name in sorted(clips_) + sorted(f for f in finals if f == Path(f).name):
+                try:
+                    r = await c.delete(f'/admin/media/{quote(name)}')
+                except httpx.HTTPError as exc:
+                    failed.append(f'{name} ({exc})')
+                    continue
+                (deleted if r.status_code == 200 else missing if r.status_code == 404 else failed).append(
+                    name if r.status_code in (200, 404) else f'{name} (HTTP {r.status_code})')
+        if failed:
+            raise HTTPException(502, 'Chưa xoá được: ' + ', '.join(failed[:5]))
+        for h in a.get('history') or []:
+            if h.get('edit_id'):
+                await asyncio.to_thread(edits.delete_edit, h['edit_id'], jid)
+        if a.get('edit_id'):
+            await asyncio.to_thread(edits.delete_edit, a['edit_id'], jid, a.get('render_job'))
+        shutil.rmtree(folder(jid) / 'silent', ignore_errors=True)
+        for cl in job['clips']:
+            cl.pop('old_files', None)
+            cl.update(file=None, url=None, cleaned=True)
+        a.update(edit_id=None, render_job=None, clips=None, history=[])
+        job.update(cleaned=True, cleaned_at=time.time())
+        save(job, f"Đã dọn {len(deleted)} file clip / video cũ, chỉ giữ video {a['file']}"
+             + (f" ({len(missing)} file đã không còn)" if missing else ''))
+        return {'job': job, 'deleted': deleted, 'missing': missing}
 
     @router.delete('/jobs/{jid}')
     async def delete(jid: str):

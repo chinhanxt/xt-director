@@ -43,7 +43,12 @@ function fakeFlowfit(dir) {
       { id: "tuong-kem", name: "Tường trơn màu kem", prompt: "cream wall" },
       { id: "ref", name: "Ảnh nền tham chiếu…" },
     ],
-    joins: ["random", "fade", "fade-through", "blur", "flash", "light-leak", "cut"].map((id) => ({ id, name: { random: "Ngẫu nhiên", fade: "Hòa tan", "fade-through": "Tối dần", blur: "Nhòe", flash: "Lóe sáng", "light-leak": "Vệt sáng", cut: "Cắt thẳng" }[id] })),
+    // #229: Ngẫu nhiên (nhanh) mặc định, Ngẫu nhiên (nâng cao) có gợi ý, rồi các kiểu cố định
+    joins: [
+      { id: "random", name: "Ngẫu nhiên (nhanh)", dur: 0.3 },
+      { id: "random-hf", name: "Ngẫu nhiên (nâng cao)", dur: 0.3, hint: "Đẹp hơn nhưng ghép lâu hơn, ~10 phút (cần HyperFrames)" },
+      ...["fade", "dissolve", "fadeblack", "slideleft", "smoothleft", "circleopen", "fade-through", "blur", "flash", "light-leak", "cut"].map((id) => ({ id, name: { fade: "Hòa tan", dissolve: "Tan điểm", fadeblack: "Mờ qua đen", slideleft: "Trượt ngang", smoothleft: "Lướt mượt", circleopen: "Mở vòng", "fade-through": "Tối dần", blur: "Nhòe", flash: "Lóe sáng", "light-leak": "Vệt sáng", cut: "Cắt thẳng" }[id] })),
+    ],
     limits: { clip_min: 5, clip_max: 10, clips_min: 2, clips_max: 8 },
     extra_field_ui_must_ignore: { x: 1 },
   };
@@ -155,6 +160,14 @@ function fakeFlowfit(dir) {
       if (ck && req.method === "PUT") return (j.clips.find((c) => c.k === Number(ck[1])).prompt = body.prompt), send(200, j);
       if (tail === "/clips" && req.method === "POST") return runClips(j, body.k), send(200, j);
       if (tail === "/assemble") return send(200, j);
+      if (tail === "/cleanup" && req.method === "POST") {
+        // #229 như FlowFit thật: bỏ file clip, bản dựng; giữ video cuối + ảnh gốc + prompt
+        j.clips.forEach((c) => Object.assign(c, { file: null, url: null, cleaned: true }));
+        Object.assign(j.assemble, { edit_id: null, history: [] });
+        Object.assign(j, { cleaned: true, cleaned_at: Date.now() / 1000 });
+        push(j);
+        return send(200, { job: j, deleted: ["a.mp4"], missing: [] });
+      }
       send(404, { detail: "Not Found" });
     });
   });
@@ -218,6 +231,7 @@ async function main() {
   };
   const server = new MuseServer({ rootDir: ROOT, dataDir, port: 0, engine, store });
   const fake = await fakeFlowfit(fixDir);
+  fs.copyFileSync(path.join(fixDir, "clip.mp4"), path.join(store.mediaDir, "khoe-do-20261031.mp4")); // video cuối có thật trong Thư viện (#229: file mất thì UI báo)
   server.flowfit = { status: () => ({ running: true, port: fake.port }), start: async () => true, stop: async () => {} };
   const baseUrl = await server.start();
   const cdpPort = await freePort();
@@ -334,8 +348,16 @@ async function main() {
       assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scSecChips .sc-chip')].map(b=>b.textContent + (b.classList.contains('is-active')?'*':''))`), ["5s", "6s*", "8s"]);
       assert.strictEqual(await text("#scClipN"), "→ 3 clip");
       assert.strictEqual(await ev(`return document.querySelector('#scBg').value`), "keep");
-      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scJoin option')].map(o=>o.textContent)`), ["Ngẫu nhiên", "Hòa tan", "Tối dần", "Nhòe", "Lóe sáng", "Vệt sáng", "Cắt thẳng"]);
-      assert.strictEqual(await ev(`return document.querySelector('#scJoin').value`), "random", "#221: mặc định Ngẫu nhiên");
+      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scJoin option')].map(o=>o.textContent)`), ["Ngẫu nhiên (nhanh)", "Ngẫu nhiên (nâng cao)", "Hòa tan", "Tan điểm", "Mờ qua đen", "Trượt ngang", "Lướt mượt", "Mở vòng", "Tối dần", "Nhòe", "Lóe sáng", "Vệt sáng", "Cắt thẳng"]);
+      assert.strictEqual(await ev(`return document.querySelector('#scJoin').value`), "random", "#229: mặc định Ngẫu nhiên (nhanh)");
+      assert.strictEqual(await visible("#scJoinHint"), false, "nhanh: không gợi ý");
+      // #229: chọn Ngẫu nhiên (nâng cao) thì hiện gợi ý ghép lâu hơn, rồi về nhanh
+      await ev(`const s=document.querySelector('#scJoin'); s.value='random-hf'; s.dispatchEvent(new Event('change',{bubbles:true}))`);
+      assert.ok(await visible("#scJoinHint"));
+      assert.ok((await text("#scJoinHint")).includes("đẹp hơn nhưng ghép lâu hơn, ~10 phút".replace(/^./, "Đ")));
+      await shot("03b-chuyen-canh-nang-cao.png");
+      await ev(`const s=document.querySelector('#scJoin'); s.value='random'; s.dispatchEvent(new Event('change',{bubbles:true}))`);
+      assert.strictEqual(await visible("#scJoinHint"), false);
       assert.strictEqual(await ev(`return document.querySelectorAll('#scClips .showcase-clip').length`), 3);
       // chip thời lượng: 30s / 8s → 4 clip, rồi về 18s / 6s
       await click('[data-sc-total="30"]');
@@ -493,6 +515,7 @@ async function main() {
       assert.ok(await visible("#scNextPost"));
       assert.strictEqual(await ev(`return document.querySelector('#scNextPost').disabled`), false);
       assert.ok(await visible("#scNextNew"));
+      assert.ok(await visible("#scNextClean"), "#229: Dọn clip, chỉ giữ video");
       assert.ok(await visible("#scReassemble"), "nút phụ Ghép lại");
       assert.ok((await text("#scFinalStatus")).includes("Đã lưu vào Thư viện"));
       assert.deepStrictEqual(await steps(), { setup: "xong", master: "xong", motion: "xong", video: "xong*" });
@@ -540,6 +563,50 @@ async function main() {
       await click(`#scHistory [data-sc-job="${jobId}"]`);
       await waitFor(`window.ShowcaseView.state.job?.id===${JSON.stringify(jobId)} && document.querySelectorAll('#scClips video').length===3`);
       assert.strictEqual(await ev(`return document.querySelector('#scHistWrap').classList.contains('open')`), false, "chọn job thì đóng ô Lịch sử");
+    });
+
+    await check("#229: Dọn clip, chỉ giữ video: hỏi lại, rồi thẻ clip Đã dọn, video giữ nguyên, Thử lại / Ghép lại / Hậu kỳ tắt", async () => {
+      const id = "sc-clean";
+      const files = [1, 2, 3].map((k) => `/files/showcase/${id}/clip-${k}.mp4`);
+      fake.jobs.set(id, { id, created: Date.now() / 1000, template: "cam-may", prop: "phone", inputs: { dressed: "/files/uploads/u1.png" }, background: { id: "keep" }, total: 18, clip_sec: 6, join: "random",
+        check: { ok: true, reason: "ok" }, master: { status: "done", path: "/files/uploads/u1.png" }, log: [],
+        clips: files.map((f, i) => ({ k: i + 1, title: `Clip ${i + 1}`, prompt: `prompt ${i + 1}`, status: "done", file: f, tries: 1 })),
+        assemble: { status: "done", edit_id: "ed9", file: "khoe-do-20261031.mp4", history: [] } });
+      await ev(`window.ShowcaseView.openJob('${id}')`);
+      await waitFor(`document.querySelector('#scPrimary').textContent === 'Xem video' && document.querySelectorAll('#scClips video').length===3`);
+      assert.ok(await visible("#scNextClean"));
+      await ev(`window.__conf = []; window.confirm = (m) => (window.__conf.push(m), window.__confOk)`);
+      const before = fake.calls.length;
+      await ev(`window.__confOk = false`);
+      await click("#scNextClean");
+      await sleep(300);
+      assert.ok(!fake.calls.slice(before).some((c) => /\/cleanup$/.test(c.url)), "bấm Hủy: không dọn");
+      const msg = await ev(`return window.__conf[0]`);
+      assert.ok(msg.includes("Xóa 3 clip") && msg.includes("khoe-do-20261031.mp4") && msg.includes("Không hoàn tác"), msg);
+      await ev(`window.__confOk = true`);
+      await click("#scNextClean");
+      await waitCall(/\/jobs\/sc-clean\/cleanup$/, "POST");
+      await waitFor(`window.ShowcaseView.state.job.cleaned === true && document.querySelectorAll('#scClips video').length===0`);
+      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scClips [data-st]')].map(s=>s.textContent)`), ["Đã dọn", "Đã dọn", "Đã dọn"]);
+      assert.strictEqual(await ev(`return document.querySelector('#scFinalBox video').getAttribute('src')`), "/v1/media/khoe-do-20261031.mp4");
+      assert.strictEqual(await visible("#scNextClean"), false);
+      assert.strictEqual(await visible("#scNextPost"), false, "bản dựng đã xoá: ẩn Mở trong Hậu kỳ");
+      assert.strictEqual(await visible("#scOpenPost"), false);
+      assert.strictEqual(await visible("#scReassemble"), false);
+      assert.ok(await ev(`return [...document.querySelectorAll('#scClips [data-sc-clip]')].every(b=>b.disabled && b.title.includes('Đã dọn clip'))`));
+      assert.ok((await why()).includes("Đã dọn clip"));
+      await shot("12b-da-don-clip.png", true);
+      // job cũ chinhan dọn tay (file clip không còn trong Thư viện): thẻ báo Không còn file, không khung phát hỏng
+      const id2 = "sc-gone";
+      fake.jobs.set(id2, { ...fake.jobs.get(id), id: id2, cleaned: false,
+        clips: [1, 2, 3].map((k) => ({ k, title: `Clip ${k}`, prompt: `prompt ${k}`, status: "done", file: `khoe-do-gone-c${k}-t1.mp4`, tries: 1 })),
+        assemble: { status: "done", edit_id: "ed8", file: "khoe-do-20261031.mp4", history: [] } });
+      await ev(`window.ShowcaseView.openJob('${id2}')`);
+      await waitFor(`[...document.querySelectorAll('#scClips .showcase-frame')].filter(f=>f.textContent.includes('Không còn file video')).length===3`, 8000);
+      assert.strictEqual(await ev(`return document.querySelectorAll('#scClips video').length`), 0);
+      assert.ok(await visible("#scNextClean"), "vẫn dọn được job đã mất file");
+      await ev(`window.ShowcaseView.openJob('${jobId}')`);
+      await waitFor(`window.ShowcaseView.state.job?.id===${JSON.stringify(jobId)} && document.querySelectorAll('#scClips video').length===3`);
     });
 
     await check("#222: Muse từ chối (đỏ) / giới hạn lượt (vàng) / lỗi tải hiện nguyên văn; nút chính tạo lại clip chưa xong", async () => {
