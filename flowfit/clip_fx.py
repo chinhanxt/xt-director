@@ -25,7 +25,7 @@ def active(c) -> bool:
 
 
 def tmap(c, x: float) -> float:
-    """Mốc x trên file gốc → mốc trên file phái sinh (đoạn chậm dài ra 1/rate, dừng hình chèn dur giây tại t)."""
+    """Mốc x trên file gốc → mốc trên file phái sinh (đoạn đổi tốc độ dài 1/rate lần, dừng hình chèn dur giây tại t)."""
     y = x
     s = getattr(c, 'speed', None)
     if s:
@@ -158,7 +158,7 @@ def command(c, src: Path, dst: Path) -> list[str]:
     bounds = [0.0, *cuts, total]
     fc = [f'[0:v]{",".join(look_filters(c, w, h))}[vl]']
     n = len(bounds) - 1
-    if n == 1 and not f:
+    if n == 1 and not f and not (s and s.rate != 1):  # #221: đổi tốc độ cả file (t0 = 0, t1 = hết) cũng đi nhánh dưới
         fc.append(f'[vl]fps={fps},format=yuv420p[vout]')
         if has_a:
             fc.append('[0:a]aresample=48000[aout]')

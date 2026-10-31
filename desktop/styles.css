@@ -2059,6 +2059,11 @@ details.card.dx.log > .dx-body { flex: 1; min-height: 0; overflow-y: auto; paddi
 .showcase-clip-status { font-size: 12px; }
 .showcase-clip-status.ok { color: var(--ok-ink); }
 .showcase-clip-status.bad { color: var(--danger); }
+.showcase-clip-status.refused, .showcase-clip-status.limit { display: flex; gap: 6px; align-items: flex-start; padding: 6px 8px; border-radius: 8px; line-height: 1.4; }
+.showcase-clip-status.refused { background: var(--danger-bg); color: var(--danger); }
+.showcase-clip-status.limit { background: var(--warn-bg); color: var(--ink); }
+.showcase-clip-status.limit svg.lucide { color: var(--warn); }
+.showcase-clip-status.refused svg.lucide, .showcase-clip-status.limit svg.lucide { flex: none; margin-top: 1px; }
 .showcase-clip-acts { display: flex; gap: 4px; flex-wrap: wrap; }
 .showcase-clip-acts .btn { flex: 1; padding: 0 6px; min-width: 0; }
 @media (max-width: 1400px) { .showcase-clips { grid-template-columns: repeat(3, minmax(0, 1fr)); } .showcase-top { grid-template-columns: 1fr; } }

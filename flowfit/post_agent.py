@@ -75,7 +75,7 @@ OPS_SPEC = """Thao tác hợp lệ (schema thật của server, mốc giờ tín
 - {"op": "clip.reframe", "index": i, "scale": 1.0..1.15, "x": 0..1, "y": 0..1}  (đổi cỡ tĩnh cả clip, x/y = tâm; không phải zoom)
 - {"op": "clip.crop", "index": i, "left": 0..0.25, "right": ..., "top": ..., "bottom": ...}  (che mép có vật lạ)
 - {"op": "clip.grade", "index": i, "exposure": -1..1, "wb": -1..1, "tint": -1..1, "contrast": -0.5..0.5, "saturation": -1..1, "preset": "" | "natural-portrait" | "product-polish"}
-- {"op": "clip.speed", "index": i, "t0": s, "t1": s, "rate": 0.6..1, "audio": "mute" | "keep"}  (một đoạn chậm, mốc file gốc)
+- {"op": "clip.speed", "index": i, "t0": s, "t1": s, "rate": 0.6..1.5, "audio": "mute" | "keep"}  (một đoạn chậm / nhanh, mốc file gốc)
 - {"op": "clip.freeze", "index": i, "t": s, "dur": 0.2..3}  (dừng hình, mốc file gốc) · {"op": "clip.deflicker", "index": i}
 - {"op": "clip.audio_offset", "index": i, "lead": s}  (J-cut) / "lag": s (L-cut), 0..1.5
 - {"op": "broll.add", "t0": s, "t1": s, "src": "<file>", "in": s}  (hình phủ, giữ tiếng clip chính) · {"op": "broll.remove", "index": i}

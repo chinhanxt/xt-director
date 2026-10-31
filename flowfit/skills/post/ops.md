@@ -76,7 +76,7 @@ Hình và thời gian trên một clip (#92; xem trước và bản xuất cùng
 - `clip.reframe`: đổi cỡ tĩnh cả clip, `scale` 1,0–1,15; `x`, `y` = tâm khung mới (tỉ lệ 0–1 của khung gốc, 0,5 = giữa). `scale` 1 + tâm giữa = bỏ. Không phải zoom: không chạy, không nhịp.
 - `clip.crop`: cắt mép (tỉ lệ 0–0,25 mỗi cạnh) rồi phủ lại đủ khung 9:16; mọi cạnh 0 = bỏ.
 - `clip.grade`: độ lệch quanh 0 — `exposure` (stop, −1..1), `wb` (> 0 ấm), `tint` (> 0 hồng), `contrast` (−0,5..0,5), `saturation` (−1..1); `preset` `natural-portrait` (da) | `product-polish` (sản phẩm) | `""`. Mọi trường 0 + không preset = bỏ.
-- `clip.speed`: một đoạn chậm mỗi clip, `rate` 0,6–1,0 (1 = bỏ); đoạn dài ra `1/rate` lần; `audio` `mute` (mặc định) hoặc `keep` (giữ cao độ). Mốc text/fx phía sau tính lại theo timeline mới.
+- `clip.speed`: một đoạn đổi tốc độ mỗi clip, `rate` 0,6–1,5 (< 1 chậm, > 1 nhanh, 1 = bỏ); đoạn dài `1/rate` lần; `audio` `mute` (mặc định) hoặc `keep` (giữ cao độ). Mốc text/fx phía sau tính lại theo timeline mới.
 - `clip.freeze`: dừng khung tại `t` (trong đoạn in–out) thêm `dur` giây 0,2–3 (0 = bỏ), tiếng im; phần sau lùi `dur` giây.
 - `clip.deflicker`: khử nháy sáng; `"on": false` = bỏ.
 - `clip.audio_offset`: J/L-cut theo clip, ghi vào `joins` — `lead` (J-cut, tiếng clip `index` vào trước hình, chỗ nối `index−1`), `lag` (L-cut, tiếng clip `index` kéo sang clip sau, chỗ nối `index`). Giống `join.set` `audio_lead` / `audio_lag` nhưng không đổi kiểu nối hình.

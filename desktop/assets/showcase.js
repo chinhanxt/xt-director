@@ -18,6 +18,7 @@
       { id: "ref", name: "Ảnh nền tham chiếu…" },
     ],
     joins: [
+      { id: "random", name: "Ngẫu nhiên" },
       { id: "fade", name: "Hòa tan" },
       { id: "fade-through", name: "Tối dần" },
       { id: "blur", name: "Nhòe" },
@@ -31,7 +32,7 @@
       { id: "aidancing", name: "AIDancing" },
       { id: "codex", name: "Codex" },
     ],
-    limits: { clip_min: 5, clip_max: 10, clips_min: 2, clips_max: 8, total: 40, clip_sec: 8, total_min: 10, total_max: 80 },
+    limits: { clip_min: 5, clip_max: 10, clips_min: 2, clips_max: 8, total: 18, clip_sec: 6, total_min: 10, total_max: 40 },
   };
 
   // danh sách từ /options: chuỗi hoặc {id|k|value, name|label|nm}; thiếu thì dùng mặc định
@@ -86,6 +87,7 @@
   const API = "/flowfit/api/showcase";
   const JOB_KEY = "embong_showcase_job";
   const SET_KEY = "embong_showcase_settings";
+  const SET_V = 2; // #221: mặc định mới 18 s / 6 s / Ngẫu nhiên, bỏ thời lượng + chuyển cảnh đã lưu theo bản cũ
   const $ = (sel) => document.querySelector(sel);
   const ic = (name, cls) => `<i data-lucide="${name}"${cls ? ` class="${cls}"` : ""}></i>`;
   const esc = (s) =>
@@ -96,7 +98,9 @@
 
   const saved = (() => {
     try {
-      return JSON.parse(localStorage.getItem(SET_KEY) || "{}") || {};
+      const s = JSON.parse(localStorage.getItem(SET_KEY) || "{}") || {};
+      if (s.v !== SET_V) for (const k of ["total", "clipSec", "join"]) delete s[k];
+      return s;
     } catch {
       return {};
     }
@@ -116,7 +120,7 @@
       bgRef: "",
       total: Number(saved.total) || DEFAULTS.limits.total,
       clipSec: Number(saved.clipSec) || DEFAULTS.limits.clip_sec,
-      join: saved.join || "fade",
+      join: saved.join || "random",
       engine: saved.engine || "agy",
     },
     history: [],
@@ -136,7 +140,7 @@
   const saveSet = () => {
     const { bgRef, ...rest } = st.set;
     void bgRef;
-    localStorage.setItem(SET_KEY, JSON.stringify(rest));
+    localStorage.setItem(SET_KEY, JSON.stringify({ ...rest, v: SET_V }));
   };
 
   async function api(url, opts = {}) {
@@ -559,7 +563,12 @@
     }
     if (s === "queued") return { cls: "run", icon: "clock", text: "Đang xếp hàng" };
     if (s === "done") return { cls: "ok", icon: "circle-check", text: "Xong" };
-    if (s === "error") return { cls: "bad", icon: "circle-alert", text: `Lỗi: ${c.error || "không rõ"}` };
+    if (s === "error") {
+      // #222: Muse từ chối / giới hạn lượt: nguyên văn câu Muse + cách xử lý (server ghép sẵn), không thêm "Lỗi:"
+      if (c.error_kind === "refused") return { cls: "bad refused", icon: "circle-x", text: c.error || "Muse từ chối" };
+      if (c.error_kind === "limit") return { cls: "bad limit", icon: "timer", text: c.error || "Muse đang giới hạn lượt" };
+      return { cls: "bad", icon: "circle-alert", text: `Lỗi: ${c.error || "không rõ"}` };
+    }
     return { cls: "", icon: "clock", text: c?.prompt ? "Chờ" : "Chưa có prompt" };
   }
 
@@ -801,6 +810,7 @@
     if (!st.opts.engines.some((b) => b.id === st.set.engine)) st.set.engine = st.opts.engines[0].id;
     const lim = st.opts.limits;
     st.set.clipSec = Math.min(lim.clip_max, Math.max(lim.clip_min, st.set.clipSec));
+    st.set.total = Math.min(lim.total_max, Math.max(lim.total_min, st.set.total));
     paintSettings();
     paint();
   }
@@ -866,7 +876,7 @@
     });
     $("#scTotal").addEventListener("change", (e) => {
       const lim = st.opts.limits;
-      st.set.total = Math.min(Number(lim.total_max) || 80, Math.max(Number(lim.total_min) || 10, Math.round(Number(e.target.value) || lim.total)));
+      st.set.total = Math.min(Number(lim.total_max) || 40, Math.max(Number(lim.total_min) || 10, Math.round(Number(e.target.value) || lim.total)));
       e.target.value = st.set.total;
       changed();
     });

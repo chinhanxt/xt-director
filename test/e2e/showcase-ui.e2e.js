@@ -41,7 +41,7 @@ function fakeFlowfit(dir) {
       { id: "tuong-kem", name: "Tường trơn màu kem", prompt: "cream wall" },
       { id: "ref", name: "Ảnh nền tham chiếu…" },
     ],
-    joins: ["fade", "fade-through", "blur", "flash", "light-leak", "cut"].map((id) => ({ id, name: { fade: "Hòa tan", "fade-through": "Tối dần", blur: "Nhòe", flash: "Lóe sáng", "light-leak": "Vệt sáng", cut: "Cắt thẳng" }[id] })),
+    joins: ["random", "fade", "fade-through", "blur", "flash", "light-leak", "cut"].map((id) => ({ id, name: { random: "Ngẫu nhiên", fade: "Hòa tan", "fade-through": "Tối dần", blur: "Nhòe", flash: "Lóe sáng", "light-leak": "Vệt sáng", cut: "Cắt thẳng" }[id] })),
     limits: { clip_min: 5, clip_max: 10, clips_min: 2, clips_max: 8 },
     extra_field_ui_must_ignore: { x: 1 },
   };
@@ -101,7 +101,7 @@ function fakeFlowfit(dir) {
       if (url === "/api/showcase/jobs" && req.method === "GET") return send(200, { jobs: [...jobs.values()].reverse() });
       if (url === "/api/showcase/jobs" && req.method === "POST") {
         const id = `sc${++seq}`;
-        const j = { id, created: Date.now() / 1000, template: "cam-may", prop: "phone", inputs: {}, background: { id: "keep" }, total: 40, clip_sec: 8, join: "fade",
+        const j = { id, created: Date.now() / 1000, template: "cam-may", prop: "phone", inputs: {}, background: { id: "keep" }, total: 18, clip_sec: 6, join: "random",
           check: null, master: { status: "idle" }, clips: [], assemble: { status: "idle" }, log: [], unknown_future_field: [1, 2] };
         apply(j, body);
         jobs.set(id, j);
@@ -147,7 +147,7 @@ function fakeFlowfit(dir) {
       send(404, { detail: "Not Found" });
     });
   });
-  return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, port: srv.address().port, calls, jobs, streams })));
+  return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, port: srv.address().port, calls, jobs, streams, push })));
 }
 
 async function freePort() {
@@ -289,11 +289,14 @@ async function main() {
       assert.ok(await visible("#showcaseView"));
       for (const sel of ["#batchTable", "#bulkSetupDrawer", "#dirStoryboard", "#btnRunSelectedBatch"]) assert.strictEqual(await visible(sel), false, `${sel} phải ẩn`);
       assert.strictEqual(await ev(`return document.querySelector('#scBg').value`), "keep");
-      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scJoin option')].map(o=>o.textContent)`), ["Hòa tan", "Tối dần", "Nhòe", "Lóe sáng", "Vệt sáng", "Cắt thẳng"]);
+      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scJoin option')].map(o=>o.textContent)`), ["Ngẫu nhiên", "Hòa tan", "Tối dần", "Nhòe", "Lóe sáng", "Vệt sáng", "Cắt thẳng"]);
+      assert.strictEqual(await ev(`return document.querySelector('#scJoin').value`), "random", "#221: mặc định Ngẫu nhiên");
+      assert.strictEqual(await ev(`return document.querySelector('#scTotal').value`), "18");
+      assert.strictEqual(await ev(`return document.querySelector('#scTotal').max`), "40");
       assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scEngine option')].map(o=>o.textContent)`), ["AGY", "Muse", "AIDancing", "Codex"]);
-      assert.strictEqual(await ev(`return document.querySelector('#scClipSec').value`), "8");
-      assert.strictEqual(await text("#scClipN"), "→ 5 clip");
-      assert.strictEqual(await ev(`return document.querySelectorAll('#scClips .showcase-clip').length`), 5);
+      assert.strictEqual(await ev(`return document.querySelector('#scClipSec').value`), "6");
+      assert.strictEqual(await text("#scClipN"), "→ 3 clip");
+      assert.strictEqual(await ev(`return document.querySelectorAll('#scClips .showcase-clip').length`), 3);
       assert.ok(await visible("#scPropField"), "Đạo cụ hiện ở mẫu Cầm máy che mặt");
       assert.ok(await ev(`return document.querySelector('#scRunAll').disabled`));
       assert.ok((await text("#scRunWhy")).includes("Cần ảnh gốc"));
@@ -330,8 +333,9 @@ async function main() {
       assert.strictEqual(create.body.template, "cam-may");
       assert.strictEqual(create.body.prop, "phone");
       assert.deepStrictEqual(create.body.background, { id: "keep" });
-      assert.strictEqual(create.body.clip_sec, 8);
-      assert.strictEqual(create.body.join, "fade");
+      assert.strictEqual(create.body.clip_sec, 6);
+      assert.strictEqual(create.body.total, 18);
+      assert.strictEqual(create.body.join, "random");
       jobId = await ev(`return window.ShowcaseView.state.job.id`);
       assert.strictEqual(await ev(`return localStorage.getItem('embong_showcase_job')`), jobId);
       await shot("05-anh-vao-chua-khop.png");
@@ -373,10 +377,10 @@ async function main() {
       assert.strictEqual(await ev(`return document.querySelector('#scMotion').disabled`), false);
     });
 
-    await check("Phân tích chuyển động: 5 prompt vào 5 thẻ clip, Tạo tất cả mở khóa", async () => {
+    await check("Phân tích chuyển động: 3 prompt vào 3 thẻ clip, Tạo tất cả mở khóa", async () => {
       await click("#scMotion");
-      await waitFor(`[...document.querySelectorAll('#scClips textarea')].filter(t=>t.value.includes('Ending Pose')).length===5`);
-      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scClips [data-lbl]')].map(b=>b.textContent)`), ["Clip 01 · 8s", "Clip 02 · 8s", "Clip 03 · 8s", "Clip 04 · 8s", "Clip 05 · 8s"]);
+      await waitFor(`[...document.querySelectorAll('#scClips textarea')].filter(t=>t.value.includes('Ending Pose')).length===3`);
+      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scClips [data-lbl]')].map(b=>b.textContent)`), ["Clip 01 · 6s", "Clip 02 · 6s", "Clip 03 · 6s"]);
       await waitFor(`!document.querySelector('#scRunAll').disabled`);
       await shot("07-da-phan-tich.png", true);
     });
@@ -400,7 +404,7 @@ async function main() {
       await waitFor(`document.querySelector('#scClips .showcase-clip[data-status="queued"], #scClips .showcase-clip[data-status="running"]')`);
       await waitFor(`[...document.querySelectorAll('#scClips [data-st]')].some(s=>/Đang tạo \\d+s/.test(s.textContent))`);
       await shot("08-dang-tao-clip.png", true);
-      await waitFor(`document.querySelectorAll('#scClips .showcase-clip[data-status="done"] video').length===5`, 20000);
+      await waitFor(`document.querySelectorAll('#scClips .showcase-clip[data-status="done"] video').length===3`, 20000);
       const srcs = await ev(`return [...document.querySelectorAll('#scClips video')].map(v=>[v.getAttribute('src'),v.muted,v.loop,v.autoplay])`);
       assert.deepStrictEqual(srcs[0], [`/flowfit/files/showcase/${jobId}/clip-1.mp4`, true, true, true]);
       await waitFor(`document.querySelector('#scFinalStatus').textContent.includes('Đang chờ lượt ghép') || document.querySelector('#scFinalStatus').textContent.includes('Đang ghép')`, 8000);
@@ -423,7 +427,22 @@ async function main() {
       await click("#scNew");
       assert.strictEqual(await ev(`return window.ShowcaseView.state.job`), null);
       await click(`#scHistory [data-sc-job="${jobId}"]`);
-      await waitFor(`window.ShowcaseView.state.job?.id===${JSON.stringify(jobId)} && document.querySelectorAll('#scClips video').length===5`);
+      await waitFor(`window.ShowcaseView.state.job?.id===${JSON.stringify(jobId)} && document.querySelectorAll('#scClips video').length===3`);
+    });
+
+    await check("#222: Muse từ chối / giới hạn lượt hiện nguyên văn + cách xử lý, không có chữ Lỗi:", async () => {
+      const j = fake.jobs.get(jobId);
+      Object.assign(j.clips[0], { status: "error", file: "", error_kind: "refused", error: 'Muse từ chối: "Mình chưa làm được video này". Chỉnh ảnh gốc (vd đổi trang phục kín hơn) rồi bấm Thử lại' });
+      Object.assign(j.clips[1], { status: "error", file: "", error_kind: "limit", error: 'Muse báo giới hạn lượt, thử lại sau: "已达到上限". Muse đang giới hạn lượt, thử lại sau ít phút' });
+      Object.assign(j.clips[2], { status: "error", file: "", error_kind: null, error: "Muse lỗi: hết giờ" });
+      fake.push(j);
+      const st = (k) => `document.querySelector('#scClips .showcase-clip[data-k="${k}"] [data-st]')`;
+      await waitFor(`${st(1)}.classList.contains('refused') && ${st(2)}.classList.contains('limit')`);
+      assert.strictEqual(await ev(`return ${st(1)}.textContent`), 'Muse từ chối: "Mình chưa làm được video này". Chỉnh ảnh gốc (vd đổi trang phục kín hơn) rồi bấm Thử lại');
+      assert.strictEqual(await ev(`return ${st(2)}.textContent`), 'Muse báo giới hạn lượt, thử lại sau: "已达到上限". Muse đang giới hạn lượt, thử lại sau ít phút');
+      assert.strictEqual(await ev(`return ${st(3)}.textContent`), "Lỗi: Muse lỗi: hết giờ");
+      assert.ok(await ev(`return ${st(1)}.classList.contains('bad') && !!${st(1)}.querySelector('svg, i')`), "từ chối: đỏ + icon");
+      await shot("10-muse-tu-choi.png", true);
     });
 
     await check("Job mới: bối cảnh về Giữ bối cảnh của ảnh, ô ảnh trống", async () => {
