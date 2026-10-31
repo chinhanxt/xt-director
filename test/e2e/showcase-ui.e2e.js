@@ -1,5 +1,6 @@
-// e2e #215: Sản xuất · chế độ "Khoe đồ nhanh" (docs/PLAN-khoe-do-nhanh.md §2, §3, §5.1).
-// Chạy: flock /tmp/embong-heavy.lock node test/e2e/showcase-ui.e2e.js [thư-mục-ảnh]
+// e2e #215, #227: Sản xuất · chế độ "Khoe đồ nhanh" (docs/PLAN-khoe-do-nhanh.md §2, §3, §5.1).
+// #227: thanh 4 bước, Lịch sử bật ra, cột Thiết lập gọn, "Việc tiếp theo" một nút chính theo trạng thái job.
+// Chạy: flock /tmp/embong-heavy.lock node test/e2e/showcase-ui.e2e.js [thư-mục-ảnh]   (vd /tmp/sc227/shots)
 // Server riêng cổng ngẫu nhiên + dữ liệu tạm, Chrome headless CDP. FlowFit GIẢ trong test phục vụ các route /api/showcase
 // và đẩy trạng thái job qua SSE. Không gọi Muse / agy / Google.
 const assert = require("node:assert");
@@ -32,6 +33,7 @@ function fakeFlowfit(dir) {
   let seq = 0;
   let uploads = 0;
   let optionsHits = 0;
+  const ctl = { failMotion: false }; // #227: lượt Phân tích chuyển động lỗi (UI phải hiện nút)
   const OPTIONS = {
     templates: [{ id: "cam-may", name: "Cầm máy che mặt" }, { id: "tao-dang", name: "Tạo dáng từng góc" }],
     props: [{ id: "phone", name: "Điện thoại" }, { id: "camera", name: "Máy ảnh" }],
@@ -51,7 +53,8 @@ function fakeFlowfit(dir) {
   };
   const n = (j) => Math.min(8, Math.max(2, Math.ceil(j.total / j.clip_sec)));
   const apply = (j, b) => {
-    for (const k of ["template", "prop", "background", "total", "clip_sec", "join"]) if (b[k] !== undefined) j[k] = b[k];
+    for (const k of ["template", "prop", "background", "total", "clip_sec", "join", "engine"]) if (b[k] !== undefined) j[k] = b[k];
+    if (b.note !== undefined) j.master_note = b.note;
     if (b.inputs) j.inputs = { ...j.inputs, ...b.inputs };
   };
   const doCheck = (j) => {
@@ -121,6 +124,13 @@ function fakeFlowfit(dir) {
       }
       if (tail === "" && req.method === "GET") return send(200, j);
       if (tail === "/check") return apply(j, body), doCheck(j), send(200, j);
+      if (tail === "/master/prompt" && j.inputs.person) {
+        // như FlowFit thật: viết ngầm (status writing → idle + prompt qua SSE), trả job
+        apply(j, body);
+        j.master = { ...j.master, status: "writing", prompt: "" };
+        later(400, () => ((j.master = { ...j.master, status: "idle", prompt: `OUTFIT SWAP. ref-1 person, ref-2 outfit. ${j.master_note ? `User note: ${j.master_note}. ` : ""}9:16.` }), push(j)));
+        return send(200, { job: j });
+      }
       if (tail === "/master/prompt") {
         apply(j, body);
         j.master = { ...j.master, prompt: `KEEP the person and outfit. Full body, standing, ${j.prop === "camera" ? "camera" : "smartphone"} covering the face. 9:16.` };
@@ -133,6 +143,7 @@ function fakeFlowfit(dir) {
       }
       if (tail === "/master" && req.method === "PUT") return (j.master = { ...j.master, status: "done", path: body.path }), send(200, j);
       if (tail === "/motion") {
+        if (ctl.failMotion) return send(500, { detail: "agy lỗi giả khi phân tích chuyển động" });
         apply(j, body);
         const titles = ["Bước tới máy", "Khoe tay áo", "Vuốt thân áo", "Chống hông xoay", "Vuốt tóc", "Chữ V", "Kéo vạt", "Kết"];
         if (body.k) j.clips.find((c) => c.k === body.k).prompt = `REWRITE ${body.k}`;
@@ -147,7 +158,7 @@ function fakeFlowfit(dir) {
       send(404, { detail: "Not Found" });
     });
   });
-  return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, port: srv.address().port, calls, jobs, streams, push })));
+  return new Promise((r) => srv.listen(0, "127.0.0.1", () => r({ srv, port: srv.address().port, calls, jobs, streams, push, ctl })));
 }
 
 async function freePort() {
@@ -265,6 +276,26 @@ async function main() {
     await ev(`document.querySelector('#bulkSetupDrawer')?.classList.remove('collapsed')`);
     await sleep(400);
 
+    const primary = () => text("#scPrimary");
+    const why = () => text("#scNextWhy");
+    const steps = () => ev(`return Object.fromEntries([...document.querySelectorAll('#scStepper [data-step]')].map(li=>[li.dataset.step, li.querySelector('[data-s]').textContent + (li.classList.contains('is-current') ? '*' : '')]))`);
+    // lệnh mới sau mốc n0 (số lệnh khớp trước khi bấm)
+    const waitNew = async (re, method, n0, ms = 6000) => {
+      const t = Date.now();
+      while (Date.now() - t < ms) { const l = calls(re, method); if (l.length > n0) return l[l.length - 1]; await sleep(100); }
+      throw new Error(`không thấy lệnh mới ${method || ""} ${re}`);
+    };
+    const histShown = () => ev(`const p=document.querySelector('.sc-hist-pop'); return getComputedStyle(p).visibility==='visible' && Number(getComputedStyle(p).opacity)>0.5`);
+    const calls = (re, method) => fake.calls.filter((c) => re.test(c.url) && (!method || c.method === method));
+    const pickKho = async (wrapSel) => {
+      await click(`${wrapSel} [data-menu-trigger]`);
+      await waitFor(`document.querySelector(${JSON.stringify(wrapSel)}).closest('.menu-wrap.open') || document.querySelector(${JSON.stringify(wrapSel + " .menu-wrap.open")})`);
+      await click(`${wrapSel} [data-sc-src="kho"]`);
+      await waitFor(`document.querySelector('.kol-pick [data-kp-id="a1b2c3d4e5"]')`);
+      await click('.kol-pick [data-kp-id="a1b2c3d4e5"]');
+    };
+    const noPageHScroll = () => ev(`const v=document.querySelector('#view-batch'); return [document.documentElement.scrollWidth <= innerWidth, v.scrollWidth <= v.clientWidth + 1, document.querySelector('.showcase-body').getBoundingClientRect().right <= innerWidth + 1]`);
+
     await check("2 chế độ cũ hiện như trước, nút thứ 3 Khoe đồ nhanh có trong Chế độ", async () => {
       const labels = await ev(`return [...document.querySelectorAll('#bulkSetupDrawer [data-dir-mode]')].map(b=>b.textContent.trim())`);
       assert.deepStrictEqual(labels, ["Prompt cố định", "Đạo diễn AI", "Khoe đồ nhanh"]);
@@ -283,23 +314,36 @@ async function main() {
       await shot("02-dao-dien-ai.png");
     });
 
-    await check("chọn Khoe đồ nhanh: ẩn bảng luồng cũ, hiện #showcaseView, tùy chọn từ /options", async () => {
+    await check("Khoe đồ nhanh: bố cục mới (thanh bước, Thiết lập gọn, Việc tiếp theo), tùy chọn từ /options", async () => {
       await click('#bulkSetupDrawer [data-dir-mode="showcase"]');
       await waitFor(`document.querySelector('#scBg option[value="phong-ngu"]')`);
       assert.ok(await visible("#showcaseView"));
       for (const sel of ["#batchTable", "#bulkSetupDrawer", "#dirStoryboard", "#btnRunSelectedBatch"]) assert.strictEqual(await visible(sel), false, `${sel} phải ẩn`);
+      assert.deepStrictEqual(await steps(), { setup: "chưa*", master: "chưa", motion: "chưa", video: "chưa" });
+      assert.strictEqual(await primary(), "Thêm ảnh để bắt đầu");
+      assert.ok((await why()).includes("Thêm ảnh đã mặc đồ"));
+      assert.strictEqual(await visible("#scEngineWrap"), false, "chưa cần tạo ảnh: không có ô công cụ");
+      assert.strictEqual(await histShown(), false, "Lịch sử không còn là thẻ cố định");
+      assert.strictEqual(await visible("#scSwapOpts"), false);
+      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('[data-sc-tpl]')].map(b=>[b.dataset.scTpl, b.querySelector('b').textContent, b.querySelector('small').textContent, b.classList.contains('is-active')])`), [
+        ["cam-may", "Cầm máy che mặt", "Điện thoại / máy ảnh che mặt, khoe đồ", true],
+        ["tao-dang", "Tạo dáng từng góc", "Lộ mặt, xoay khoe đồ", false],
+      ]);
+      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scPropChips .sc-chip')].map(b=>b.textContent + (b.classList.contains('is-active')?'*':''))`), ["Điện thoại*", "Máy ảnh"]);
+      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scTotalChips .sc-chip')].map(b=>b.textContent + (b.classList.contains('is-active')?'*':''))`), ["15s", "18s*", "20s", "30s"]);
+      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scSecChips .sc-chip')].map(b=>b.textContent + (b.classList.contains('is-active')?'*':''))`), ["5s", "6s*", "8s"]);
+      assert.strictEqual(await text("#scClipN"), "→ 3 clip");
       assert.strictEqual(await ev(`return document.querySelector('#scBg').value`), "keep");
       assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scJoin option')].map(o=>o.textContent)`), ["Ngẫu nhiên", "Hòa tan", "Tối dần", "Nhòe", "Lóe sáng", "Vệt sáng", "Cắt thẳng"]);
       assert.strictEqual(await ev(`return document.querySelector('#scJoin').value`), "random", "#221: mặc định Ngẫu nhiên");
-      assert.strictEqual(await ev(`return document.querySelector('#scTotal').value`), "18");
-      assert.strictEqual(await ev(`return document.querySelector('#scTotal').max`), "40");
-      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scEngine option')].map(o=>o.textContent)`), ["AGY", "Muse", "AIDancing", "Codex"]);
-      assert.strictEqual(await ev(`return document.querySelector('#scClipSec').value`), "6");
-      assert.strictEqual(await text("#scClipN"), "→ 3 clip");
       assert.strictEqual(await ev(`return document.querySelectorAll('#scClips .showcase-clip').length`), 3);
-      assert.ok(await visible("#scPropField"), "Đạo cụ hiện ở mẫu Cầm máy che mặt");
-      assert.ok(await ev(`return document.querySelector('#scRunAll').disabled`));
-      assert.ok((await text("#scRunWhy")).includes("Cần ảnh gốc"));
+      // chip thời lượng: 30s / 8s → 4 clip, rồi về 18s / 6s
+      await click('[data-sc-total="30"]');
+      await click('[data-sc-sec="8"]');
+      assert.strictEqual(await text("#scClipN"), "→ 4 clip");
+      await click('[data-sc-total="18"]');
+      await click('[data-sc-sec="6"]');
+      assert.strictEqual(await text("#scClipN"), "→ 3 clip");
       await shot("03-khoe-do-trong.png");
     });
 
@@ -309,24 +353,32 @@ async function main() {
       assert.strictEqual(await ev(`return window.EmBongUI.getRows().length`), 0);
     });
 
-    await check("Ghép trang phục: ô Nhân vật + Trang phục; tắt thì về 1 ô Ảnh đã mặc đồ", async () => {
+    await check("Ghép trang phục bật: Nhân vật + Trang phục, ngay dưới là Công cụ ghép (mặc định AGY) + Ghi chú ghép", async () => {
       await ev(`const c=document.querySelector('#scSwap');c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}))`);
       assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scInputs .showcase-add > span, #scInputs .showcase-slot-label')].map(s=>s.textContent)`), ["Nhân vật", "Trang phục 1"]);
+      assert.ok(await visible("#scSwapOpts"));
+      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scSwapEngine option')].map(o=>o.textContent)`), ["AGY", "Muse", "AIDancing", "Codex"]);
+      assert.strictEqual(await ev(`return document.querySelector('#scSwapEngine').value`), "agy");
+      assert.strictEqual(await ev(`return document.querySelector('#scNote').placeholder`), "vd giữ túi xách, đổi giày thành sneaker trắng");
+      assert.ok(await ev(`const a=document.querySelector('#scInputs').getBoundingClientRect(), b=document.querySelector('#scSwapOpts').getBoundingClientRect(); return b.top >= a.bottom - 1 && b.top - a.bottom < 20`), "ngay dưới các ô ảnh");
+      assert.ok((await why()).includes("Thêm ảnh nhân vật"));
+      await shot("04-ghep-trang-phuc.png");
       await ev(`const c=document.querySelector('#scSwap');c.checked=false;c.dispatchEvent(new Event('change',{bubbles:true}))`);
       assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scInputs .showcase-add > span, #scInputs .showcase-slot-label')].map(s=>s.textContent)`), ["Ảnh đã mặc đồ"]);
+      assert.strictEqual(await visible("#scSwapOpts"), false);
     });
 
     let jobId;
-    await check("thêm ảnh từ Kho ảnh: POST /jobs + /check, lý do hiện ở bước 5", async () => {
-      await click('#scInputs [data-menu-trigger]');
-      await waitFor(`document.querySelector('#scInputs .menu-wrap.open')`);
-      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scInputs .menu-wrap.open .menu-item')].map(b=>b.textContent.trim())`), ["Từ máy", "Kho ảnh", "Thư viện", "KOL"]);
-      await shot("04-menu-nguon.png");
-      await click('#scInputs [data-sc-src="kho"]');
+    await check("nút chính Thêm ảnh để bắt đầu mở menu nguồn; Kho ảnh → POST /jobs + /check, lý do + Tạo ảnh gốc + ô công cụ (1 ảnh)", async () => {
+      await click("#scPrimary");
+      await waitFor(`document.querySelector('#scPrimaryWrap.open')`);
+      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scPrimaryWrap .menu-item')].map(b=>b.textContent.trim())`), ["Từ máy", "Kho ảnh", "Thư viện", "KOL"]);
+      await shot("05-menu-nguon.png");
+      await click('#scPrimaryWrap [data-sc-src="kho"]');
       await waitFor(`document.querySelector('.kol-pick [data-kp-id="a1b2c3d4e5"]')`);
       await click('.kol-pick [data-kp-id="a1b2c3d4e5"]');
       await waitFor(`document.querySelector('#scInputs .showcase-slot.is-filled img')`);
-      await waitFor(`document.querySelector('#scCheck').textContent.includes('Ảnh chưa cầm điện thoại che mặt, cần tạo ảnh gốc')`);
+      await waitFor(`document.querySelector('#scNextWhy').textContent.includes('Ảnh chưa cầm điện thoại che mặt, cần tạo ảnh gốc')`);
       const create = last(/^\/api\/showcase\/jobs$/, "POST");
       assert.ok(create, "có POST /jobs");
       assert.strictEqual(create.body.inputs.dressed, "/files/uploads/u1.png");
@@ -336,60 +388,86 @@ async function main() {
       assert.strictEqual(create.body.clip_sec, 6);
       assert.strictEqual(create.body.total, 18);
       assert.strictEqual(create.body.join, "random");
+      assert.strictEqual(create.body.engine, "agy");
+      assert.strictEqual(create.body.note, "", "1 ảnh: không có ghi chú ghép");
       jobId = await ev(`return window.ShowcaseView.state.job.id`);
       assert.strictEqual(await ev(`return localStorage.getItem('embong_showcase_job')`), jobId);
-      await shot("05-anh-vao-chua-khop.png");
+      assert.strictEqual(await primary(), "Tạo ảnh gốc");
+      assert.ok(await visible("#scEngineWrap"), "phải tạo ảnh: ô Công cụ ảnh cạnh lý do");
+      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scEngine option')].map(o=>o.textContent)`), ["AGY", "Muse", "AIDancing", "Codex"]);
+      assert.deepStrictEqual(await steps(), { setup: "xong", master: "chưa*", motion: "chưa", video: "chưa" });
+      assert.ok(await visible("#scMasterFold"), "có ô gấp Xem / sửa prompt ảnh gốc");
+      assert.strictEqual(await ev(`return document.querySelector('#scMasterFold').open`), false, "gấp sẵn");
+      await shot("06-can-tao-anh-goc.png");
     });
 
-    await check("đổi mẫu / đạo cụ / bối cảnh: lý do cập nhật theo /check", async () => {
-      await click('[data-sc-tpl="tao-dang"]');
-      await waitFor(`document.querySelector('#scCheck').textContent.includes('Ảnh đã khớp mẫu, dùng luôn')`);
-      assert.strictEqual(await visible("#scPropField"), false, "mẫu B không có Đạo cụ");
-      await waitFor(`document.querySelector('#scMasterBox img')`); // ảnh vào thành ảnh gốc (skipped)
-      assert.strictEqual(last(/\/check$/).body.template, "tao-dang");
-      await shot("06-mau-b-khop.png");
-      await click('[data-sc-tpl="cam-may"]');
-      await select("#scProp", "camera");
-      await waitFor(`document.querySelector('#scCheck').textContent.includes('Ảnh chưa cầm máy ảnh che mặt')`);
-      await select("#scProp", "phone");
+    await check("đổi đạo cụ / bối cảnh: lý do ở Việc tiếp theo cập nhật theo /check", async () => {
+      await click('[data-sc-prop="camera"]');
+      await waitFor(`document.querySelector('#scNextWhy').textContent.includes('Ảnh chưa cầm máy ảnh che mặt')`);
+      assert.strictEqual(last(/\/check$/).body.prop, "camera");
+      await click('[data-sc-prop="phone"]');
       await select("#scBg", "phong-ngu");
-      await waitFor(`document.querySelector('#scCheck').textContent.includes('Đổi bối cảnh, cần tạo ảnh gốc')`);
+      await waitFor(`document.querySelector('#scNextWhy').textContent.includes('Đổi bối cảnh, cần tạo ảnh gốc')`);
       assert.deepStrictEqual(last(/\/check$/).body.background, { id: "phong-ngu" });
       await select("#scBg", "ref");
       await waitFor(`!document.querySelector('#scBgRef').classList.contains('hidden') && document.querySelector('#scBgRef .showcase-slot')`);
       await select("#scBg", "keep");
-      await waitFor(`document.querySelector('#scCheck').textContent.includes('Ảnh chưa cầm điện thoại che mặt')`);
-      assert.ok(await ev(`return document.querySelector('#scMotion').disabled`), "chưa có ảnh gốc: Phân tích khóa");
-      assert.ok((await text("#scMotionWhy")).includes("Cần ảnh gốc"));
+      await waitFor(`document.querySelector('#scNextWhy').textContent.includes('Ảnh chưa cầm điện thoại che mặt')`);
+      assert.strictEqual(await primary(), "Tạo ảnh gốc");
     });
 
-    await check("Viết prompt + Tạo ảnh gốc (Codex): ảnh gốc hiện bên phải qua SSE", async () => {
+    await check("Tạo ảnh gốc một lần bấm (Codex): AI viết prompt rồi tạo luôn, xong thì TỰ phân tích chuyển động, nút thành Tạo video (3 clip)", async () => {
       await select("#scEngine", "codex");
-      await click("#scMasterWrite");
-      await waitFor(`document.querySelector('#scMasterPrompt').value.includes('smartphone covering the face')`);
+      assert.strictEqual(await ev(`return document.querySelector('#scMasterPrompt').value`), "");
+      const motionsBefore = calls(/\/motion$/).length;
+      await click("#scPrimary");
+      const mp = await waitCall(/\/master\/prompt$/, "POST");
+      assert.strictEqual(mp.body.engine, "codex");
+      const m = await waitCall(/\/master$/, "POST");
+      assert.strictEqual(m.body.engine, "codex");
+      assert.ok(m.body.prompt.includes("smartphone covering the face"), "tạo bằng prompt AI vừa viết");
+      await waitFor(`document.querySelector('#scPrimary').textContent.includes('Đang tạo ảnh gốc') && document.querySelector('#scPrimary').disabled`, 3000);
+      assert.deepStrictEqual((await steps()).master, "đang*");
+      await waitFor(`document.querySelector('#scMasterBox img')?.getAttribute('src').includes('/master.png')`);
+      // không bấm gì: tự gọi /motion một lần
+      await waitFor(`document.querySelector('#scPrimary').textContent === 'Tạo video (3 clip)'`, 8000);
+      assert.strictEqual(calls(/\/motion$/).length - motionsBefore, 1, "tự Phân tích chuyển động đúng 1 lần");
+      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scClips [data-lbl]')].map(b=>b.textContent)`), ["Clip 01 · 6s", "Clip 02 · 6s", "Clip 03 · 6s"]);
+      assert.strictEqual(await ev(`return [...document.querySelectorAll('#scClips textarea')].filter(t=>t.value.includes('Ending Pose')).length`), 3);
+      assert.deepStrictEqual(await steps(), { setup: "xong", master: "xong", motion: "xong", video: "chưa*" });
+      assert.strictEqual(await visible("#scEngineWrap"), false, "đã có ảnh gốc: ẩn ô công cụ");
+      assert.ok(await visible("#scMotion"), "nút phụ Phân tích lại");
+      assert.ok(await visible("#scMasterOther"), "nút phụ Dùng ảnh khác làm ảnh gốc");
+      assert.ok((await why()).includes("tốn 3 lượt"));
+      // không tự chạy Muse: chưa có POST /clips
+      await sleep(600);
+      assert.strictEqual(calls(/\/clips$/, "POST").length, 0, "Tạo video là bước duyệt của chinhan");
+      await shot("07-da-co-prompt.png", true);
+    });
+
+    await check("ô gấp prompt ảnh gốc: Viết lại prompt / sửa tay + Tạo lại; không tự phân tích lại", async () => {
+      await ev(`document.querySelector('#scMasterFold').open = true`);
+      assert.strictEqual(await text("#scMasterWrite"), "Viết lại prompt");
+      assert.strictEqual(await text("#scMasterGo"), "Tạo lại");
+      const motions = calls(/\/motion$/).length;
       await ev(`const t=document.querySelector('#scMasterPrompt');t.value+=' Clean background.';t.dispatchEvent(new Event('input',{bubbles:true}))`);
       await click("#scMasterGo");
       const m = last(/\/master$/, "POST");
-      assert.strictEqual(m.body.engine, "codex");
       assert.ok(m.body.prompt.endsWith("Clean background."), "gửi đúng prompt đã sửa");
-      await waitFor(`document.querySelector('#scMasterBox img')?.getAttribute('src').includes('/master.png')`);
-      assert.ok((await text("#scMasterGo")).includes("Tạo lại"));
-      assert.strictEqual(await ev(`return document.querySelector('#scMotion').disabled`), false);
+      await waitFor(`window.ShowcaseView.state.job.master.status==='done' && document.querySelector('#scPrimary').textContent === 'Tạo video (3 clip)'`, 5000);
+      await sleep(300);
+      assert.strictEqual(calls(/\/motion$/).length, motions);
+      await ev(`document.querySelector('#scMasterFold').open = false`);
     });
 
-    await check("Phân tích chuyển động: 3 prompt vào 3 thẻ clip, Tạo tất cả mở khóa", async () => {
-      await click("#scMotion");
-      await waitFor(`[...document.querySelectorAll('#scClips textarea')].filter(t=>t.value.includes('Ending Pose')).length===3`);
-      assert.deepStrictEqual(await ev(`return [...document.querySelectorAll('#scClips [data-lbl]')].map(b=>b.textContent)`), ["Clip 01 · 6s", "Clip 02 · 6s", "Clip 03 · 6s"]);
-      await waitFor(`!document.querySelector('#scRunAll').disabled`);
-      await shot("07-da-phan-tich.png", true);
-    });
-
-    await check("sửa prompt clip 02: lưu khi rời ô (PUT /clips/2)", async () => {
+    await check("sửa prompt clip 02 (Sửa prompt gấp trong thẻ): lưu khi rời ô (PUT /clips/2)", async () => {
+      await ev(`document.querySelector('#scClips .showcase-clip[data-k="2"] [data-fold]').open = true`);
       await ev(`const t=document.querySelector('#scClips textarea[data-k="2"]');t.focus();t.value='Clip 2 sửa tay. Ending Pose: back to start.';t.dispatchEvent(new Event('input',{bubbles:true}));t.blur()`);
       const put = await waitCall(/\/clips\/2$/, "PUT");
       assert.strictEqual(put.body.prompt, "Clip 2 sửa tay. Ending Pose: back to start.");
       assert.strictEqual(fake.jobs.get(jobId).clips[1].prompt, put.body.prompt);
+      await shot("08-sua-prompt-clip.png", true);
+      await ev(`document.querySelector('#scClips .showcase-clip[data-k="2"] [data-fold]').open = false`);
     });
 
     await check("Viết lại clip 03: POST /motion {k:3}", async () => {
@@ -398,58 +476,162 @@ async function main() {
       assert.strictEqual(last(/\/motion$/).body.k, 3);
     });
 
-    await check("Tạo tất cả: thẻ clip đổi trạng thái chờ / đang tạo / xong, rồi tự ghép và video hoàn chỉnh hiện", async () => {
-      await click("#scRunAll");
+    await check("Tạo video (3 clip): tiến độ x/3 clip xong · đang tạo…, rồi tự ghép, nút thành Xem video + Mở trong Hậu kỳ + Job mới", async () => {
+      await click("#scPrimary");
       assert.deepStrictEqual((await waitCall(/\/clips$/, "POST")).body, {});
-      await waitFor(`document.querySelector('#scClips .showcase-clip[data-status="queued"], #scClips .showcase-clip[data-status="running"]')`);
+      await waitFor(`/^\\d\\/3 clip xong · đang tạo…$/.test(document.querySelector('#scPrimary').textContent)`);
+      assert.ok(await ev(`return document.querySelector('#scPrimary').disabled`));
+      assert.strictEqual((await steps()).video, "đang*");
       await waitFor(`[...document.querySelectorAll('#scClips [data-st]')].some(s=>/Đang tạo \\d+s/.test(s.textContent))`);
-      await shot("08-dang-tao-clip.png", true);
+      await shot("09-dang-tao-clip.png", true);
       await waitFor(`document.querySelectorAll('#scClips .showcase-clip[data-status="done"] video').length===3`, 20000);
       const srcs = await ev(`return [...document.querySelectorAll('#scClips video')].map(v=>[v.getAttribute('src'),v.muted,v.loop,v.autoplay])`);
       assert.deepStrictEqual(srcs[0], [`/flowfit/files/showcase/${jobId}/clip-1.mp4`, true, true, true]);
-      await waitFor(`document.querySelector('#scFinalStatus').textContent.includes('Đang chờ lượt ghép') || document.querySelector('#scFinalStatus').textContent.includes('Đang ghép')`, 8000);
-      await waitFor(`document.querySelector('#scFinalStatus').textContent.includes('Đã lưu vào Thư viện')`, 8000);
+      await waitFor(`/Đang (chờ lượt ghép|ghép video)/.test(document.querySelector('#scPrimary').textContent)`, 8000);
+      await waitFor(`document.querySelector('#scPrimary').textContent === 'Xem video'`, 8000);
       assert.strictEqual(await ev(`return document.querySelector('#scFinalBox video').getAttribute('src')`), "/v1/media/khoe-do-20261031.mp4");
-      assert.strictEqual(await ev(`return document.querySelector('#scOpenPost').disabled`), false);
-      assert.ok((await text("#scRunWhy")).includes("Mọi clip đã xong"));
+      assert.ok(await visible("#scNextPost"));
+      assert.strictEqual(await ev(`return document.querySelector('#scNextPost').disabled`), false);
+      assert.ok(await visible("#scNextNew"));
+      assert.ok(await visible("#scReassemble"), "nút phụ Ghép lại");
+      assert.ok((await text("#scFinalStatus")).includes("Đã lưu vào Thư viện"));
+      assert.deepStrictEqual(await steps(), { setup: "xong", master: "xong", motion: "xong", video: "xong*" });
       await sleep(500);
-      await shot("09-video-hoan-chinh.png", true);
+      await shot("10-video-hoan-chinh.png", true);
+      await ev(`document.documentElement.setAttribute('data-theme','dark')`);
+      await sleep(300);
+      await shot("11-video-hoan-chinh-toi.png", true);
+      await ev(`document.documentElement.removeAttribute('data-theme')`);
     });
 
-    await check("mở lại tab (tải lại trang): job khôi phục từ localStorage, Lịch sử có job", async () => {
+    await check("1280×800: không cuộn ngang cả trang, nút chính trong màn hình", async () => {
+      await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await sleep(400);
+      assert.deepStrictEqual(await noPageHScroll(), [true, true, true]);
+      assert.ok(await ev(`const r=document.querySelector('#scPrimary').getBoundingClientRect(); return r.right <= innerWidth && r.width > 60`));
+      assert.ok(await ev(`const r=document.querySelector('.showcase-final').getBoundingClientRect(); return r.right <= innerWidth`), "3 clip: cả hàng vừa màn 1280");
+      if (OUT) {
+        fs.mkdirSync(OUT, { recursive: true });
+        const { data } = await send("Page.captureScreenshot", { format: "png" });
+        fs.writeFileSync(path.join(OUT, "12-1280x800.png"), Buffer.from(data, "base64"));
+      }
+      await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+      await sleep(200);
+    });
+
+    await check("mở lại tab: job khôi phục; Lịch sử là nút bật ra danh sách, bấm job thì mở lại", async () => {
       await send("Page.reload");
       await waitFor(`document.readyState==='complete' && window.ShowcaseView && window.ShowcaseView.state.job`);
       assert.strictEqual(await ev(`return window.ShowcaseView.state.job.id`), jobId);
       assert.ok(await visible("#showcaseView"), "chế độ giữ nguyên sau khi tải lại");
-      await waitFor(`document.querySelector('#scFinalStatus').textContent.includes('Đã lưu vào Thư viện')`);
-      await waitFor(`document.querySelectorAll('#scHistory [data-sc-job]').length===1`);
+      await waitFor(`document.querySelector('#scPrimary').textContent === 'Xem video'`);
+      assert.strictEqual(await histShown(), false);
+      await click("#scHistBtn");
+      await waitFor(`document.querySelector('#scHistWrap.open') && document.querySelectorAll('#scHistory [data-sc-job]').length===1`);
+      await sleep(250);
+      assert.ok(await histShown());
       assert.ok((await text("#scHistory")).includes("Đã xong"));
+      await shot("13-lich-su.png");
       await click("#scNew");
       assert.strictEqual(await ev(`return window.ShowcaseView.state.job`), null);
+      assert.strictEqual(await primary(), "Thêm ảnh để bắt đầu");
+      await click("#scHistBtn");
+      await waitFor(`document.querySelector('#scHistWrap.open')`);
       await click(`#scHistory [data-sc-job="${jobId}"]`);
       await waitFor(`window.ShowcaseView.state.job?.id===${JSON.stringify(jobId)} && document.querySelectorAll('#scClips video').length===3`);
+      assert.strictEqual(await ev(`return document.querySelector('#scHistWrap').classList.contains('open')`), false, "chọn job thì đóng ô Lịch sử");
     });
 
-    await check("#222: Muse từ chối / giới hạn lượt hiện nguyên văn + cách xử lý, không có chữ Lỗi:", async () => {
+    await check("#222: Muse từ chối (đỏ) / giới hạn lượt (vàng) / lỗi tải hiện nguyên văn; nút chính tạo lại clip chưa xong", async () => {
       const j = fake.jobs.get(jobId);
       Object.assign(j.clips[0], { status: "error", file: "", error_kind: "refused", error: 'Muse từ chối: "Mình chưa làm được video này". Chỉnh ảnh gốc (vd đổi trang phục kín hơn) rồi bấm Thử lại' });
       Object.assign(j.clips[1], { status: "error", file: "", error_kind: "limit", error: 'Muse báo giới hạn lượt, thử lại sau: "已达到上限". Muse đang giới hạn lượt, thử lại sau ít phút' });
-      Object.assign(j.clips[2], { status: "error", file: "", error_kind: null, error: "Muse lỗi: hết giờ" });
+      Object.assign(j.clips[2], { status: "error", file: "", error_kind: null, error: "Muse tạo xong nhưng tải về lỗi, bấm Thử lại" });
       fake.push(j);
       const st = (k) => `document.querySelector('#scClips .showcase-clip[data-k="${k}"] [data-st]')`;
       await waitFor(`${st(1)}.classList.contains('refused') && ${st(2)}.classList.contains('limit')`);
       assert.strictEqual(await ev(`return ${st(1)}.textContent`), 'Muse từ chối: "Mình chưa làm được video này". Chỉnh ảnh gốc (vd đổi trang phục kín hơn) rồi bấm Thử lại');
       assert.strictEqual(await ev(`return ${st(2)}.textContent`), 'Muse báo giới hạn lượt, thử lại sau: "已达到上限". Muse đang giới hạn lượt, thử lại sau ít phút');
-      assert.strictEqual(await ev(`return ${st(3)}.textContent`), "Lỗi: Muse lỗi: hết giờ");
+      assert.strictEqual(await ev(`return ${st(3)}.textContent`), "Lỗi: Muse tạo xong nhưng tải về lỗi, bấm Thử lại");
       assert.ok(await ev(`return ${st(1)}.classList.contains('bad') && !!${st(1)}.querySelector('svg, i')`), "từ chối: đỏ + icon");
-      await shot("10-muse-tu-choi.png", true);
+      assert.ok(await ev(`return getComputedStyle(${st(2)}).backgroundColor !== getComputedStyle(${st(1)}).backgroundColor`), "giới hạn lượt khác màu từ chối");
+      assert.strictEqual(await ev(`return document.querySelectorAll('#scClips [data-sc-clip]').length`), 3, "mỗi thẻ lỗi có Thử lại");
+      await waitFor(`document.querySelector('#scPrimary').textContent === 'Tạo video (3 clip)'`);
+      assert.ok((await why()).includes("3 clip lỗi"));
+      assert.strictEqual((await steps()).video, "lỗi*");
+      await shot("14-muse-tu-choi.png", true);
     });
 
-    await check("Job mới: bối cảnh về Giữ bối cảnh của ảnh, ô ảnh trống", async () => {
-      await ev(`const s = document.querySelector('#scBg'); s.value = 'phong-ngu'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1`);
+    await check("Ghép trang phục: Công cụ ghép + Ghi chú ghép gửi lên FlowFit, Tạo ảnh gốc chờ AI viết ngầm rồi tạo", async () => {
+      await click("#scNew");
+      await ev(`const c=document.querySelector('#scSwap');c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}))`);
+      await select("#scSwapEngine", "aidancing");
+      await ev(`const n=document.querySelector('#scNote');n.value='giữ túi xách, đổi giày thành sneaker trắng';n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}))`);
+      await pickKho('#scInputs .showcase-slot[data-slot-name="person"]');
+      await waitFor(`document.querySelector('#scInputs .showcase-slot[data-slot-name="person"].is-filled')`);
+      await pickKho('#scInputs .showcase-slot.is-empty[data-slot-name="outfit"]');
+      await waitFor(`window.ShowcaseView.state.job && window.ShowcaseView.state.job.id !== ${JSON.stringify(jobId)} && document.querySelector('#scNextWhy').textContent.includes('Ghép trang phục, cần tạo ảnh gốc')`);
+      const create = last(/^\/api\/showcase\/jobs$/, "POST");
+      assert.ok(create.body.inputs.person && create.body.inputs.outfits.length === 1, JSON.stringify(create.body));
+      assert.strictEqual(create.body.note, "giữ túi xách, đổi giày thành sneaker trắng");
+      assert.strictEqual(create.body.engine, "aidancing", "create");
+      const jid = await ev(`return window.ShowcaseView.state.job.id`);
+      assert.notStrictEqual(jid, jobId);
+      assert.strictEqual(fake.jobs.get(jid).master_note, "giữ túi xách, đổi giày thành sneaker trắng");
+      assert.strictEqual(await visible("#scEngineWrap"), false, "ghép: công cụ chọn ở Thiết lập, không lặp ở Việc tiếp theo");
+      assert.strictEqual(await primary(), "Tạo ảnh gốc");
+      await shot("15-ghep-can-tao.png");
+      // đổi ghi chú: lưu vào job (gửi kèm /check)
+      await ev(`const n=document.querySelector('#scNote');n.value='giữ túi xách';n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}))`);
+      const t0 = Date.now();
+      while (fake.jobs.get(jid).master_note !== "giữ túi xách" && Date.now() - t0 < 3000) await sleep(100);
+      assert.strictEqual(fake.jobs.get(jid).master_note, "giữ túi xách");
+      const nP = calls(/\/master\/prompt$/, "POST").length, nM = calls(/\/master$/, "POST").length;
+      await click("#scPrimary");
+      const mp = await waitNew(/\/master\/prompt$/, "POST", nP);
+      assert.ok(mp.url.includes(jid));
+      assert.strictEqual(mp.body.note, "giữ túi xách");
+      await waitFor(`document.querySelector('#scPrimary').textContent.includes('AI đang viết prompt ảnh gốc')`, 3000);
+      const m = await waitNew(/\/master$/, "POST", nM);
+      assert.ok(m.url.includes(jid));
+      assert.strictEqual(m.body.engine, "aidancing", "draw " + JSON.stringify(fake.jobs.get(jid).master));
+      assert.ok(m.body.prompt.includes("User note: giữ túi xách"), "prompt AI viết (có ghi chú) được dùng để tạo");
+      await waitFor(`document.querySelector('#scMasterBox img')?.getAttribute('src').includes('/master.png')`);
+      await waitFor(`document.querySelector('#scPrimary').textContent === 'Tạo video (3 clip)'`, 8000);
+    });
+
+    await check("mẫu Tạo dáng: ảnh khớp → bỏ qua ảnh gốc, tự phân tích; phân tích lỗi thì hiện nút Phân tích chuyển động", async () => {
+      await click("#scNew");
+      await ev(`const c=document.querySelector('#scSwap');c.checked=false;c.dispatchEvent(new Event('change',{bubbles:true}))`);
+      await click('[data-sc-tpl="tao-dang"]');
+      assert.strictEqual(await visible("#scPropField"), false, "mẫu B không có Đạo cụ");
+      fake.ctl.failMotion = true;
+      const before = calls(/\/motion$/).length;
+      await pickKho("#scInputs");
+      await waitFor(`document.querySelector('#scMasterBox img')`); // ảnh vào thành ảnh gốc (skipped)
+      await waitFor(`document.querySelector('#scPrimary').textContent === 'Phân tích chuyển động'`, 6000);
+      assert.strictEqual(calls(/\/motion$/).length - before, 1, "tự gọi một lần, lỗi thì không gọi lại");
+      await sleep(500);
+      assert.strictEqual(calls(/\/motion$/).length - before, 1);
+      assert.strictEqual(await visible("#scEngineWrap"), false, "ảnh đã khớp: không có ô công cụ");
+      assert.strictEqual(await visible("#scMasterFold"), false);
+      const s = await steps();
+      assert.strictEqual(s.master, "bỏ qua");
+      assert.strictEqual(await text("#scMasterBadge"), "Ảnh vào");
+      await shot("16-phan-tich-loi.png");
+      fake.ctl.failMotion = false;
+      await click("#scPrimary");
+      await waitFor(`document.querySelector('#scPrimary').textContent === 'Tạo video (3 clip)'`, 6000);
+      assert.strictEqual((await steps()).motion, "xong");
+    });
+
+    await check("Job mới: bối cảnh về Giữ bối cảnh của ảnh, ô ảnh trống, ghi chú trống", async () => {
+      await select("#scBg", "phong-ngu");
       await click("#scNew");
       await waitFor(`document.querySelector('#scBg').value === 'keep'`);
-      assert.ok((await text("#scCheck")).includes("Thêm ảnh"));
+      assert.strictEqual(await primary(), "Thêm ảnh để bắt đầu");
+      assert.strictEqual(await ev(`return document.querySelector('#scNote').value`), "");
+      assert.deepStrictEqual(await steps(), { setup: "chưa*", master: "chưa", motion: "chưa", video: "chưa" });
     });
 
     await check("về Prompt cố định: bảng luồng cũ hiện lại, Khoe đồ nhanh ẩn", async () => {
@@ -458,6 +640,10 @@ async function main() {
       assert.ok(await visible("#bulkVideoPromptsInput"));
       assert.strictEqual(await visible("#showcaseView"), false);
       assert.strictEqual(await ev(`return localStorage.getItem('embong_dir_mode')`), "prompt");
+      await click('#bulkSetupDrawer [data-dir-mode="director"]');
+      assert.ok(await visible("#dirStoryboard"));
+      assert.strictEqual(await visible("#showcaseView"), false);
+      await click('#bulkSetupDrawer [data-dir-mode="prompt"]');
     });
 
     await check("không lỗi JS trên trang", async () => { assert.deepStrictEqual(errors, []); });

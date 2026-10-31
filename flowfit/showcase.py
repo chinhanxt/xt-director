@@ -53,6 +53,12 @@ JOINS = [{'id': 'random', 'name': 'Ngẫu nhiên', 'dur': 0.3}, {'id': 'fade', '
 JOIN_DUR = 0.3
 # kiểu mượt cho Ngẫu nhiên; mỗi kiểu đã render bản cuối thật (ffmpeg + HyperFrames) qua test ghép thật
 RANDOM_POOL = ('fade', 'blur', 'fade-through', 'flash', 'light-leak')
+# #227: Muse mở mọi clip bằng ~1 s đứng yên đúng tư thế ảnh gốc → bỏ đầu mỗi clip bằng clip.trim của Hậu kỳ (không
+# mã hoá lại), chỗ nối hòa tan che vết cắt. Clip 1 chỉ bỏ 0,8 s để còn thấy bước / động tác đầu; clip nào cũng giữ lại
+# ít nhất TRIM_KEEP giây (clip quá ngắn thì bỏ ít hơn hoặc không bỏ).
+TRIM_HEAD = 1.0
+TRIM_HEAD_FIRST = 0.8
+TRIM_KEEP = 2.5
 SPEED = 1.15  # #221: tăng tốc nhẹ mọi clip khi ghép (clip.speed của Hậu kỳ), nhịp giống TikTok
 ENGINES = {'agy': 'AGY', 'muse': 'Muse', 'aidancing': 'AIDancing', 'codex': 'Codex'}
 # #221: video review 15–20 s, mỗi clip 5–6 s (Muse tối thiểu 5 s)
@@ -62,6 +68,12 @@ ASPECT = '9:16'
 CHECK_TIMEOUT = 30  # kiểm khớp mẫu: quá giờ = không khớp, tạo ảnh (an toàn hơn bỏ qua)
 WRITE_TIMEOUT = 90
 MOTION_MIN, MOTION_MAX = 300, 1500
+NOTE_MAX = 500
+# #227: nhịp nào cũng phải có chuyển động; câu "đứng yên" trong một nhịp dài quá STILL_MAX giây thì viết lại
+STILL = re.compile(r'\b(?:stand|stands|standing|hold|holds|holding|stay|stays|staying|remain|remains|remaining)\s+'
+                   r'(?:completely\s+|perfectly\s+|totally\s+)?still\b|\bmotionless\b|\bfreez(?:e|es|ing)\b|'
+                   r'\bhold(?:s|ing)?\s+(?:the|this|that|her)\s+pose\b|\bfor a beat\b', re.I)
+STILL_MAX = 1
 POLL = 3.0  # giây giữa hai lần hỏi Node
 NODE_FAILS = 20  # Node không trả lời chừng này lần liền thì báo lỗi clip
 CLIP_TIMEOUT = 45 * 60
@@ -139,6 +151,7 @@ class JobIn(BaseModel):
     clip_sec: int = Field(LIMITS['clip_sec']['default'], ge=LIMITS['clip_sec']['min'], le=LIMITS['clip_sec']['max'])
     join: JoinId = 'random'
     engine: EngineId = 'agy'
+    note: str = Field('', max_length=NOTE_MAX)  # #227: Ghi chú ghép, AI viết prompt ảnh gốc làm theo
 
 
 class OptionsIn(BaseModel):
@@ -152,6 +165,7 @@ class OptionsIn(BaseModel):
     clip_sec: Optional[int] = ClipSec
     join: Optional[JoinId] = None
     engine: Optional[EngineId] = None
+    note: Optional[str] = Field(None, max_length=NOTE_MAX)
 
 
 class MasterIn(BaseModel):
@@ -344,6 +358,15 @@ def master_draft(job: dict, refs: dict[str, Path]) -> str:
         outfit=(' and '.join(outfits) + (' are' if len(outfits) > 1 else ' is')) if outfits else 'ref-2 is')
 
 
+def note_text(job: dict) -> str:
+    """#227: Ghi chú ghép của người dùng (vd "giữ túi xách, đổi giày thành sneaker trắng") thành một yêu cầu bắt buộc."""
+    note = ' '.join(str(job.get('master_note') or '').split())
+    if not note:
+        return ''
+    return (f'\nGhi chú của người dùng (bắt buộc làm đúng, viết thành câu lệnh tiếng Anh rõ ràng trong prompt, '
+            f'ưu tiên hơn khung khi khác nhau): «{note}»\n')
+
+
 MASTER_SPEC = '{"prompt": "English image prompt, 80-220 words", "summary_vi": "một câu tiếng Việt"}'
 
 
@@ -363,7 +386,7 @@ def master_writer_prompt(job: dict, refs: dict[str, Path]) -> str:
 Mẫu video: {TEMPLATES[job['template']]}{' · đạo cụ ' + PROPS[job['prop']] if job['template'] == 'cam-may' else ''}.
 Ảnh đính kèm:
 {chr(10).join(roles)}
-
+{note_text(job)}
 Khung prompt đã chọn (giữ cấu trúc, câu lệnh và tư thế; thay chữ chung chung bằng chi tiết thật thấy trong ảnh: màu, chất
 liệu, kiểu đồ, phụ kiện, bối cảnh; không thêm chữ, biển hiệu, tên cửa hàng):
 
@@ -438,8 +461,31 @@ Hand Actions, Body Movement, Dress Interaction, Ending Pose. Clip chỉ {job['cl
 dứt khoát, nhanh gọn kiểu TikTok, không có mốc nào quá 0:{job['clip_sec']:02d}:
 {beats_text(job['clip_sec'])}
 (gộp được Hand Actions, Body Movement, Dress Interaction vào nhịp động tác giữa). `title` là tên ngắn tiếng Việt.
+{MOVE_RULES}
 Trả duy nhất một khối ```json:
 {{"clips": [{{"k": {ks[0]}, "title": "...", "prompt": "..."}}]}}"""
+
+
+MOVE_RULES = """Nhiều chuyển động (bắt buộc):
+- Nhịp nào cũng có chuyển động thấy rõ, không nhịp nào cô ấy chỉ đứng yên (không viết "stands still", "holds still",
+  "motionless", "holds the pose", "for a beat").
+- Starting Pose tối đa 1 giây, đúng khung đầu và đã bắt đầu chuyển sang động tác.
+- Mỗi clip kết hợp ít nhất hai trong ba nhóm: tay chạm / vuốt / véo / kéo từng phần đồ (gọi đúng tên chi tiết thấy trong
+  ảnh); xoay người (3/4, nghiêng, quay lưng, xoay trọn vòng); đổi dáng (chống hông, dồn trọng tâm, vuốt tóc, chữ V,
+  bước nhẹ).
+- Chuyển động liền mạch suốt clip, động tác nối thẳng động tác, nhịp nhanh kiểu TikTok.
+- Ending Pose về gần giữa khung bằng chuyển động (xoay về, buông tay, dồn trọng tâm), không đứng giữ lâu."""
+
+
+def still_beats(p: str) -> list[str]:
+    """Các nhịp "(0:aa-0:bb)" dài quá STILL_MAX giây mà có câu đứng yên (#227)."""
+    marks = list(re.finditer(r'[(\[]0:(\d{2})\s*[-–]\s*0:(\d{2})[)\]]', p))
+    out = []
+    for i, m in enumerate(marks):
+        text = p[m.end():marks[i + 1].start() if i + 1 < len(marks) else len(p)]
+        if int(m.group(2)) - int(m.group(1)) > STILL_MAX and (w := STILL.search(text)):
+            out.append(f'0:{m.group(1)}-0:{m.group(2)} «{w.group(0)}»')
+    return out
 
 
 SECONDS = re.compile(r'\b(\d+)-second(?= vertical)', re.I)  # câu mở "<N>-second vertical ... clip"
@@ -455,6 +501,8 @@ def clip_problems(c, k: int, clip_sec: int | None = None) -> list[str]:
         out.append(f'clip {k}: prompt dài {len(p)} ký tự (cần {MOTION_MIN}–{MOTION_MAX})')
     if 'ending pose' not in p.lower():
         out.append(f'clip {k}: thiếu mục Ending Pose')
+    for b in still_beats(p):
+        out.append(f'clip {k}: nhịp {b} đứng yên quá {STILL_MAX} giây, nhịp nào cũng phải có chuyển động')
     if clip_sec:
         if any(int(x) != clip_sec for x in SECONDS.findall(p)):
             out.append(f'clip {k}: phải ghi "{clip_sec}-second" (mỗi clip {clip_sec} giây)')
@@ -489,6 +537,12 @@ def muse_prompt(job: dict, clip: dict) -> str:
     if job['template'] == 'cam-may' and 'face 100% hidden' not in p.lower():
         parts.append(FACE_RULE.format(Prop=PROP_EN[job['prop']].capitalize()))
     return '\n'.join([*parts, CAMERA, SILENT, FIRST_FRAME])
+
+
+def head_trim(index: int, dur: float) -> float:
+    """Số giây bỏ ở đầu clip thứ `index` (0 = clip 1) dài `dur` giây: TRIM_HEAD(_FIRST), giữ lại ≥ TRIM_KEEP giây."""
+    want = TRIM_HEAD_FIRST if index == 0 else TRIM_HEAD
+    return round(max(0.0, min(want, float(dur) - TRIM_KEEP)), 3)
 
 
 def join_types(join: str, n: int, rnd: random.Random | None = None) -> list[str]:
@@ -959,10 +1013,14 @@ def create_router(data: Path, edits) -> APIRouter:
             ops = [{'op': 'clip.speed', 'index': i, 't0': float(ec.get('in') or 0.0),
                     't1': float(ec.get('out') or ec['dur']), 'rate': SPEED, 'audio': 'mute'}
                    for i, ec in enumerate(edit['clips'])]
+            # #227: bỏ ~1 s đứng yên ở đầu mọi clip (mốc file gốc), giữ lại ≥ TRIM_KEEP giây
+            trims = [head_trim(i, ec['dur']) for i, ec in enumerate(edit['clips'])]
+            ops += [{'op': 'clip.trim', 'index': i, 'in': float(ec.get('in') or 0.0) + tr}
+                    for i, (ec, tr) in enumerate(zip(edit['clips'], trims)) if tr > 0]
             types = join_types(job['join'], len(srcs) - 1)
             ops += [{'op': 'join.set', 'index': i, 'type': t, **({} if t == 'cut' else {'dur': JOIN_DUR})}
                     for i, t in enumerate(types)]
-            a.update(joins=types, speed=SPEED)
+            a.update(joins=types, speed=SPEED, trims=trims)
             edit = edits.apply_ops(edit['id'], ops, by='showcase')
             if edit['audio'].get('music') or edit.get('sounds'):
                 raise RuntimeError('bản dựng có nhạc / âm thanh ngoài ý muốn')
@@ -1088,6 +1146,7 @@ def create_router(data: Path, edits) -> APIRouter:
                'inputs': {'dressed': ins.dressed, 'person': ins.person, 'outfits': list(ins.outfits)},
                'background': {'id': body.background.id, 'ref': body.background.ref if body.background.id == 'ref' else None},
                'total': body.total, 'clip_sec': body.clip_sec, 'join': body.join, 'engine': body.engine,
+               'master_note': body.note.strip(),
                'check': {'status': 'idle', 'ok': None, 'reason': '', 'raw': None},
                'decision': None,
                'master': {'status': 'idle', 'engine': body.engine, 'prompt': '', 'path': None, 'error': None},
@@ -1120,6 +1179,8 @@ def create_router(data: Path, edits) -> APIRouter:
         for k in ('template', 'prop', 'join', 'engine'):
             if k in f:
                 job[k] = f[k]
+        if 'note' in f:
+            job['master_note'] = f['note'].strip()
         if 'engine' in f and job['master']['status'] in ('idle', 'error'):
             job['master']['engine'] = f['engine']
         if before != (job['inputs'], job['template'], job['prop'], job['background']):

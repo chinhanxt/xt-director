@@ -467,6 +467,74 @@ def test_motion_validation_and_muse_prompt_use_clip_sec():
     assert SC.muse_prompt(job, {'prompt': wrong}).startswith('6-second vertical outfit-check clip.')
 
 
+def test_motion_rules_ask_for_lots_of_movement():
+    # #227 chinhan: "ưu tiên nhiều chuyển động, hạn chế để nhân vật đứng yên, dùng tay sờ vào trang phục, xoay, pose"
+    for t in ('cam-may', 'tao-dang'):
+        job = {'template': t, 'prop': 'phone', 'clip_sec': 6, 'clips': [SC.new_clip('0123456789', k) for k in (1, 2, 3)]}
+        task = SC.motion_task(job, [1, 2, 3])
+        for must in ('Nhịp nào cũng có chuyển động', 'không nhịp nào cô ấy chỉ đứng', 'ít nhất hai trong ba nhóm',
+                     'Starting Pose tối đa 1 giây', 'đã bắt đầu chuyển sang động tác', 'chạm', 'xoay người',
+                     'đổi dáng', 'liền mạch', 'không đứng giữ lâu', '"stands still"', 'static, locked-off'):
+            assert must.lower() in task.lower(), (t, must)
+        rules = SC.motion_rules(job)
+        assert 'Nhiều chuyển động' in rules and '0,5–1 giây' in rules
+        # prompt mẫu trong skill: 400–700 ký tự, qua kiểm (không nhịp đứng yên), có xoay + chạm đồ
+        import re
+        examples = re.findall(r'^> (.*)$', (SC.SKILLS / f'motion-{t}.md').read_text(), re.M)
+        assert len(examples) == 2
+        for ex in examples:
+            ex = ex.replace('<clipSec>', '6')
+            assert 400 <= len(ex) <= 700, len(ex)
+            assert SC.clip_problems({'prompt': ex}, 1, 6) == []
+            assert re.search(r'\b(turn|turns|spins|swivels)\b', ex) and re.search(r'\b(smooth|pinch|tug|brush)', ex)
+            assert 'standing still' not in ex and 'holding the back view' not in ex
+
+
+def test_validator_rejects_beat_standing_still_over_1s():
+    base = ('6-second vertical outfit-check clip. Starting Pose (0:00-0:01): exactly as in the attached image, phone over '
+            'the face, already turning. Body Movement (0:01-0:04): {mid} Dress Interaction: fingers pinch the lace trim '
+            'and tug the ribbon bow. Ending Pose (0:04-0:06): {end} ')
+    moving = 'she turns 3/4 left then right while smoothing the camisole, weight shifting from hip to hip.'
+    ok = base.format(mid=moving, end='she swivels back to center, hand dropping, phone still covering the face.')
+    ok += 'x' * max(0, 320 - len(ok))
+    assert SC.clip_problems({'prompt': ok}, 1, 6) == []  # "phone still covering" không phải đứng yên
+    for still in ('she stands still and looks at the camera.', 'she holds still for a moment.',
+                  'she holds the pose, motionless.', 'she pauses, holding the back view for a beat.'):
+        bad = base.format(mid=still, end='she turns back to center.') + 'x' * 120
+        probs = SC.clip_problems({'prompt': bad}, 1, 6)
+        assert any('đứng yên quá 1 giây' in x and '0:01-0:04' in x for x in probs), (still, probs)
+    end_hold = base.format(mid=moving, end='she stands still, centered.') + 'x' * 120
+    assert any('0:04-0:06' in x for x in SC.clip_problems({'prompt': end_hold}, 1, 6))
+    short = ('6-second vertical outfit-check clip. Starting Pose (0:00-0:01): standing still exactly as in the image. '
+             'Body Movement (0:01-0:04): ' + moving + ' Ending Pose (0:04-0:06): she turns back to center. ' + 'x' * 150)
+    assert SC.clip_problems({'prompt': short}, 1, 6) == []  # nhịp 1 giây đầu: được
+
+
+@pytest.mark.asyncio
+async def test_master_note_saved_and_sent_to_ai_writer(env):
+    note = 'giữ túi xách, đổi giày thành sneaker trắng'
+    async with env.client:
+        job = await new_job(env, inputs={'person': '/files/uploads/person.png', 'outfits': ['/files/uploads/outfit.png']},
+                            note=note)
+        assert job['master_note'] == note and job_file(env, job['id'])['master_note'] == note
+        await env.client.post(f"/api/showcase/jobs/{job['id']}/master/prompt")
+        await until(lambda: job_file(env, job['id'])['master']['prompt'])
+        p = env.agy.of('master')[0]['prompt']
+        assert f'«{note}»' in p and 'Ghi chú của người dùng' in p and p.index(note) < p.index('Khung prompt đã chọn')
+        # đổi ghi chú qua tùy chọn gửi kèm, xoá ghi chú thì không còn dòng ghi chú
+        r = await env.client.post(f"/api/showcase/jobs/{job['id']}/master/prompt", json={'note': '  thêm mũ len  '})
+        assert r.json()['job']['master_note'] == 'thêm mũ len'
+        await until(lambda: len(env.agy.of('master')) == 2 and job_file(env, job['id'])['master']['status'] == 'idle')
+        assert '«thêm mũ len»' in env.agy.of('master')[1]['prompt']
+        r = await env.client.post(f"/api/showcase/jobs/{job['id']}/master/prompt", json={'note': ''})
+        assert r.json()['job']['master_note'] == ''
+        await until(lambda: len(env.agy.of('master')) == 3 and job_file(env, job['id'])['master']['status'] == 'idle')
+        assert 'Ghi chú của người dùng' not in env.agy.of('master')[2]['prompt']
+        too_long = await env.client.post('/api/showcase/jobs', json={'inputs': {'dressed': '/files/uploads/dressed.png'},
+                                                                      'note': 'x' * 501})
+        assert too_long.status_code == 422
+
+
 # ─── (4) clip Muse ────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
@@ -601,7 +669,11 @@ async def test_all_clips_done_auto_assembles_then_retry_makes_new_edit(env):
         # #221: tăng tốc SPEED cả clip theo độ dài đo thật, rồi nối Ngẫu nhiên (mặc định) 0,3 s, không trùng chỗ liền trước
         assert ops[:3] == [{'op': 'clip.speed', 'index': i, 't0': 0.0, 't1': 8.0, 'rate': 1.15, 'audio': 'mute'}
                            for i in range(3)]
-        joins = [o for o in ops[3:]]
+        # #227: bỏ đoạn đứng yên đầu mọi clip (clip 1: 0,8 s; còn lại 1 s), clip 8 s vẫn còn ≥ 2,5 s
+        assert ops[3:6] == [{'op': 'clip.trim', 'index': 0, 'in': 0.8}, {'op': 'clip.trim', 'index': 1, 'in': 1.0},
+                            {'op': 'clip.trim', 'index': 2, 'in': 1.0}]
+        assert j['assemble']['trims'] == [0.8, 1.0, 1.0]
+        joins = [o for o in ops[6:]]
         assert [(o['op'], o['index'], o['dur']) for o in joins] == [('join.set', 0, 0.3), ('join.set', 1, 0.3)]
         types = [o['type'] for o in joins]
         assert set(types) <= set(SC.RANDOM_POOL) and types[0] != types[1]
@@ -635,7 +707,19 @@ async def test_chosen_hf_join_used_everywhere_with_0_3(env):
         await run_all(env, job['id'], 2)
         await until(lambda: job_file(env, job['id'])['assemble']['status'] == 'done')
     assert env.edits.ops[0][1] == [{'op': 'clip.speed', 'index': i, 't0': 0.0, 't1': 8.0, 'rate': SC.SPEED, 'audio': 'mute'}
-                                   for i in range(2)] + [{'op': 'join.set', 'index': 0, 'type': 'blur', 'dur': 0.3}]
+                                   for i in range(2)] + [{'op': 'clip.trim', 'index': 0, 'in': 0.8},
+                                                         {'op': 'clip.trim', 'index': 1, 'in': 1.0}] + [
+                                       {'op': 'join.set', 'index': 0, 'type': 'blur', 'dur': 0.3}]
+
+
+def test_head_trim_keeps_at_least_2_5_seconds():
+    assert (SC.TRIM_HEAD, SC.TRIM_HEAD_FIRST, SC.TRIM_KEEP) == (1.0, 0.8, 2.5)
+    assert [SC.head_trim(i, 6.0) for i in range(3)] == [0.8, 1.0, 1.0]
+    assert SC.head_trim(1, 3.0) == 0.5 and SC.head_trim(0, 3.0) == 0.5  # clip ngắn: bỏ ít hơn
+    assert SC.head_trim(1, 2.0) == 0.0 and SC.head_trim(0, 2.5) == 0.0  # quá ngắn: không bỏ
+    for i in range(4):
+        for dur in (2.0, 2.6, 3.0, 3.4, 5.0, 6.0, 10.0):
+            assert dur - SC.head_trim(i, dur) >= SC.TRIM_KEEP - 1e-9 or SC.head_trim(i, dur) == 0
 
 
 def test_random_joins_never_repeat_back_to_back():
@@ -717,10 +801,10 @@ def test_server_mounts_showcase(monkeypatch, tmp_path):
 
 # ─── ghép thật bằng ffmpeg (5 clip 2 s) ───────────────────────────────────────
 
-def colour_clip(path: Path, color: str, audio: bool):
-    args = ['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c={color}:s=270x480:r=24:d=2']
+def colour_clip(path: Path, color: str, audio: bool, sec: float = 2):
+    args = ['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c={color}:s=270x480:r=24:d={sec}']
     if audio:
-        args += ['-f', 'lavfi', '-i', 'sine=f=440:d=2', '-shortest']
+        args += ['-f', 'lavfi', '-i', f'sine=f=440:d={sec}', '-shortest']
     subprocess.run([*args, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', *(['-c:a', 'aac'] if audio else []), str(path)],
                    check=True)
 
@@ -741,7 +825,7 @@ class FirstUnused:
 @pytest.mark.skipif(not __import__('post_hf').BIN.exists(), reason='cần HyperFrames (cd flowfit/hf && npm ci)')
 @pytest.mark.asyncio
 async def test_real_assemble_random_joins_speed_silent_1080x1920(env, monkeypatch):
-    # 6 clip 2 s, chuyển cảnh Ngẫu nhiên: 5 chỗ nối = đủ 5 kiểu RANDOM_POOL (fade ffmpeg + 4 kiểu HyperFrames), tăng tốc
+    # 6 clip 3,5 s (#227: đủ dài để bỏ đầu 0,8 / 1 s mà còn 2,5 s), chuyển cảnh Ngẫu nhiên: 5 chỗ nối = đủ 5 kiểu RANDOM_POOL (fade ffmpeg + 4 kiểu HyperFrames), tăng tốc
     # 1,15 mọi clip; render bản cuối thật qua Hậu kỳ (bản dựng showcase miễn luật không lặp)
     import post_render
     monkeypatch.setattr(SC, 'random', FirstUnused())
@@ -757,7 +841,7 @@ async def test_real_assemble_random_joins_speed_silent_1080x1920(env, monkeypatc
         names = []
         for k, color in enumerate(('red', 'green', 'blue', 'yellow', 'white', 'purple'), 1):
             name = f'c{k}.mp4'
-            colour_clip(env.media / name, color, audio=k == 2)  # clip 2 có tiếng: phải bị tắt
+            colour_clip(env.media / name, color, audio=k == 2, sec=3.5)  # clip 2 có tiếng: phải bị tắt
             names.append(name)
         j['clips'] = [{**j['clips'][0], 'k': k, 'row': f'showcase-{jid}-{k}', 'status': 'done', 'file': n}
                       for k, n in enumerate(names, 1)]
@@ -771,13 +855,18 @@ async def test_real_assemble_random_joins_speed_silent_1080x1920(env, monkeypatc
     edit = json.loads((env.data / 'post' / j['assemble']['edit_id'] / 'edit.json').read_text())
     assert [x['type'] for x in edit['joins']] == list(SC.RANDOM_POOL) and all(x['dur'] == 0.3 for x in edit['joins'])
     assert all(c['speed']['rate'] == SC.SPEED for c in edit['clips'])
+    trims = [SC.head_trim(i, c['dur']) for i, c in enumerate(j['clips'])]
+    assert trims == [0.8] + [1.0] * 5 and j['assemble']['trims'] == trims
+    assert [round(c['in'], 3) for c in edit['clips']] == trims  # bỏ đầu bằng clip.trim của Hậu kỳ
+    assert all(c['out'] - c['in'] >= SC.TRIM_KEEP for c in edit['clips'])
     out = env.media / j['assemble']['file']
     probe = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,width,height',
                                        '-show_entries', 'format=duration', '-of', 'json', str(out)],
                                       capture_output=True, text=True, check=True).stdout)
     video = [s for s in probe['streams'] if s['codec_type'] == 'video'][0]
     assert (video['width'], video['height']) == (1080, 1920)
-    expected = sum(c['dur'] for c in j['clips']) / SC.SPEED - 5 * SC.JOIN_DUR  # độ dài đo thật, ≈ 12/1,15 − 1,5
+    untrimmed = sum(c['dur'] for c in j['clips']) / SC.SPEED - 5 * SC.JOIN_DUR  # độ dài đo thật, ≈ 21/1,15 − 1,5
+    expected = untrimmed - sum(trims) / SC.SPEED  # #227: ngắn hơn ≈ (0,8 + 5×1)/1,15 ≈ 5 s
     assert abs(float(probe['format']['duration']) - expected) < 0.25, (probe['format']['duration'], expected)
     assert abs(j['assemble']['duration'] - expected) < 0.25
     if any(s['codec_type'] == 'audio' for s in probe['streams']):  # Hậu kỳ luôn có track tiếng: phải im lặng
