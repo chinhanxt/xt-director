@@ -88,8 +88,8 @@ test("video ngắn: Muse trả lời từ chối (không tệp) thì báo ngay \
   }
 });
 
-test("video ngắn: Muse báo 达到上限 thì lỗi \"giới hạn lượt\" kèm câu của Muse, tài khoản không bị DIE", async () => {
-  const { engine, marks, cleanup } = fakeEngine("", "Bạn đã 达到上限 hôm nay, thử lại sau");
+test("video ngắn: câu trả lời của Muse báo 达到上限 thì lỗi \"giới hạn lượt\" kèm câu của Muse, tài khoản không bị DIE", async () => {
+  const { engine, marks, cleanup } = fakeEngine("Bạn đã 达到上限 hôm nay, thử lại sau");
   try {
     await assert.rejects(
       engine.generateVideo({ prompt: "khoe đồ", duration: "8s", aspectRatio: "9:16", audioMode: "off", museStitch: false }),
@@ -107,6 +107,18 @@ test("video ngắn: Muse báo \"clip attached below\" mà tệp còn là khung c
   try {
     const out = await engine.generateVideo({ prompt: "khoe đồ", duration: "6s", aspectRatio: "9:16", audioMode: "off", museStitch: false });
     assert.ok(out && out.video && /\.mp4$/.test(out.video.filename), JSON.stringify(out));
+  } finally {
+    cleanup();
+  }
+});
+
+test("chữ token limit / quota ở chỗ khác trên trang (nhật ký Searched memory…) không bị coi là giới hạn: vẫn lấy được video", async () => {
+  const reply = "The finished clip is attached below.";
+  const pageTail = "Searched memory for quota settings issue 5:40 pm Fix token limit out of credits " + reply;
+  const { engine, cleanup } = fakeEngine(reply, pageTail, { lazyVideo: true });
+  try {
+    const out = await engine.generateVideo({ prompt: "khoe đồ", duration: "6s", aspectRatio: "9:16", audioMode: "off", museStitch: false });
+    assert.ok(out && out.video, JSON.stringify(out));
   } finally {
     cleanup();
   }
