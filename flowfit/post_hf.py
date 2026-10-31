@@ -1008,7 +1008,7 @@ def clip_name(i: int, src: str) -> str:
 
 
 JOIN_BLOCKS = {'light-leak': 'organic-light-leak-overlay', 'flash': 'editorial-flash-overlay'}  # khối đã cài (#120)
-JOIN_WASH = {'fade-through': '#f8f5ec', 'flash': '#ffffff'}  # màu lớp phủ giữa chỗ nối (fade-through: giấy ngà)
+JOIN_WASH = {'fade-through': '#f8f5ec', 'flash': '#ffffff', 'fadeblack': '#000000'}  # màu lớp phủ giữa chỗ nối (fade-through: giấy ngà)
 JOIN_CSS = '.jwash { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 1; opacity: 0; }\n'
 
 
@@ -1026,8 +1026,23 @@ def join_tweens(kind: str, a: str, b: str, t: float, d: float, scale: float, was
     T, D, h = num(t), num(d), num(d / 2)
     no = 'immediateRender: false'
     blur = lambda px: f'"blur({num(px * scale)}px)"'  # noqa: E731
-    if kind == 'fade':
+    if kind in ('fade', 'dissolve'):  # dissolve (#229, xfade chấm tan): xem trước hòa tan như fade
         return [f'tl.fromTo("{b}", {{opacity: 0}}, {{opacity: 1, duration: {D}}}, {T});']
+    # #229 kiểu xfade của ffmpeg: bản xuất vẽ bằng ffmpeg, xem trước dựng lại cùng hình học, tiến độ tuyến tính như xfade
+    lin = 'ease: "none"'
+    if kind == 'fadeblack':  # xfade fadeblack: tối hẳn về đen rồi sáng lên clip sau
+        return [f'tl.fromTo("{wash}", {{opacity: 0}}, {{opacity: 1, duration: {h}, {lin}, {no}}}, {T});',
+                f'tl.to("{wash}", {{opacity: 0, duration: {h}, {lin}}}, {num(t + d / 2)});',
+                f'tl.fromTo("{b}", {{opacity: 0}}, {{opacity: 1, duration: 0.01}}, {num(t + d / 2)});']
+    if kind == 'slideleft':  # xfade slideleft: hai hình cùng trượt sang trái
+        return [f'tl.fromTo("{a}", {{xPercent: 0}}, {{xPercent: -100, duration: {D}, {lin}, {no}}}, {T});',
+                f'tl.fromTo("{b}", {{xPercent: 100}}, {{xPercent: 0, duration: {D}, {lin}}}, {T});']
+    if kind == 'smoothleft':  # xfade smoothleft: mép mềm quét từ phải sang trái lộ hình sau
+        return [f'tl.fromTo("{b}", {{clipPath: "inset(0% 0% 0% 100%)"}}, {{clipPath: "inset(0% 0% 0% 0%)", '
+                f'duration: {D}, {lin}}}, {T});']
+    if kind == 'circleopen':  # xfade circleopen: vòng tròn mở từ giữa khung
+        return [f'tl.fromTo("{b}", {{clipPath: "circle(0% at 50% 50%)"}}, {{clipPath: "circle(71% at 50% 50%)", '
+                f'duration: {D}, {lin}}}, {T});']
     if kind == 'blur':  # transitions-blur: hình trước nhoè dần, hình sau hiện ra từ nhoè
         return [f'tl.fromTo("{a}", {{filter: {blur(0)}}}, {{filter: {blur(32)}, duration: {D}, ease: "power1.in", {no}}}, {T});',
                 f'tl.fromTo("{b}", {{opacity: 0, filter: {blur(32)}}}, {{opacity: 1, filter: {blur(0)}, duration: {D}, '

@@ -20,8 +20,14 @@
       { id: "ref", name: "Ảnh nền tham chiếu…" },
     ],
     joins: [
-      { id: "random", name: "Ngẫu nhiên" },
+      { id: "random", name: "Ngẫu nhiên (nhanh)" },
+      { id: "random-hf", name: "Ngẫu nhiên (nâng cao)", hint: "Đẹp hơn nhưng ghép lâu hơn, ~10 phút (cần HyperFrames)" },
       { id: "fade", name: "Hòa tan" },
+      { id: "dissolve", name: "Tan điểm" },
+      { id: "fadeblack", name: "Mờ qua đen" },
+      { id: "slideleft", name: "Trượt ngang" },
+      { id: "smoothleft", name: "Lướt mượt" },
+      { id: "circleopen", name: "Mở vòng" },
       { id: "fade-through", name: "Tối dần" },
       { id: "blur", name: "Nhòe" },
       { id: "flash", name: "Lóe sáng" },
@@ -92,6 +98,7 @@
   const SET_V = 3; // #221: mặc định 18 s / 6 s / Ngẫu nhiên; 3: bỏ mẫu + thời lượng + chuyển cảnh bị ghi nhầm từ job cũ
   const TOTAL_CHIPS = [15, 18, 20, 30]; // #227: Thời lượng chọn nhanh
   const SEC_CHIPS = [5, 6, 8];
+  const CLEANED = "Đã dọn clip của job này, tạo job mới để làm lại";
   const $ = (sel) => document.querySelector(sel);
   const ic = (name, cls) => `<i data-lucide="${name}"${cls ? ` class="${cls}"` : ""}></i>`;
   const esc = (s) =>
@@ -571,6 +578,10 @@
     const secs = [...new Set([...SEC_CHIPS, st.set.clipSec])].filter((v) => inLim(v, lim.clip_min, lim.clip_max)).sort((a, b) => a - b);
     setHtml($("#scSecChips"), chips("data-sc-sec", secs.map((v) => ({ id: v, name: `${v}s` })), st.set.clipSec));
     fillSelect("#scJoin", o.joins, st.set.join);
+    // #229: Ngẫu nhiên (nâng cao) ghép lâu hơn: gợi ý ngay dưới ô chọn
+    const jh = (o.joins.find((x) => x.id === st.set.join) || {}).hint || "";
+    $("#scJoinHint").textContent = jh;
+    $("#scJoinHint").classList.toggle("hidden", !jh);
     fillSelect("#scEngine", o.engines, st.set.engine);
     fillSelect("#scSwapEngine", o.engines, st.set.engine);
     const note = $("#scNote");
@@ -653,7 +664,8 @@
           : { cls: "warn", icon: "triangle-alert", text: "Còn clip chưa có prompt chuyển động" };
       return { kind: "motion", icon: "sparkles", label: cs.some((c) => promptOf(c)) ? "Phân tích lại" : "Phân tích chuyển động", why };
     }
-    if (a.status === "done" && done === cs.length) return { kind: "done", icon: "circle-play", label: "Xem video", why: { cls: "ok", icon: "circle-check", text: "Đã ghép xong, video lưu trong Thư viện" } };
+    if (a.status === "done" && done === cs.length)
+      return { kind: "done", icon: "circle-play", label: "Xem video", why: { cls: "ok", icon: "circle-check", text: st.job?.cleaned ? "Đã dọn clip, chỉ giữ video hoàn chỉnh trong Thư viện" : "Đã ghép xong, video lưu trong Thư viện" } };
     if (a.status === "error" && done === cs.length) return { kind: "assemble", icon: "refresh-cw", label: "Ghép lại", why: { cls: "bad", icon: "circle-alert", text: `Ghép lỗi: ${a.error || "không rõ"}` } };
     if (done === cs.length) return spin("Đang chờ ghép…", "Đủ clip, FlowFit tự ghép");
     const todo = cs.length - done;
@@ -710,6 +722,7 @@
       return { cls: "run", icon: "loader-circle", spin: true, text: `Đang tạo ${Math.max(0, Math.round((Date.now() - t0) / 1000))}s` };
     }
     if (s === "queued") return { cls: "run", icon: "clock", text: "Đang xếp hàng" };
+    if (c.cleaned) return { cls: "", icon: "eraser", text: "Đã dọn" }; // #229: file clip đã xoá, chỉ giữ video
     if (s === "done") return { cls: "ok", icon: "circle-check", text: "Xong" };
     if (s === "error") {
       // #222: Muse từ chối / giới hạn lượt: nguyên văn câu Muse + cách xử lý (server ghép sẵn), không thêm "Lỗi:"
@@ -724,12 +737,21 @@
   function setMedia(box, kind, url, empty) {
     const cur = box.querySelector(kind);
     if (url && cur && cur.getAttribute("src") === url) return;
+    if (url && box.dataset.missing === url) return; // đã biết file không còn: không nạp lại mỗi lần vẽ
+    delete box.dataset.missing;
     if (!url) return setHtml(box, `<div class="showcase-empty">${empty}</div>`);
     box.dataset.html = "";
     box.innerHTML =
       kind === "img"
         ? `<img src="${esc(url)}" alt="Ảnh gốc" draggable="false" />`
         : `<video src="${esc(url)}" muted loop autoplay playsinline ${box.id === "scFinalBox" ? "controls" : ""}></video>`;
+    // #229: file đã xoá khỏi Thư viện (dọn tay / dọn clip): báo không còn file thay vì khung phát hỏng
+    box.querySelector(kind).addEventListener("error", () => {
+      if (box.querySelector(kind)?.getAttribute("src") !== url) return;
+      box.dataset.html = "";
+      box.dataset.missing = url;
+      box.innerHTML = `<div class="showcase-empty">${ic("circle-alert")}<span>${kind === "img" ? "Không còn file ảnh" : "Không còn file video"}</span></div>`;
+    });
   }
 
   function paintClips() {
@@ -773,15 +795,16 @@
       stEl.className = `showcase-clip-status ${s.cls}`;
       setHtml(stEl, line(s));
       el.dataset.status = c.status || "idle";
-      setMedia(el.querySelector("[data-v]"), "video", c.status === "done" ? fileUrl(c.url || c.file) : "", `${ic(c.status === "running" ? "loader-circle" : "video", c.status === "running" ? "spin" : "")}`);
+      setMedia(el.querySelector("[data-v]"), "video", c.status === "done" && !c.cleaned ? fileUrl(c.url || c.file) : "", c.cleaned ? `${ic("eraser")}<span>Đã dọn</span>` : `${ic(c.status === "running" ? "loader-circle" : "video", c.status === "running" ? "spin" : "")}`);
       const working = ["running", "queued"].includes(c.status);
       const again = ["done", "error"].includes(c.status);
       const busy = st.busy[`clip${k}`] || st.busy.run;
-      const canRun = editable && Boolean(promptOf(c)) && !working && hasMaster && !busy;
+      const cleaned = Boolean(st.job?.cleaned);
+      const canRun = editable && Boolean(promptOf(c)) && !working && hasMaster && !busy && !cleaned;
       const rw = st.busy[`motion${k}`];
       setHtml(
         el.querySelector("[data-acts]"),
-        `${again ? `<button class="btn sm" type="button" data-sc-clip="${k}" ${canRun ? "" : "disabled"} title="Tạo lại clip này bằng Muse (tốn 1 lượt)">${ic("rotate-ccw")}<span>Thử lại</span></button>` : ""}
+        `${again ? `<button class="btn sm" type="button" data-sc-clip="${k}" ${canRun ? "" : "disabled"} title="${cleaned ? CLEANED : "Tạo lại clip này bằng Muse (tốn 1 lượt)"}">${ic("rotate-ccw")}<span>Thử lại</span></button>` : ""}
          <button class="btn sm btn-ghost" type="button" data-sc-rewrite="${k}" ${editable && !working && !rw && !motionWriting() ? "" : "disabled"} title="AI viết lại prompt clip này">${ic(rw ? "loader-circle" : "pencil", rw ? "spin" : "")}<span>Viết lại</span></button>`
       );
     });
@@ -837,8 +860,9 @@
     btn.title = nx.kind === "run" ? "Bước duyệt: bấm mới gửi clip sang Muse (tốn lượt)" : nx.kind === "master" ? `Tạo ảnh gốc 9:16 bằng ${nameOf("engines", st.set.engine)}` : "";
     $("#scEngineWrap").classList.toggle("hidden", !nx.engine);
     const a = st.job?.assemble || {};
-    $("#scNextPost").classList.toggle("hidden", nx.kind !== "done");
-    $("#scNextPost").disabled = !a.edit_id;
+    $("#scNextPost").classList.toggle("hidden", nx.kind !== "done" || !a.edit_id); // #229: bản dựng đã dọn thì ẩn
+    $("#scNextClean").classList.toggle("hidden", nx.kind !== "done" || Boolean(st.job?.cleaned));
+    $("#scNextClean").disabled = Boolean(st.busy.clean);
     $("#scNextNew").classList.toggle("hidden", nx.kind !== "done");
 
     // phụ: Dùng ảnh khác làm ảnh gốc · Phân tích lại · Ghép lại
@@ -848,7 +872,7 @@
     $("#scMasterOther").disabled = working || st.busy.master;
     $("#scMotion").classList.toggle("hidden", !(masterPath() && cs.some((c) => promptOf(c)) && nx.kind !== "motion"));
     $("#scMotion").disabled = working || motionWriting();
-    $("#scReassemble").classList.toggle("hidden", !(a.status === "done" && cs.length && cs.every((c) => c.status === "done")));
+    $("#scReassemble").classList.toggle("hidden", !(a.status === "done" && cs.length && cs.every((c) => c.status === "done")) || Boolean(st.job?.cleaned));
     $("#scReassemble").disabled = Boolean(st.busy.assemble) || assembling();
 
     // ô gấp prompt ảnh gốc: khi phải tạo ảnh hoặc đã có prompt
@@ -890,6 +914,7 @@
     setHtml(fs, line(av));
     setMedia($("#scFinalBox"), "video", a.status === "done" ? fileUrl(a.url || a.file) : "", `${ic("film")}<span>Video ghép xong</span>`);
     $("#scOpenPost").disabled = !a.edit_id;
+    $("#scOpenPost").classList.toggle("hidden", Boolean(st.job?.cleaned));
     $("#scOpenPost").title = a.edit_id ? "Mở bản dựng trong Hậu kỳ để sửa tiếp" : "Chưa có bản dựng";
     $("#scJobLine").textContent = st.job ? `Job ${st.job.id} · ${nameOf("templates", st.set.template)} · ${wantN()} clip ${st.set.clipSec}s · ${nameOf("joins", st.set.join)}` : st.optsError || "1 bộ đồ ra 1 video khoe đồ dọc, không nhạc, không thoại";
     paintClips();
@@ -911,11 +936,11 @@
   // ---------- lịch sử (ô bật ra từ nút Lịch sử) ----------
   function jobStatus(j) {
     if (j.status && typeof j.status === "string" && !/^(idle|new|draft)$/.test(j.status)) {
-      const map = { done: "Đã xong", running: "Đang chạy", error: "Lỗi", assembling: "Đang ghép" };
+      const map = { done: j.cleaned ? "Đã xong · đã dọn clip" : "Đã xong", running: "Đang chạy", error: "Lỗi", assembling: "Đang ghép" };
       return map[j.status] || j.status;
     }
     const a = j.assemble?.status;
-    if (a === "done") return "Đã xong";
+    if (a === "done") return j.cleaned ? "Đã xong · đã dọn clip" : "Đã xong";
     if (a === "error") return "Ghép lỗi";
     if (a && a !== "idle") return "Đang ghép";
     const cs = Array.isArray(j.clips) ? j.clips : [];
@@ -1024,11 +1049,25 @@
     }
   }
 
-  function openPost() {
+  async function openPost() {
     const id = st.job?.assemble?.edit_id;
     if (!id) return;
+    // #229: bản dựng có thể đã bị xoá (dọn tay): báo thay vì mở Hậu kỳ rỗng
+    const r = await fetch(`/flowfit/api/post/edits/${encodeURIComponent(id)}`).catch(() => null);
+    if (r && r.status === 404) return toast("Bản dựng Hậu kỳ của job này không còn", true);
     ui()?.switchView("post");
     window.PostAgent?.openEdit?.(id, `Khoe đồ · ${st.job.id}`);
+  }
+
+  // #229: Dọn clip, chỉ giữ video: xoá mọi clip (mọi lần thử) + bản dựng Hậu kỳ + video ghép cũ của job
+  async function cleanup() {
+    const a = st.job?.assemble || {};
+    if (!st.job || a.status !== "done" || st.job.cleaned) return;
+    const n = clips().length;
+    const msg = `Xóa ${n} clip (mọi lần thử) khỏi Thư viện, bản dựng Hậu kỳ và video ghép cũ của job này?\n\nChỉ giữ video hoàn chỉnh "${a.file || ""}" và ảnh gốc. Không hoàn tác được.`;
+    if (!window.confirm(msg)) return;
+    const r = await act("clean", () => api(jobUrl("/cleanup"), { method: "POST", body: {} }));
+    if (r && !r.error) toast(`Đã dọn clip, chỉ giữ video ${a.file || ""}`);
   }
 
   function bind() {
@@ -1086,6 +1125,7 @@
     $("#scReassemble").addEventListener("click", reassemble);
     $("#scNew").addEventListener("click", newJob);
     $("#scNextNew").addEventListener("click", newJob);
+    $("#scNextClean").addEventListener("click", cleanup);
     $("#scHistBtn").addEventListener("click", loadHistory);
     $("#scHistReload").addEventListener("click", loadHistory);
     $("#scOpenPost").addEventListener("click", openPost);

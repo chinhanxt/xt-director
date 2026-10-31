@@ -86,7 +86,7 @@ class FakeNode:
         self.accounts = [{'id': f'a{i}', 'status': 'live'} for i in range(accounts)] + [
             {'id': 'x', 'status': 'die'}, {'id': 'y', 'status': 'active'}]  # chỉ tài khoản live được chia clip
         self.per_account_max = 0
-        self.bodies, self.jobs, self.tasks, self.uploads = [], {}, [], []
+        self.bodies, self.jobs, self.tasks, self.uploads, self.deletes = [], {}, [], [], []
         self.running_max = 0
         self.clip_src: Path | None = None
         self.clip_sec = 8
@@ -127,6 +127,14 @@ class FakeNode:
             (self.media / name).write_bytes(req.content)
             self.uploads.append(name)
             return httpx.Response(200, json={'ok': True, 'name': name, 'url': f'/v1/media/{name}'})
+        if path.startswith('/admin/media/') and req.method == 'DELETE':  # như server.js: 404 khi không có file
+            name = Path(httpx.URL(str(req.url)).path).name
+            self.deletes.append(name)
+            p = self.media / name
+            if not p.is_file():
+                return httpx.Response(404, json={'ok': False, 'error': 'File not found'})
+            p.unlink()
+            return httpx.Response(200, json={'ok': True})
         return httpx.Response(404)
 
     def job_of(self, row: str) -> tuple[str, dict]:
@@ -151,7 +159,7 @@ class FakeEdits:
     """Hàm bản dựng giả (post_edit.register): ghi lại clip, thao tác, render; render ra một file nhỏ."""
 
     def __init__(self, data: Path):
-        self.data, self.created, self.ops, self.renders = data, [], [], []
+        self.data, self.created, self.ops, self.renders, self.deleted = data, [], [], [], []
 
     def create_edit(self, clips, meta, analyze=True):
         eid = f'{len(self.created) + 1:010x}'
@@ -161,6 +169,10 @@ class FakeEdits:
     def apply_ops(self, edit_id, ops, by='showcase', group=''):
         self.ops.append((edit_id, ops))
         return {'id': edit_id, 'audio': {'music': ''}, 'sounds': []}
+
+    def delete_edit(self, edit_id, job, keep_render=None):
+        self.deleted.append((edit_id, job, keep_render))
+        return True
 
     def start_render(self, edit_id, quality='draft'):
         self.renders.append((edit_id, quality))
@@ -287,8 +299,11 @@ async def test_options_and_job_shape(env):
         assert {k: o['limits'][k] for k in ('clip_min', 'clip_max', 'clips_min', 'clips_max', 'total_min', 'total_max')} \
             == {'clip_min': 5, 'clip_max': 10, 'clips_min': 2, 'clips_max': 8, 'total_min': 10, 'total_max': 40}
         assert (o['limits']['total_default'], o['limits']['clip_default']) == (18, 6)  # #221: review 15–20 s, clip 5–6 s
-        assert [j['id'] for j in o['joins']] == ['random', 'fade', 'fade-through', 'blur', 'flash', 'light-leak', 'cut']
-        assert o['joins'][0]['name'] == 'Ngẫu nhiên' and o['default_join'] == 'random'
+        assert [j['id'] for j in o['joins']] == ['random', 'random-hf', 'fade', 'dissolve', 'fadeblack', 'slideleft',
+                                                 'smoothleft', 'circleopen', 'fade-through', 'blur', 'flash',
+                                                 'light-leak', 'cut']
+        assert o['joins'][0]['name'] == 'Ngẫu nhiên (nhanh)' and o['default_join'] == 'random'
+        assert o['joins'][1]['name'] == 'Ngẫu nhiên (nâng cao)' and '10 phút' in o['joins'][1]['hint']
         assert [e['id'] for e in o['engines']] == ['agy', 'muse', 'aidancing', 'codex'] and o['default_engine'] == 'agy'
         job = await new_job(env)
         assert len(job['clips']) == 3 and (job['total'], job['clip_sec']) == (18, 6) and job['join'] == 'random'
@@ -722,19 +737,29 @@ def test_head_trim_keeps_at_least_2_5_seconds():
             assert dur - SC.head_trim(i, dur) >= SC.TRIM_KEEP - 1e-9 or SC.head_trim(i, dur) == 0
 
 
-def test_random_joins_never_repeat_back_to_back():
+@pytest.mark.parametrize('join,pool', [('random', SC.RANDOM_POOL), ('random-hf', SC.RANDOM_HF_POOL)])
+def test_random_joins_never_repeat_back_to_back(join, pool):
     import random
-    assert SC.RANDOM_POOL == ('fade', 'blur', 'fade-through', 'flash', 'light-leak')
     for seed in range(300):
-        types = SC.join_types('random', 7, random.Random(seed))
-        assert len(types) == 7 and set(types) <= set(SC.RANDOM_POOL)
+        types = SC.join_types(join, 7, random.Random(seed))
+        assert len(types) == 7 and set(types) <= set(pool)
         assert all(a != b for a, b in zip(types, types[1:])), types
-    seen = {t for seed in range(50) for t in SC.join_types('random', 7, random.Random(seed))}
-    assert seen == set(SC.RANDOM_POOL)  # cả 5 kiểu đều được chọn
-    assert SC.join_types('flash', 3) == ['flash'] * 3 and SC.join_types('random', 0) == []
+    seen = {t for seed in range(50) for t in SC.join_types(join, 7, random.Random(seed))}
+    assert seen == set(pool)  # mọi kiểu đều được chọn
+    assert SC.join_types('flash', 3) == ['flash'] * 3 and SC.join_types(join, 0) == []
     import post_edit
-    for t in SC.RANDOM_POOL:  # 0,3 s nằm trong khoảng dur Hậu kỳ cho phép của mọi kiểu
+    for t in pool:  # 0,3 s nằm trong khoảng dur Hậu kỳ cho phép của mọi kiểu
         assert t in post_edit.JOIN_DUR and post_edit.JoinSet(op='join.set', index=0, type=t, dur=SC.JOIN_DUR).dur == 0.3
+
+
+def test_fast_random_pool_is_ffmpeg_only():
+    import post_edit
+    assert SC.RANDOM_POOL == ('fade', 'dissolve', 'fadeblack', 'slideleft', 'smoothleft', 'circleopen')
+    assert not set(SC.RANDOM_POOL) & post_edit.HF_JOINS and set(SC.RANDOM_POOL) <= set(post_edit.XFADE_JOINS)
+    assert SC.RANDOM_HF_POOL == ('fade', 'blur', 'fade-through', 'flash', 'light-leak')
+    assert set(SC.RANDOM_HF_POOL) - {'fade'} <= post_edit.HF_JOINS
+    ids = {j['id'] for j in SC.JOINS} - {'random', 'random-hf'}
+    assert ids <= set(post_edit.JOIN_DUR) | {'cut'}
 
 
 def test_only_showcase_edit_is_exempt_from_no_three_in_a_row():
@@ -821,12 +846,9 @@ class FirstUnused:
         return x
 
 
-@pytest.mark.skipif(not FFMPEG, reason='cần ffmpeg')
-@pytest.mark.skipif(not __import__('post_hf').BIN.exists(), reason='cần HyperFrames (cd flowfit/hf && npm ci)')
-@pytest.mark.asyncio
-async def test_real_assemble_random_joins_speed_silent_1080x1920(env, monkeypatch):
-    # 6 clip 3,5 s (#227: đủ dài để bỏ đầu 0,8 / 1 s mà còn 2,5 s), chuyển cảnh Ngẫu nhiên: 5 chỗ nối = đủ 5 kiểu RANDOM_POOL (fade ffmpeg + 4 kiểu HyperFrames), tăng tốc
-    # 1,15 mọi clip; render bản cuối thật qua Hậu kỳ (bản dựng showcase miễn luật không lặp)
+async def real_assemble(env, monkeypatch, join: str) -> tuple[dict, float]:
+    """6 clip 3,5 s (#227: đủ dài để bỏ đầu 0,8 / 1 s mà còn 2,5 s), chuyển cảnh `join` (Ngẫu nhiên: lần lượt mỗi kiểu
+    một lần), tăng tốc 1,15 mọi clip; render bản cuối thật qua Hậu kỳ (bản dựng showcase miễn luật không lặp)."""
     import post_render
     monkeypatch.setattr(SC, 'random', FirstUnused())
     real = post_render.create_router(env.data, lambda *a: (_ for _ in ()).throw(RuntimeError('không dùng')),
@@ -834,9 +856,9 @@ async def test_real_assemble_random_joins_speed_silent_1080x1920(env, monkeypatc
                                      lambda u: env.data / u.removeprefix('/files/')).edits
     router, client = env.make(real)
     async with client:
-        job = await ready_job(env, n_total=10, clip_sec=5)  # 2 clip theo số; sửa thành 6 clip 2 s bên dưới
+        job = await ready_job(env, n_total=10, clip_sec=5, join=join)  # 2 clip theo số; sửa thành 6 clip bên dưới
         jid = job['id']
-        assert job['join'] == 'random'
+        assert job['join'] == join
         j = job_file(env, jid)
         names = []
         for k, color in enumerate(('red', 'green', 'blue', 'yellow', 'white', 'purple'), 1):
@@ -848,12 +870,13 @@ async def test_real_assemble_random_joins_speed_silent_1080x1920(env, monkeypatc
         (env.data / 'showcase' / jid / 'job.json').write_text(json.dumps(j))
         router2, client2 = env.make(real)
         async with client2:
+            t0 = time.monotonic()
             await router2.resume()
-            j = await until(lambda: (j := job_file(env, jid))['assemble']['status'] in ('done', 'error') and j, 600)
+            j = await until(lambda: (j := job_file(env, jid))['assemble']['status'] in ('done', 'error') and j, 900)
+            took = time.monotonic() - t0
     assert j['assemble']['status'] == 'done', j['assemble']
-    assert j['assemble']['joins'] == list(SC.RANDOM_POOL)
     edit = json.loads((env.data / 'post' / j['assemble']['edit_id'] / 'edit.json').read_text())
-    assert [x['type'] for x in edit['joins']] == list(SC.RANDOM_POOL) and all(x['dur'] == 0.3 for x in edit['joins'])
+    assert [x['type'] for x in edit['joins']] == j['assemble']['joins'] and all(x['dur'] == 0.3 for x in edit['joins'])
     assert all(c['speed']['rate'] == SC.SPEED for c in edit['clips'])
     trims = [SC.head_trim(i, c['dur']) for i, c in enumerate(j['clips'])]
     assert trims == [0.8] + [1.0] * 5 and j['assemble']['trims'] == trims
@@ -875,6 +898,28 @@ async def test_real_assemble_random_joins_speed_silent_1080x1920(env, monkeypatc
         assert 'max_volume: -91' in vol or 'max_volume: -inf' in vol, vol[-300:]
     receipt = env.data / j['assemble']['export'].removeprefix('/files/')
     assert (receipt.parent / 'receipt.json').is_file()  # biên nhận Xuất: Đăng bài thấy video
+    return j, took
+
+
+@pytest.mark.skipif(not FFMPEG, reason='cần ffmpeg')
+@pytest.mark.asyncio
+async def test_real_assemble_fast_random_joins_without_hyperframes(env, monkeypatch):
+    # #229 Ngẫu nhiên (nhanh): 5 chỗ nối = 5 kiểu ffmpeg xfade đầu của RANDOM_POOL, HyperFrames không được gọi
+    import post_hf
+    monkeypatch.setattr(post_hf, 'render', lambda *a, **k: (_ for _ in ()).throw(AssertionError('không dùng HyperFrames')))
+    j, took = await real_assemble(env, monkeypatch, 'random')
+    assert j['assemble']['joins'] == list(SC.RANDOM_POOL[:5])
+    print(f'ghép nhanh 6 clip: {took:.1f} s')
+
+
+@pytest.mark.skipif(not FFMPEG, reason='cần ffmpeg')
+@pytest.mark.skipif(not __import__('post_hf').BIN.exists(), reason='cần HyperFrames (cd flowfit/hf && npm ci)')
+@pytest.mark.asyncio
+async def test_real_assemble_random_hf_joins_speed_silent_1080x1920(env, monkeypatch):
+    # Ngẫu nhiên (nâng cao): 5 chỗ nối = đủ 5 kiểu RANDOM_HF_POOL (fade ffmpeg + 4 kiểu HyperFrames)
+    j, took = await real_assemble(env, monkeypatch, 'random-hf')
+    assert j['assemble']['joins'] == list(SC.RANDOM_HF_POOL)
+    print(f'ghép nâng cao 6 clip: {took:.1f} s')
 
 
 # ─── tùy chọn gửi kèm · kiểm file clip · giãn lượt gửi ────────────────────────
@@ -937,3 +982,112 @@ async def test_submissions_are_staggered(env, monkeypatch):
         gaps = [b - a for a, b in zip(env.node.times, env.node.times[1:])]
         assert all(g >= 0.28 for g in gaps), gaps
         await env.client.delete(f"/api/showcase/jobs/{job['id']}")
+
+
+# ─── #229 Dọn clip, chỉ giữ video ─────────────────────────────────────────────
+
+async def done_job_on_disk(env, edits=('e1e1e1e1e1', 'e2e2e2e2e2')) -> dict:
+    """Job đã ghép 2 lần: clip 2 thử 2 lần (file t1 ở old_files), lần ghép trước trong history, file có thật trong
+    Thư viện giả (+ file lạ của job khác / người dùng không được đụng)."""
+    job = await ready_job(env, n_total=24, clip_sec=8)
+    jid = job['id']
+    j = job_file(env, jid)
+    for k in (1, 2, 3):
+        c = j['clips'][k - 1]
+        c.update(status='done', file=f'khoe-do-{jid}-c{k}-t{2 if k == 2 else 1}.mp4', tries=2 if k == 2 else 1)
+        c['url'] = f"/v1/media/{c['file']}"
+    j['clips'][1]['old_files'] = [f'khoe-do-{jid}-c2-t1.mp4']
+    files = [c['file'] for c in j['clips']]
+    j['assemble'].update(status='done', edit_id=edits[1], render_job='r2r2r2r2r2', file='khoe-do-20261031-120000.mp4',
+                         url='/v1/media/khoe-do-20261031-120000.mp4', clips=files,
+                         export=f'/files/post/{edits[1]}/render-r2r2r2r2r2/hau_ky.mp4',
+                         history=[{'edit_id': edits[0], 'render_job': 'r1', 'file': 'khoe-do-20261031-110000.mp4',
+                                   'url': '/v1/media/khoe-do-20261031-110000.mp4', 'export': None, 'finished': 1,
+                                   'clips': [files[0], f'khoe-do-{jid}-c2-t1.mp4', files[2]]}])
+    (env.data / 'showcase' / jid / 'job.json').write_text(json.dumps(j))
+    for name in [*files, f'khoe-do-{jid}-c2-t1.mp4', f'khoe-do-{jid}-c3-t9.mp4',  # t9: chỉ còn theo tên file
+                 'khoe-do-20261031-120000.mp4', 'khoe-do-20261031-110000.mp4', 'other.mp4', 'khoe-do-0000000000-c1-t1.mp4']:
+        (env.media / name).write_bytes(b'x')
+    silent = env.data / 'showcase' / jid / 'silent'
+    silent.mkdir()
+    (silent / 'c2-a.mp4').write_bytes(b'x')
+    router, client = env.make()
+    env.client = client
+    return j
+
+
+@pytest.mark.asyncio
+async def test_cleanup_deletes_clips_and_old_finals_keeps_final_and_master(env):
+    j = await done_job_on_disk(env)
+    jid = j['id']
+    async with env.client:
+        r = await env.client.post(f'/api/showcase/jobs/{jid}/cleanup')
+        assert r.status_code == 200, r.text
+        out = r.json()
+        job = out['job']
+        left = sorted(p.name for p in env.media.iterdir())
+        assert left == ['khoe-do-0000000000-c1-t1.mp4', 'khoe-do-20261031-120000.mp4', 'other.mp4']
+        assert sorted(out['deleted']) == sorted([f'khoe-do-{jid}-c1-t1.mp4', f'khoe-do-{jid}-c2-t1.mp4',
+                                                 f'khoe-do-{jid}-c2-t2.mp4', f'khoe-do-{jid}-c3-t1.mp4',
+                                                 f'khoe-do-{jid}-c3-t9.mp4', 'khoe-do-20261031-110000.mp4'])
+        assert 'khoe-do-20261031-120000.mp4' not in env.node.deletes and out['missing'] == []
+        assert env.edits.deleted == [('e1e1e1e1e1', jid, None), ('e2e2e2e2e2', jid, 'r2r2r2r2r2')]
+        assert not (env.data / 'showcase' / jid / 'silent').exists()
+        assert job['cleaned'] is True and job['cleaned_at'] and job['status'] == 'done'
+        a = job['assemble']
+        assert (a['file'], a['edit_id'], a['history'], a['status']) == ('khoe-do-20261031-120000.mp4', None, [], 'done')
+        assert job['master']['path'] == '/files/uploads/person.png' and (env.data / 'uploads' / 'person.png').is_file()
+        assert all(c['file'] is None and c['url'] is None and c['cleaned'] and c['prompt'] and 'old_files' not in c
+                   for c in job['clips'])
+        assert job_file(env, jid)['cleaned'] is True
+        # gọi lại: vẫn được, không xoá thêm gì
+        r = await env.client.post(f'/api/showcase/jobs/{jid}/cleanup')
+        assert r.status_code == 200 and r.json()['deleted'] == []
+        assert sorted(p.name for p in env.media.iterdir()) == left
+        # đã dọn: thử lại / ghép lại bị chặn kèm lý do
+        for url, body in (('clips', {'k': 1}), ('clips', {}), ('assemble', {})):
+            r = await env.client.post(f'/api/showcase/jobs/{jid}/{url}', json=body)
+            assert r.status_code == 409 and 'Đã dọn clip' in r.json()['detail']
+
+
+@pytest.mark.asyncio
+async def test_cleanup_with_files_already_gone_and_not_done_job(env):
+    # như job b489410b3d của chinhan: clip + bản dựng đã xoá tay, chỉ còn video cuối
+    j = await done_job_on_disk(env)
+    jid = j['id']
+    for p in env.media.glob(f'khoe-do-{jid}-*'):
+        p.unlink()
+    (env.media / 'khoe-do-20261031-110000.mp4').unlink()
+    async with env.client:
+        assert (await env.client.get(f'/api/showcase/jobs/{jid}')).status_code == 200
+        r = await env.client.post(f'/api/showcase/jobs/{jid}/cleanup')
+        assert r.status_code == 200, r.text
+        assert r.json()['deleted'] == [] and len(r.json()['missing']) == 5
+        assert (env.media / 'khoe-do-20261031-120000.mp4').is_file() and r.json()['job']['cleaned']
+        draft = await new_job(env)
+        r = await env.client.post(f"/api/showcase/jobs/{draft['id']}/cleanup")
+        assert r.status_code == 422 and 'Chưa có video hoàn chỉnh' in r.json()['detail']
+
+
+def test_delete_edit_keeps_only_the_final_export_for_publishing(env):
+    import post_render
+    edits = post_render.create_router(env.data, lambda *a: None, SC.probe,
+                                      lambda p: '/files/' + str(Path(p).relative_to(env.data)),
+                                      lambda u: env.data / u.removeprefix('/files/')).edits
+    colour_clip(env.media / 'a.mp4', 'red', audio=False, sec=1)
+    mine = edits.create_edit([{'src': str(env.media / 'a.mp4')}], {'source': 'showcase', 'job': 'abcabcabca'}, analyze=False)
+    other = edits.create_edit([{'src': str(env.media / 'a.mp4')}], {'source': 'showcase', 'job': 'zzz'}, analyze=False)
+    f = env.data / 'post' / mine['id']
+    keep, old = f / 'render-1111111111', f / 'render-2222222222'
+    for d in (keep, old):
+        d.mkdir()
+        (d / 'hau_ky.mp4').write_bytes(b'v')
+        (d / 'job.json').write_text('{}')
+        (d / 'receipt.json').write_text(json.dumps({'file': 'hau_ky.mp4', 'sha256': 'x'}))
+    (keep / 'cover.jpg').write_bytes(b'c')
+    assert edits.delete_edit(other['id'], 'abcabcabca') is False and (env.data / 'post' / other['id']).is_dir()
+    assert edits.delete_edit(mine['id'], 'abcabcabca', '1111111111') is True
+    assert sorted(p.name for p in f.rglob('*')) == ['cover.jpg', 'hau_ky.mp4', 'receipt.json', keep.name]
+    assert edits.delete_edit(mine['id'], 'abcabcabca') is False  # không còn edit.json: bỏ qua
+    assert edits.delete_edit('../x', 'abcabcabca') is False and edits.delete_edit(None, 'abcabcabca') is False
+    assert edits.delete_edit(other['id'], 'zzz') is True and not (env.data / 'post' / other['id']).exists()

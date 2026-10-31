@@ -38,6 +38,7 @@ class ClipIn(BaseModel):
     join: Literal['trim', 'cut', 'fade'] = 'cut'  # nối với clip trước: liền / cắt / hòa (bỏ qua ở clip đầu)
     # #120 nối mượt (bản dựng luôn gửi audio_xfade; tab cũ không gửi thì ghép như trước):
     xfade: Optional[float] = Field(None, ge=0.05, le=1.0)  # join fade: chồng hình bao nhiêu giây (None = XFADE)
+    transition: Literal[tuple(post_edit.XFADE_JOINS.values())] = 'fade'  # #229 join fade: transition của xfade (post_edit.XFADE_JOINS)
     audio_xfade: float = Field(0.0, ge=0, le=0.5)  # crossfade tiếng ở chỗ nối với clip trước
     audio_lead: float = Field(0.0, ge=0, le=1.5)  # J-cut: tiếng clip này vào trước hình
     audio_lag: float = Field(0.0, ge=0, le=1.5)  # L-cut: tiếng clip trước kéo dài sang hình clip này
@@ -176,7 +177,7 @@ def assemble_smooth(paths: list[Path], clips: list[ClipIn], cuts: list[tuple[flo
         elif i == 0:  # hình nối như server.assemble
             vcur, end = 'v0', d
         elif c.join == 'fade':
-            fc.append(f'[{vcur}][v{i}]xfade=transition=fade:duration={lap(c):.4f}:offset={end - lap(c):.4f}[vx{i}]')
+            fc.append(f'[{vcur}][v{i}]xfade=transition={c.transition}:duration={lap(c):.4f}:offset={end - lap(c):.4f}[vx{i}]')
             vcur, end = f'vx{i}', end - lap(c) + d
         else:
             fc.append(f'[{vcur}][v{i}]concat=n=2:v=1:a=0,settb=1/{FPS}[vx{i}]')
@@ -392,6 +393,7 @@ def edit_request(edit: post_edit.Edit, sources: list[Path]) -> RenderIn:
         j = edit.joins[i - 1]
         kind = post_edit.JOIN_TO_RENDER[j.type]
         return ClipIn(**base, join=kind, xfade=post_edit.overlap(j) if kind == 'fade' else None,
+                      transition=post_edit.XFADE_JOINS.get(j.type, 'fade'),
                       audio_xfade=post_edit.AUDIO_XFADE, audio_lead=j.audio_lead, audio_lag=j.audio_lag)
 
     import post_tracks
