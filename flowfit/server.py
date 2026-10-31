@@ -35,7 +35,7 @@ from studio_agent import Runtime, create_router, local_upload
 from project_names import display_name, short_title
 from script_templates import create_router as script_router
 from flow_import import create_router as flow_import_router
-from post_render import create_router as post_router
+from post_render import create_router as post_router, fit_filter, video_size
 import image_gen
 import showcase
 from image_gen import create_router as image_router
@@ -149,13 +149,7 @@ def assemble(segments: list[tuple[Path, str]], dst: Path):
     fr, xd = 1 / FPS, 0.25
     inputs, fc = [], []
     durs = []
-    # clip khác cỡ: xfade / concat đòi cùng cỡ → đưa hết về cỡ clip đầu (phủ kín, cắt giữa)
-    sizes = [subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                             "stream=width,height", "-of", "csv=p=0", str(p)],
-                            capture_output=True, text=True, check=True).stdout.strip() for p, _ in segments]
-    w, h = sizes[0].split(",")
-    fit = (f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1,"
-           if len(set(sizes)) > 1 else "")
+    fit = fit_filter([video_size(p) for p, _ in segments])  # clip khác cỡ: đưa hết về cỡ clip đầu
     for i, (path, join) in enumerate(segments):
         inputs += ["-i", str(path)]
         skip = i > 0 and join == "trim"

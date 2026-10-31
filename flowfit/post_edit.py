@@ -50,9 +50,8 @@ JOIN_DUR = {'fade': 0.25, 'blur': 0.35, 'fade-through': 0.5, 'flash': 0.4, 'ligh
             'spin': 0.5, 'dissolve': 0.4, 'fadeblack': 0.5, 'slideleft': 0.4, 'smoothleft': 0.4,
             'circleopen': 0.5}  # fade không ghi dur = 0,25 s như bản dựng cũ
 ONCE = ('zoom', 'spin')  # kiểu nối tối đa 1 lần mỗi video (chinhan ghét chuyển động lặp)
-# kiểu nối ffmpeg vẽ được: kiểu → transition của bộ lọc xfade (bản xuất không qua HyperFrames)
-XFADE_JOINS = {'fade': 'fade', 'dissolve': 'dissolve', 'fadeblack': 'fadeblack', 'slideleft': 'slideleft',
-               'smoothleft': 'smoothleft', 'circleopen': 'circleopen'}
+# kiểu nối ffmpeg vẽ được: tên kiểu = transition của bộ lọc xfade (bản xuất không qua HyperFrames)
+XFADE_JOINS = ('fade', 'dissolve', 'fadeblack', 'slideleft', 'smoothleft', 'circleopen')
 HF_JOINS = frozenset(JOIN_DUR) - set(XFADE_JOINS)  # kiểu nối cần lớp clip HyperFrames
 SMOOTH = 'fade'  # kiểu nối mặc định khi không ai chỉ định (chinhan 29/10: không cắt cứng)
 SMOOTH_DUR = 0.3
@@ -1016,8 +1015,9 @@ def audio_set(e: Edit, op: 'AudioSet'):
             setattr(e.audio, key, a[key])
 
 
-def apply(edit: Edit, op: Op) -> Edit:
-    """Áp một thao tác (không phải undo) lên bản sao của edit; sai thì ném OpError."""
+def apply(edit: Edit, op: Op, rules: bool = True) -> Edit:
+    """Áp một thao tác (không phải undo) lên bản sao của edit; sai thì ném OpError. rules=False: không kiểm luật chọn
+    kiểu nối (thao tác cũ phát lại khi hoàn tác, lượt ghép của Khoe đồ nhanh)."""
     e = edit.model_copy(deep=True)
     if isinstance(op, ClipAdd):
         c = Clip(src=op.src, in_=op.in_, out=op.dur if op.out is None else op.out, dur=op.dur)
@@ -1055,8 +1055,9 @@ def apply(edit: Edit, op: Op) -> Edit:
     elif isinstance(op, JoinSet):
         pick(e.joins, op.index, 'join.set')
         e.joins[op.index] = Join(**op.model_dump(exclude={'op', 'index'}))
-        # #214: bản dựng Khoe đồ nhanh (meta.source = showcase) hòa tan mọi chỗ nối theo ý chinhan, miễn luật không lặp
-        if e.meta.get('source') != 'showcase' and (err := join_rule_error(e.joins, op.index)):
+        # #214: lượt ghép của Khoe đồ nhanh (apply_ops by='showcase') đặt mọi chỗ nối theo ý chinhan, miễn luật không lặp;
+        # sửa tay / agent sau đó trên cùng bản dựng vẫn theo luật
+        if rules and (err := join_rule_error(e.joins, op.index)):
             raise OpError(f'join.set: {err}')
     elif isinstance(op, CaptionSet):
         for cap in op.captions:
@@ -1299,16 +1300,31 @@ class Events:
         self.path = path
         self.items = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
         self.bell = asyncio.Event()
+        self.loop = None  # vòng lặp của client đang nghe: emit từ thread khác thì gõ chuông qua call_soon_threadsafe
 
     def emit(self, kind: str, data: dict):
         ev = {'id': len(self.items) + 1, 'event': kind, 'data': data}
         self.items.append(ev)
         with self.path.open('a') as f:
             f.write(json.dumps(ev, ensure_ascii=False) + '\n')
+        self.ring()
+
+    def ring(self):
+        try:
+            here = asyncio.get_running_loop()
+        except RuntimeError:
+            here = None
+        if self.loop is not None and here is not self.loop and not self.loop.is_closed():
+            self.loop.call_soon_threadsafe(self._ring)
+        else:
+            self._ring()
+
+    def _ring(self):
         bell, self.bell = self.bell, asyncio.Event()
         bell.set()
 
     async def stream(self, after: int, ping: float = 15.0):
+        self.loop = asyncio.get_running_loop()
         while True:
             while after < len(self.items):
                 ev = self.items[after]
@@ -1464,7 +1480,8 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
 
     def apply_ops(edit_id: str, ops: list[dict], by: str = 'showcase', group: str = '') -> dict:
         """Áp thao tác (như POST /edits/{id}/ops) từ Python (#214). Thao tác sai: OpError, không áp nửa vời."""
-        return commit(edit_id, plan(edit_id, [OP.validate_python(o) for o in ops], group), by, group=group)
+        return commit(edit_id, plan(edit_id, [OP.validate_python(o) for o in ops], group, rules=by != 'showcase'), by,
+                      group=group)
 
     @router.post('/edits')
     async def create(req: EditIn):
@@ -1486,8 +1503,9 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
         while g and effective and effective[-1][1] == g:
             effective.pop()
 
-    def plan(edit_id: str, ops: list[Op], group: str = '') -> list[tuple[Op, dict]]:
-        """Tính trước các thao tác trên bản dựng hiện tại, chưa ghi gì; thao tác sai thì ném OpError (không áp nửa vời)."""
+    def plan(edit_id: str, ops: list[Op], group: str = '', rules: bool = True) -> list[tuple[Op, dict]]:
+        """Tính trước các thao tác trên bản dựng hiện tại, chưa ghi gì; thao tác sai thì ném OpError (không áp nửa vời).
+        rules=False: thao tác mới miễn luật chọn kiểu nối (chỉ lượt ghép của Khoe đồ nhanh)."""
         f = folder(edit_id)
         edit = load(edit_id)
         base = Edit.model_validate_json((f / 'base.json').read_text())
@@ -1505,7 +1523,7 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                 rev = edit.rev
                 edit = base
                 for old, _ in effective:
-                    edit = apply(edit, old)
+                    edit = apply(edit, old, rules=False)  # đã nhận lúc áp, phát lại không kiểm luật lần nữa
                 edit = edit.model_copy(update={'rev': rev})
             else:
                 op = measured(op, edit)
@@ -1514,7 +1532,7 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                 elif isinstance(op, ClipAdd) and (op.in_ or op.out is not None):  # #120: mép nối không giữa chữ
                     speech_guard(ClipTrim(op='clip.trim', index=0, in_=op.in_ or None, out=op.out),
                                  Clip(src=op.src, in_=op.in_, out=op.out or op.dur, dur=op.dur), words_of(edit_id))
-                edit = apply(edit, op)
+                edit = apply(edit, op, rules)
                 effective.append((op, group))
             edit.rev += 1
             done.append((op, dump(edit)))
@@ -1830,5 +1848,5 @@ def register(router: APIRouter, data: Path, lock: asyncio.Lock, source: Callable
                                                        start_analyze=start_analyze, analysed=analysed, data=data,
                                                        source=source))
     # #214: Khoe đồ nhanh dựng bản ghép bằng chính các hàm này (không qua HTTP)
-    return SimpleNamespace(create_edit=create_edit, apply_ops=apply_ops, start_render=start_render, load=load,
+    return SimpleNamespace(create_edit=create_edit, apply_ops=apply_ops, start_render=start_render, probe=probe,
                            delete_edit=delete_edit)

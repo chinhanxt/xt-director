@@ -23,7 +23,7 @@ def test_fast_joins_are_ffmpeg_xfade_not_hyperframes():
     assert set(FAST) | {'fade'} == set(post_edit.XFADE_JOINS)
     for kind in FAST:
         assert kind not in post_edit.HF_JOINS and post_edit.JOIN_TO_RENDER[kind] == 'fade'
-        assert post_edit.XFADE_JOINS[kind] == kind and 0.3 <= post_edit.JOIN_DUR[kind] <= 0.6
+        assert kind in post_edit.XFADE_JOINS and 0.3 <= post_edit.JOIN_DUR[kind] <= 0.6
     e = edit_of(len(FAST) + 1, [{'type': k, 'dur': 0.3} for k in FAST])
     assert not post_render.has_overlay(e) and not post_hf.needs_clip_layer(e)
     req = post_render.edit_request(e, [Path(c.src) for c in e.clips])

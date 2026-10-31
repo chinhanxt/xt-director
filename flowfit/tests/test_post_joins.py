@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -102,6 +103,33 @@ def test_rules_refuse_third_same_type_in_a_row_and_second_zoom():
     with pytest.raises(post_edit.OpError, match='zoom tối đa 1 lần'):
         post_edit.apply(e, post_edit.OP.validate_python({'op': 'join.set', 'index': 2, 'type': 'zoom'}))
     post_edit.apply(e, post_edit.OP.validate_python({'op': 'join.set', 'index': 2, 'type': 'light-leak'}))
+
+
+def test_showcase_join_exemption_only_for_its_own_ops_batch(server, tmp_path):  # noqa: F811
+    """#233: lượt ghép Khoe đồ nhanh (apply_ops by='showcase') miễn luật không lặp; sửa tay sau đó trên cùng bản dựng
+    (meta.source = showcase) vẫn theo luật, hoàn tác vẫn phát lại được các chỗ nối đã miễn."""
+    paths = []
+    for k in range(4):
+        paths.append(tmp_path / f'{k}.mp4')
+        tone(paths[-1], 1.5, 220 + 110 * k)
+    router = post_render.create_router(server.DATA, server.assemble, server.probe_duration, server.rel, server.absf)
+    app = FastAPI()
+    app.include_router(router)
+    edit = router.edits.create_edit([{'src': str(x)} for x in paths], {'source': 'showcase'}, analyze=False)
+    fades = [{'op': 'join.set', 'index': i, 'type': 'fade', 'dur': 0.3} for i in range(3)]
+    with pytest.raises(post_edit.OpError, match='lặp quá 2 lần'):
+        router.edits.apply_ops(edit['id'], fades, by='agent')
+    got = router.edits.apply_ops(edit['id'], fades, by='showcase')
+    assert [j['type'] for j in got['joins']] == ['fade'] * 3
+    with TestClient(app) as client:
+        r = client.post(f"/api/post/edits/{edit['id']}/ops", json={'ops': [
+            {'op': 'join.set', 'index': 2, 'type': 'blur'}]})
+        assert r.status_code == 200, r.text
+        r = client.post(f"/api/post/edits/{edit['id']}/ops", json={'ops': [
+            {'op': 'join.set', 'index': 2, 'type': 'fade', 'dur': 0.3}]})
+        assert r.status_code == 422 and 'lặp quá 2 lần' in r.text
+        r = client.post(f"/api/post/edits/{edit['id']}/ops", json={'ops': [{'op': 'undo'}]})
+        assert r.status_code == 200, r.text
 
 
 def test_clip_add_with_out_mid_word_is_refused(server, tmp_path):  # noqa: F811

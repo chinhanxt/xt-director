@@ -43,6 +43,8 @@ import codex_image as CX
 import director as AI
 from post_edit import Events
 
+mime_of = AD.mime_of
+
 SKILLS = AI.SKILLS_DIR / 'image'
 ROLES = ('char', 'outfit', 'prod', 'acc', 'bg')
 ALIASES = {'character': 'char', 'product': 'prod', 'accessory': 'acc', 'background': 'bg', 'style': 'bg'}
@@ -180,6 +182,21 @@ class ToKolIn(BaseModel):
     name: str = Field('', max_length=80)
 
 
+def local_file(data: Path, url: str, what: str) -> Path:
+    """Ảnh trong Studio (/files/…) → đường dẫn trong `data`; sai thì 400 tiếng Việt (tab Tạo ảnh + Khoe đồ nhanh)."""
+    if not isinstance(url, str) or not url.startswith('/files/') or '?' in url or '#' in url or '\\' in url:
+        raise HTTPException(400, f'{what}: phải là ảnh trong Studio (/files/…)')
+    path = (data / url.removeprefix('/files/')).resolve()
+    if not path.is_relative_to(data.resolve()) or not path.is_file() or path.suffix.lower() not in IMAGE_EXT:
+        raise HTTPException(400, f'{what}: không tìm thấy ảnh hợp lệ')
+    return path
+
+
+def ref_name(stem: str, path: Path) -> str:
+    """Tên gửi agy cho ảnh tham chiếu: `stem` + đuôi file (.jpeg → .jpg)."""
+    return stem + ('.jpg' if path.suffix.lower() == '.jpeg' else path.suffix.lower())
+
+
 def resolve_inputs(data: Path, inputs: list[ImageInput]) -> list[dict]:
     if not inputs:
         raise HTTPException(422, 'Chưa có ảnh đầu vào')
@@ -189,19 +206,14 @@ def resolve_inputs(data: Path, inputs: list[ImageInput]) -> list[dict]:
         if role not in ROLES:
             raise HTTPException(422, f'Ảnh {n}: vai trò «{inp.role}» không hợp lệ')
         value = inp.path
-        if not value.startswith('/files/') or '?' in value or '#' in value or '\\' in value:
-            raise HTTPException(400, f'Ảnh {n}: phải là ảnh trong Studio (/files/…)')
-        path = (data / value.removeprefix('/files/')).resolve()
-        if not path.is_relative_to(data.resolve()) or not path.is_file() or path.suffix.lower() not in IMAGE_EXT:
-            raise HTTPException(400, f'Ảnh {n}: không tìm thấy ảnh hợp lệ')
+        path = local_file(data, value, f'Ảnh {n}')
         mode = (inp.mode or 'product') if role == 'outfit' else None
         out.append({'n': n, 'role': role, 'mode': mode, 'path': path, 'url': value})
     return out
 
 
 def ref_files(inputs: list[dict]) -> dict[str, Path]:
-    return {f"ref-{i['n']}{'.jpg' if i['path'].suffix.lower() == '.jpeg' else i['path'].suffix.lower()}": i['path']
-            for i in inputs}
+    return {ref_name(f"ref-{i['n']}", i['path']): i['path'] for i in inputs}
 
 
 def plan(data: Path, body: PromptIn) -> tuple[dict, list[dict], str]:
@@ -592,20 +604,29 @@ def muse_error(message: str) -> ImageError:
                       if quote else 'Muse không trả ảnh.', quote)
 
 
+def json_of(r: httpx.Response) -> dict:
+    """Thân JSON của Node (engine Muse, /admin/*); không phải JSON: {}."""
+    return r.json() if r.headers.get('content-type', '').startswith('application/json') else {}
+
+
+def error_text(d: dict):
+    """Lỗi Node: {"error": "…"} hoặc {"error": {"message": "…"}}."""
+    err = d.get('error')
+    return err.get('message') if isinstance(err, dict) else err
+
+
 async def generate_muse(prompt: str, refs: dict[str, Path], aspect: str, dest: Path) -> float:
     """Một lượt tạo ảnh qua engine Muse của app (model muse-image), ảnh tham chiếu theo thứ tự `refs`."""
     started = time.time()
-    images = [{'b64': base64.b64encode(p.read_bytes()).decode(), 'name': name,
-               'mime': 'image/png' if p.suffix.lower() == '.png' else 'image/webp' if p.suffix.lower() == '.webp'
-               else 'image/jpeg'} for name, p in refs.items()]
+    images = [{'b64': base64.b64encode(p.read_bytes()).decode(), 'name': name, 'mime': mime_of(p)}
+              for name, p in refs.items()]
     body = {'model': MUSE_MODEL, 'prompt': prompt, 'aspect_ratio': aspect, 'images': images, 'response_format': 'url'}
     try:
         async with httpx.AsyncClient(base_url=MUSE_URL, transport=MUSE_TRANSPORT, timeout=MUSE_TIMEOUT) as client:
             r = await client.post('/v1/images/edits', json=body)
-            data = r.json() if r.headers.get('content-type', '').startswith('application/json') else {}
+            data = json_of(r)
             if r.status_code != 200:
-                err = data.get('error')
-                raise muse_error((err.get('message') if isinstance(err, dict) else err) or f'HTTP {r.status_code}')
+                raise muse_error(error_text(data) or f'HTTP {r.status_code}')
             url = next((x.get('url') for x in data.get('data') or [] if x.get('url')), '')
             if not url:
                 raise muse_error('')
@@ -621,7 +642,8 @@ async def generate_muse(prompt: str, refs: dict[str, Path], aspect: str, dest: P
     return round(time.time() - started, 1)
 
 
-ENGINES = ('agy', 'muse', 'aidancing', 'codex')
+ENGINE_NAMES = {'agy': 'AGY', 'muse': 'Muse', 'aidancing': 'AIDancing', 'codex': 'Codex'}  # nhãn hiện cho người dùng
+ENGINES = tuple(ENGINE_NAMES)
 
 
 async def draw_one(engine: str, prompt: str, refs: dict[str, Path], aspect: str, dest: Path, *, data: Path | None = None,
@@ -774,7 +796,7 @@ async def run_job(job: dict, lib: Library, log: Events, tpl: dict, inputs: list[
         job.update(status='failed', error=f'agy lỗi khi viết prompt: {exc}')
         log.emit('error', {'job': jid, 'error': job['error']})
         return
-    where = {'agy': 'agy', 'muse': 'Muse', 'aidancing': 'AIDancing', 'codex': 'Codex'}[body.engine]
+    where = ENGINE_NAMES[body.engine]
     model = {'agy': IMAGE_MODEL, 'muse': MUSE_MODEL, 'aidancing': tpl.get('aidancing'), 'codex': 'codex'}[body.engine]
     used: dict[Path, str] = {}  # ảnh tạm → hồ sơ Codex đã vẽ (#205)
     people_first = sorted(inputs, key=lambda i: ROLES.index(i['role']))  # AIDancing: image1 người, image2 đồ
