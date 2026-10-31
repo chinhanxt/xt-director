@@ -38,7 +38,7 @@ class ClipIn(BaseModel):
     join: Literal['trim', 'cut', 'fade'] = 'cut'  # nối với clip trước: liền / cắt / hòa (bỏ qua ở clip đầu)
     # #120 nối mượt (bản dựng luôn gửi audio_xfade; tab cũ không gửi thì ghép như trước):
     xfade: Optional[float] = Field(None, ge=0.05, le=1.0)  # join fade: chồng hình bao nhiêu giây (None = XFADE)
-    transition: Literal[tuple(post_edit.XFADE_JOINS.values())] = 'fade'  # #229 join fade: transition của xfade (post_edit.XFADE_JOINS)
+    transition: Literal[post_edit.XFADE_JOINS] = 'fade'  # #229 join fade: transition của xfade (post_edit.XFADE_JOINS)
     audio_xfade: float = Field(0.0, ge=0, le=0.5)  # crossfade tiếng ở chỗ nối với clip trước
     audio_lead: float = Field(0.0, ge=0, le=1.5)  # J-cut: tiếng clip này vào trước hình
     audio_lag: float = Field(0.0, ge=0, le=1.5)  # L-cut: tiếng clip trước kéo dài sang hình clip này
@@ -147,6 +147,15 @@ def video_size(path: Path) -> str:
                            '-of', 'csv=p=0', str(path)], capture_output=True, text=True, check=True).stdout.strip()
 
 
+def fit_filter(sizes: list[str]) -> str:
+    """Clip khác cỡ (Muse trả lúc 2160×3840, lúc 672×1216): xfade / concat đòi cùng cỡ → bộ lọc đưa hết về cỡ clip đầu
+    (phủ kín, cắt giữa), kết thúc bằng dấu phẩy để nối tiếp; cùng cỡ: ''. sizes = video_size() từng clip."""
+    if len(set(sizes)) <= 1:
+        return ''
+    w, h = sizes[0].split(',')
+    return f'scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1,'
+
+
 def assemble_smooth(paths: list[Path], clips: list[ClipIn], cuts: list[tuple[float, float, float]], dst: Path,
                     audio_only: bool = False):
     """Ghép kiểu #120: hình như server.assemble (fade = xfade đúng `xfade` giây), tiếng đặt theo audio_plan rồi trộn
@@ -161,11 +170,7 @@ def assemble_smooth(paths: list[Path], clips: list[ClipIn], cuts: list[tuple[flo
     for path in paths:
         inputs += ['-i', str(path)]
     first_a = 0 if audio_only else len(paths)
-    # clip khác cỡ (Muse trả lúc 2160×3840, lúc 672×1216): xfade / concat đòi cùng cỡ → đưa hết về cỡ clip đầu
-    sizes = [] if audio_only else [video_size(p) for p in paths]
-    w, h = (sizes[0].split(',') if sizes else ('', ''))
-    fit = (f'scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1,'
-           if len(set(sizes)) > 1 else '')
+    fit = '' if audio_only else fit_filter([video_size(p) for p in paths])
     for i, (path, c, (pre, keep, _)) in enumerate(zip(paths, clips, cuts)):
         skip = fr if i and c.join == 'trim' else 0.0
         d = keep - skip
@@ -393,7 +398,7 @@ def edit_request(edit: post_edit.Edit, sources: list[Path]) -> RenderIn:
         j = edit.joins[i - 1]
         kind = post_edit.JOIN_TO_RENDER[j.type]
         return ClipIn(**base, join=kind, xfade=post_edit.overlap(j) if kind == 'fade' else None,
-                      transition=post_edit.XFADE_JOINS.get(j.type, 'fade'),
+                      transition=j.type if j.type in post_edit.XFADE_JOINS else 'fade',
                       audio_xfade=post_edit.AUDIO_XFADE, audio_lead=j.audio_lead, audio_lag=j.audio_lag)
 
     import post_tracks

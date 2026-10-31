@@ -18,7 +18,7 @@
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const d = data.detail;
-      const msg = data.error?.message || (typeof d === "string" ? d : Array.isArray(d) ? d.map((x) => x.msg).join("; ") : "");
+      const msg = data.error?.message || (typeof data.error === "string" ? data.error : "") || (typeof d === "string" ? d : Array.isArray(d) ? d.map((x) => x.msg).join("; ") : "");
       const err = new Error(res.status === 503 ? "Cần dịch vụ FlowFit, hiện chưa chạy." : msg || `HTTP ${res.status}`);
       err.status = res.status;
       throw err;

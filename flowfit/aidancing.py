@@ -37,7 +37,8 @@ def _quote(text: str, limit: int = 220) -> str:
     return one if len(one) <= limit else one[:limit - 1] + '…'
 
 
-def _mime(p: Path) -> str:
+def mime_of(p: Path) -> str:
+    """MIME ảnh theo đuôi file (png / webp, còn lại jpeg); image_gen + showcase dùng chung."""
     return {'.png': 'image/png', '.webp': 'image/webp'}.get(p.suffix.lower(), 'image/jpeg')
 
 
@@ -57,7 +58,7 @@ async def generate(kind: str, prompt: str, images: list[Path], dest: Path) -> di
         raise AidancingError('tool', f'AIDancing {kind} cần đúng {IMAGES[kind]} ảnh, đang có {len(images)}')
     started = time.time()
     headers = {'Origin': BASE, 'Referer': BASE + PAGES[kind], 'User-Agent': UA, 'Accept': 'application/json, */*'}
-    files = [(f'image{k}', (p.name, p.read_bytes(), _mime(p))) for k, p in enumerate(images, 1)]
+    files = [(f'image{k}', (p.name, p.read_bytes(), mime_of(p))) for k, p in enumerate(images, 1)]
     try:
         async with httpx.AsyncClient(base_url=BASE, transport=TRANSPORT, headers=headers, timeout=60,
                                      follow_redirects=True) as client:

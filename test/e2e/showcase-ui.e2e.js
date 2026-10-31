@@ -2,7 +2,8 @@
 // #227: thanh 4 bước, Lịch sử bật ra, cột Thiết lập gọn, "Việc tiếp theo" một nút chính theo trạng thái job.
 // Chạy: flock /tmp/embong-heavy.lock node test/e2e/showcase-ui.e2e.js [thư-mục-ảnh]   (vd /tmp/sc227/shots)
 // Server riêng cổng ngẫu nhiên + dữ liệu tạm, Chrome headless CDP. FlowFit GIẢ trong test phục vụ các route /api/showcase
-// và đẩy trạng thái job qua SSE. Không gọi Muse / agy / Google.
+// đúng hợp đồng của flowfit/showcase.py (#233: route trả {job}; SSE `job` = {type, job} khi nối và khi đổi, `assemble` =
+// {type, patch} tiến độ ghép; GET /jobs trả tóm tắt) và đẩy trạng thái job qua SSE. Không gọi Muse / agy / Google.
 const assert = require("node:assert");
 const fs = require("fs");
 const http = require("http");
@@ -49,13 +50,31 @@ function fakeFlowfit(dir) {
       { id: "random-hf", name: "Ngẫu nhiên (nâng cao)", dur: 0.3, hint: "Đẹp hơn nhưng ghép lâu hơn, ~10 phút (cần HyperFrames)" },
       ...["fade", "dissolve", "fadeblack", "slideleft", "smoothleft", "circleopen", "fade-through", "blur", "flash", "light-leak", "cut"].map((id) => ({ id, name: { fade: "Hòa tan", dissolve: "Tan điểm", fadeblack: "Mờ qua đen", slideleft: "Trượt ngang", smoothleft: "Lướt mượt", circleopen: "Mở vòng", "fade-through": "Tối dần", blur: "Nhòe", flash: "Lóe sáng", "light-leak": "Vệt sáng", cut: "Cắt thẳng" }[id] })),
     ],
-    limits: { clip_min: 5, clip_max: 10, clips_min: 2, clips_max: 8 },
+    engines: [{ id: "agy", name: "AGY" }, { id: "muse", name: "Muse" }, { id: "aidancing", name: "AIDancing" }, { id: "codex", name: "Codex" }],
+    limits: { clip_min: 5, clip_max: 10, clip_default: 6, clips_min: 2, clips_max: 8, total_min: 10, total_max: 40, total_default: 18 },
     extra_field_ui_must_ignore: { x: 1 },
   };
+  // trạng thái gộp như showcase.job_status: done | error | running | draft
+  const status = (j) => {
+    const a = j.assemble?.status;
+    const cs = j.clips || [];
+    if (["editing", "waiting", "rendering"].includes(a) || cs.some((c) => ["queued", "running"].includes(c.status))) return "running";
+    if (a === "done") return "done";
+    if (a === "error" || cs.some((c) => c.status === "error")) return "error";
+    return "draft";
+  };
+  const wrap = (j) => ((j.status = status(j)), { job: j });
+  const sse = (res, kind, data) => res.write(`event: ${kind}\ndata: ${JSON.stringify(data)}\n\n`);
   const push = (job) => {
     job.rev = (job.rev || 0) + 1;
-    for (const res of streams.get(job.id) || []) res.write(`event: job\ndata: ${JSON.stringify(job)}\n\n`);
+    for (const res of streams.get(job.id) || []) sse(res, "job", { type: "job", ...wrap(job) });
   };
+  const tick = (job) => { // tiến độ ghép: chỉ phần đổi
+    for (const res of streams.get(job.id) || []) sse(res, "assemble", { type: "assemble", patch: { status: job.assemble.status, progress: job.assemble.progress } });
+  };
+  const summary = (j) => ({ id: j.id, created: j.created, updated: j.created, template: j.template, status: status(j), cleaned: Boolean(j.cleaned),
+    master: { path: j.master?.path || null, status: j.master?.status }, inputs: { dressed: j.inputs?.dressed || null, person: j.inputs?.person || null },
+    assemble: { status: j.assemble?.status, file: j.assemble?.file || null }, prompted: (j.clips || []).some((c) => c.prompt) });
   const n = (j) => Math.min(8, Math.max(2, Math.ceil(j.total / j.clip_sec)));
   const apply = (j, b) => {
     for (const k of ["template", "prop", "background", "total", "clip_sec", "join", "engine"]) if (b[k] !== undefined) j[k] = b[k];
@@ -77,13 +96,17 @@ function fakeFlowfit(dir) {
     push(j);
     todo.forEach((c, i) => {
       later(500 + i * 250, () => (Object.assign(c, { status: "running", started: Date.now() / 1000 }), push(j)));
+      later(900 + i * 250, () => { // tiến độ clip: chỉ phần đổi (#233)
+        for (const res of streams.get(j.id) || []) sse(res, "clip", { type: "clip", k: c.k, patch: { progress: 50, progress_text: "Đang tạo", status: "running" } });
+      });
       later(2600 + i * 400, () => {
         Object.assign(c, { status: "done", file: `/files/showcase/${j.id}/clip-${c.k}.mp4` });
         push(j);
         if (j.clips.every((x) => x.status === "done")) {
           j.assemble = { status: "waiting" };
           push(j);
-          later(500, () => ((j.assemble = { status: "rendering", edit_id: "ed1", progress: 0.4 }), push(j)));
+          later(500, () => ((j.assemble = { status: "rendering", edit_id: "ed1", progress: 0.2 }), push(j)));
+          later(900, () => ((j.assemble.progress = 0.4), tick(j)));
           later(1300, () => ((j.assemble = { status: "done", edit_id: "ed1", file: "khoe-do-20261031.mp4" }), push(j)));
         }
       });
@@ -106,14 +129,14 @@ function fakeFlowfit(dir) {
       if (url.startsWith("/files/") && url.endsWith(".mp4")) return res.writeHead(200, { "Content-Type": "video/mp4" }), res.end(fs.readFileSync(mp4));
       // lần đầu lỗi như FlowFit đang bật cùng app: UI phải tự tải lại, đủ danh sách bối cảnh
       if (url === "/api/showcase/options") return ++optionsHits === 1 ? send(503, { error: { message: "Dịch vụ FlowFit chưa chạy" } }) : send(200, OPTIONS);
-      if (url === "/api/showcase/jobs" && req.method === "GET") return send(200, { jobs: [...jobs.values()].reverse() });
+      if (url === "/api/showcase/jobs" && req.method === "GET") return send(200, { jobs: [...jobs.values()].reverse().map(summary) });
       if (url === "/api/showcase/jobs" && req.method === "POST") {
         const id = `sc${++seq}`;
         const j = { id, created: Date.now() / 1000, template: "cam-may", prop: "phone", inputs: {}, background: { id: "keep" }, total: 18, clip_sec: 6, join: "random",
           check: null, master: { status: "idle" }, clips: [], assemble: { status: "idle" }, log: [], unknown_future_field: [1, 2] };
         apply(j, body);
         jobs.set(id, j);
-        return send(200, j);
+        return send(200, wrap(j));
       }
       const m = url.match(/^\/api\/showcase\/jobs\/([^/]+)(\/.*)?$/);
       if (!m) return send(404, { detail: "Not Found" });
@@ -122,51 +145,54 @@ function fakeFlowfit(dir) {
       const tail = m[2] || "";
       if (tail === "/stream") {
         res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
-        res.write(`event: job\ndata: ${JSON.stringify(j)}\n\n`);
+        sse(res, "job", { type: "job", ...wrap(j) });
         streams.set(j.id, [...(streams.get(j.id) || []), res]);
         res.on("close", () => streams.set(j.id, (streams.get(j.id) || []).filter((x) => x !== res)));
         return;
       }
-      if (tail === "" && req.method === "GET") return send(200, j);
-      if (tail === "/check") return apply(j, body), doCheck(j), send(200, j);
-      if (tail === "/master/prompt" && j.inputs.person) {
+      if (tail === "" && req.method === "GET") return send(200, wrap(j));
+      if (tail === "/check") return apply(j, body), doCheck(j), send(200, wrap(j));
+      if (tail === "/master/prompt") {
         // như FlowFit thật: viết ngầm (status writing → idle + prompt qua SSE), trả job
         apply(j, body);
         j.master = { ...j.master, status: "writing", prompt: "" };
-        later(400, () => ((j.master = { ...j.master, status: "idle", prompt: `OUTFIT SWAP. ref-1 person, ref-2 outfit. ${j.master_note ? `User note: ${j.master_note}. ` : ""}9:16.` }), push(j)));
-        return send(200, { job: j });
-      }
-      if (tail === "/master/prompt") {
-        apply(j, body);
-        j.master = { ...j.master, prompt: `KEEP the person and outfit. Full body, standing, ${j.prop === "camera" ? "camera" : "smartphone"} covering the face. 9:16.` };
-        return send(200, { prompt: j.master.prompt }); // trả {prompt} (không phải job): UI phải chịu được
+        const prompt = j.inputs.person
+          ? `OUTFIT SWAP. ref-1 person, ref-2 outfit. ${j.master_note ? `User note: ${j.master_note}. ` : ""}9:16.`
+          : `KEEP the person and outfit. Full body, standing, ${j.prop === "camera" ? "camera" : "smartphone"} covering the face. 9:16.`;
+        later(400, () => ((j.master = { ...j.master, status: "idle", prompt }), push(j)));
+        return send(200, wrap(j));
       }
       if (tail === "/master" && req.method === "POST") {
         j.master = { ...j.master, status: "drawing", engine: body.engine, prompt: body.prompt };
         later(900, () => ((j.master = { ...j.master, status: "done", path: `/files/showcase/${j.id}/master.png` }), push(j)));
-        return send(200, j);
+        return send(200, wrap(j));
       }
-      if (tail === "/master" && req.method === "PUT") return (j.master = { ...j.master, status: "done", path: body.path }), send(200, j);
+      if (tail === "/master" && req.method === "PUT") return (j.master = { ...j.master, status: "done", path: body.path }), send(200, wrap(j));
       if (tail === "/motion") {
         if (ctl.failMotion) return send(500, { detail: "agy lỗi giả khi phân tích chuyển động" });
         apply(j, body);
+        // như FlowFit thật: viết ngầm (motion.status writing → done qua SSE), trả job
+        j.motion = { status: "writing", k: body.k || null };
         const titles = ["Bước tới máy", "Khoe tay áo", "Vuốt thân áo", "Chống hông xoay", "Vuốt tóc", "Chữ V", "Kéo vạt", "Kết"];
-        if (body.k) j.clips.find((c) => c.k === body.k).prompt = `REWRITE ${body.k}`;
-        else j.clips = Array.from({ length: n(j) }, (_, i) => ({ k: i + 1, title: titles[i], prompt: `[0:00–0:02] Starting Pose clip ${i + 1}. Camera Behavior: Static, locked-off. Ending Pose: back to start.`, status: "idle", tries: 0 }));
-        later(50, () => push(j));
-        return send(200, { ok: true }); // trả không phải job: UI lấy lại qua SSE / GET
+        later(50, () => {
+          if (body.k) j.clips.find((c) => c.k === body.k).prompt = `REWRITE ${body.k}`;
+          else j.clips = Array.from({ length: n(j) }, (_, i) => ({ k: i + 1, title: titles[i], prompt: `[0:00–0:02] Starting Pose clip ${i + 1}. Camera Behavior: Static, locked-off. Ending Pose: back to start.`, status: "idle", tries: 0 }));
+          j.motion = { status: "done", k: body.k || null };
+          push(j);
+        });
+        return send(200, wrap(j));
       }
       const ck = tail.match(/^\/clips\/(\d+)$/);
-      if (ck && req.method === "PUT") return (j.clips.find((c) => c.k === Number(ck[1])).prompt = body.prompt), send(200, j);
-      if (tail === "/clips" && req.method === "POST") return runClips(j, body.k), send(200, j);
-      if (tail === "/assemble") return send(200, j);
+      if (ck && req.method === "PUT") return (j.clips.find((c) => c.k === Number(ck[1])).prompt = body.prompt), send(200, wrap(j));
+      if (tail === "/clips" && req.method === "POST") return runClips(j, body.k), send(200, wrap(j));
+      if (tail === "/assemble") return send(200, wrap(j));
       if (tail === "/cleanup" && req.method === "POST") {
         // #229 như FlowFit thật: bỏ file clip, bản dựng; giữ video cuối + ảnh gốc + prompt
         j.clips.forEach((c) => Object.assign(c, { file: null, url: null, cleaned: true }));
         Object.assign(j.assemble, { edit_id: null, history: [] });
         Object.assign(j, { cleaned: true, cleaned_at: Date.now() / 1000 });
         push(j);
-        return send(200, { job: j, deleted: ["a.mp4"], missing: [] });
+        return send(200, { ...wrap(j), deleted: ["a.mp4"], missing: [] });
       }
       send(404, { detail: "Not Found" });
     });
@@ -510,6 +536,8 @@ async function main() {
       const srcs = await ev(`return [...document.querySelectorAll('#scClips video')].map(v=>[v.getAttribute('src'),v.muted,v.loop,v.autoplay])`);
       assert.deepStrictEqual(srcs[0], [`/flowfit/files/showcase/${jobId}/clip-1.mp4`, true, true, true]);
       await waitFor(`/Đang (chờ lượt ghép|ghép video)/.test(document.querySelector('#scPrimary').textContent)`, 8000);
+      // #233: sự kiện `assemble` chỉ kèm phần đổi (progress 0,4) vẫn cập nhật nút chính + thẻ Video
+      await waitFor(`document.querySelector('#scPrimary').textContent.includes('40%') && document.querySelector('#scFinalStatus').textContent.includes('40%')`, 8000);
       await waitFor(`document.querySelector('#scPrimary').textContent === 'Xem video'`, 8000);
       assert.strictEqual(await ev(`return document.querySelector('#scFinalBox video').getAttribute('src')`), "/v1/media/khoe-do-20261031.mp4");
       assert.ok(await visible("#scNextPost"));

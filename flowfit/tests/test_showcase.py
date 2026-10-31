@@ -24,6 +24,11 @@ import showcase as SC  # noqa: E402
 FFMPEG = shutil.which('ffmpeg') and shutil.which('ffprobe')
 
 
+def video_dur(path) -> float:  # độ dài video, như server.probe_duration (hàm probe của Hậu kỳ)
+    import clip_fx
+    return clip_fx.probe_video(Path(path))[3]
+
+
 def fenced(d) -> str:
     return '```json\n' + json.dumps(d, ensure_ascii=False) + '\n```'
 
@@ -174,6 +179,9 @@ class FakeEdits:
         self.deleted.append((edit_id, job))
         return True
 
+    def probe(self, path):
+        return 0.0
+
     def start_render(self, edit_id, quality='draft'):
         self.renders.append((edit_id, quality))
         out = self.data / 'post' / edit_id / 'render-r1'
@@ -319,6 +327,8 @@ async def test_options_and_job_shape(env):
         assert r.status_code == 400
         listed = (await env.client.get('/api/showcase/jobs')).json()['jobs']
         assert [j['id'] for j in listed] == [job['id']]
+        assert set(listed[0]) == {'id', 'created', 'updated', 'template', 'status', 'cleaned', 'master', 'inputs',
+                                  'assemble', 'prompted'} and listed[0]['status'] == 'draft'  # #233: tóm tắt, không log
         assert (await env.client.delete(f"/api/showcase/jobs/{job['id']}")).json() == {'ok': True}
         assert (await env.client.get(f"/api/showcase/jobs/{job['id']}")).status_code == 404
 
@@ -600,9 +610,14 @@ async def test_clips_send_right_body_parallel_by_accounts_and_retry(env):
         assert j['clips'][3]['error'] == 'Muse tạo xong nhưng tải về lỗi, bấm Thử lại'
         events = (env.data / 'showcase' / jid / 'events.jsonl').read_text()
         rows = [json.loads(x) for x in events.splitlines()]
-        assert {r['event'] for r in rows} >= {'job', 'clip'} and all(r['data']['job']['id'] == jid for r in rows)
+        assert {r['event'] for r in rows} >= {'job', 'clip'}
+        assert all(r['data']['job']['id'] == jid for r in rows if r['event'] == 'job')
+        # #233: tiến độ clip chỉ kèm phần đổi, không cả job
+        ticks = [r['data'] for r in rows if r['event'] == 'clip']
+        assert all(set(t) == {'type', 'k', 'patch'} and set(t['patch']) == {'progress', 'progress_text', 'status'}
+                   for t in ticks)
         done = j['clips'][0]
-        assert (done['width'], done['height'], done['dur']) == (32, 56, 8.0) and done['md5']
+        assert (done['width'], done['height'], done['dur'], done['has_audio']) == (32, 56, 8.0, False) and done['md5']
         await env.client.delete(f'/api/showcase/jobs/{jid}')
 
 
@@ -708,6 +723,7 @@ async def test_all_clips_done_auto_assembles_then_retry_makes_new_edit(env):
         assert env.edits.created[1]['clips'][1]['src'].endswith(f'c2-t2.mp4')
         assert j['assemble']['edit_id'] == env.edits.created[1]['id']
         assert j['assemble']['history'][0]['edit_id'] == created['id'] and j['assemble']['history'][0]['file'] == name
+        assert set(j['assemble']['history'][0]) == {'edit_id', 'file', 'clips', 'finished'}
         assert len(env.node.uploads) == 2 and (env.media / name).exists()
         r = await env.client.post(f'/api/showcase/jobs/{jid}/assemble')  # ghép lại bằng tay
         assert r.status_code == 200
@@ -762,20 +778,41 @@ def test_fast_random_pool_is_ffmpeg_only():
     assert ids <= set(post_edit.JOIN_DUR) | {'cut'}
 
 
-def test_only_showcase_edit_is_exempt_from_no_three_in_a_row():
+def test_only_showcase_ops_batch_is_exempt_from_no_three_in_a_row():
+    """#233: miễn luật theo lượt thao tác của Khoe đồ nhanh (rules=False), không theo meta.source của bản dựng."""
     import post_edit
     clips = [post_edit.Clip(src=f'/c{k}.mp4', out=8, dur=8) for k in range(5)]
     joins = [post_edit.Join(type='cut') for _ in range(4)]
     ops = [post_edit.JoinSet(op='join.set', index=i, type='fade', dur=0.3) for i in range(4)]
-    for source, ok in (('showcase', True), ('', False), ('agent', False)):
+    for source, rules, ok in (('showcase', False, True), ('showcase', True, False), ('', True, False)):
         e = post_edit.Edit(id='0123456789', clips=clips, joins=joins, meta={'source': source} if source else {})
         try:
             for op in ops:
-                e = post_edit.apply(e, op)
+                e = post_edit.apply(e, op, rules)
         except post_edit.OpError as exc:
             assert not ok and 'lặp quá 2 lần' in str(exc)
         else:
             assert ok and [j.type for j in e.joins] == ['fade'] * 4 and all(j.dur == 0.3 for j in e.joins)
+
+
+@pytest.mark.asyncio
+async def test_live_stream_sends_snapshot_first_and_keeps_few_events(tmp_path):
+    """#233: SSE của job gửi ảnh chụp job đầy đủ khi nối / nối lại rồi mới tới sự kiện mới (không phát lại lịch sử),
+    RAM chỉ giữ KEEP sự kiện; id nối tiếp events.jsonl cũ."""
+    path = tmp_path / 'events.jsonl'
+    path.write_text('{"id": 1}\n{"id": 2}\n')
+    live = SC.Live(path)
+    for n in range(SC.Live.KEEP + 20):
+        live.emit('clip', {'type': 'clip', 'k': 1, 'patch': {'progress': n}})
+    assert live.last == SC.Live.KEEP + 22 and len(live.recent) == SC.Live.KEEP
+    out = live.stream(lambda: {'type': 'job', 'job': {'id': 'x'}})
+    first = await out.__anext__()
+    assert first.startswith(f'id: {live.last}\nevent: job\n') and '"id": "x"' in first
+    live.emit('clip', {'type': 'clip', 'k': 2, 'patch': {'progress': 5}})
+    nxt = await asyncio.wait_for(out.__anext__(), 1)
+    assert nxt.startswith(f'id: {live.last}\nevent: clip\n') and '"k": 2' in nxt
+    await out.aclose()
+    assert len(path.read_text().splitlines()) == live.last
 
 
 # ─── (7) khởi động lại ────────────────────────────────────────────────────────
@@ -852,7 +889,7 @@ async def real_assemble(env, monkeypatch, join: str) -> tuple[dict, float]:
     import post_render
     monkeypatch.setattr(SC, 'random', FirstUnused())
     real = post_render.create_router(env.data, lambda *a: (_ for _ in ()).throw(RuntimeError('không dùng')),
-                                     SC.probe, lambda p: '/files/' + str(Path(p).relative_to(env.data)),
+                                     video_dur, lambda p: '/files/' + str(Path(p).relative_to(env.data)),
                                      lambda u: env.data / u.removeprefix('/files/')).edits
     router, client = env.make(real)
     async with client:
@@ -1077,7 +1114,7 @@ def test_delete_edit_removes_whole_edit_and_final_stays_approved_via_ledger(env)
     from fastapi.testclient import TestClient
     from post_plan import digest
     from publishing import Publishing
-    edits = post_render.create_router(env.data, lambda *a: None, SC.probe,
+    edits = post_render.create_router(env.data, lambda *a: None, video_dur,
                                       lambda p: '/files/' + str(Path(p).relative_to(env.data)),
                                       lambda u: env.data / u.removeprefix('/files/')).edits
     colour_clip(env.media / 'a.mp4', 'red', audio=False, sec=1)

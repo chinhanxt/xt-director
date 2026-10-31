@@ -265,6 +265,27 @@ def test_changed_bytes_are_not_approved_and_old_library_pick_is_upgraded(lib):
     assert client.post('/api/publishing/picks', json={'library': 'khoe-do-final.mp4'}).json()['kind'] == 'hau-ky-export'
 
 
+def test_pick_reuses_listed_sha_and_cached_copy_without_rehashing(lib, monkeypatch):
+    """#233: chọn video Thư viện sau khi liệt kê dùng sha256 đã băm; bản sao cũ cùng cỡ + mtime khỏi băm lại; sổ biên
+    nhận đọc một lần tới khi đổi; cache sha bỏ file đã xoá."""
+    service, client, data, media, video, _ = lib
+    assert client.get('/api/publishing/library').status_code == 200
+    hashed = []
+    real = export_receipt.digest
+    monkeypatch.setattr(export_receipt, 'digest', lambda p: hashed.append(Path(p).name) or real(p))
+    first = client.post('/api/publishing/picks', json={'library': 'khoe-do-final.mp4'}).json()
+    again = client.post('/api/publishing/picks', json={'library': 'khoe-do-final.mp4'}).json()
+    assert first['kind'] == again['kind'] == 'hau-ky-export' and first['sha256'] == again['sha256'] == digest(video)
+    assert hashed == []
+    assert export_receipt.ledger_entries(data) is export_receipt.ledger_entries(data)
+    export_receipt.forget(data, digest(video))
+    assert digest(video) not in export_receipt.ledger_entries(data)
+    assert any(name == 'khoe-do-final.mp4' for name, _, _ in service.library_sha)
+    (media / 'khoe-do-final.mp4').unlink()
+    client.get('/api/publishing/library')
+    assert all(name != 'khoe-do-final.mp4' for name, _, _ in service.library_sha)
+
+
 def test_forget_removes_ledger_entry_and_render_receipt(lib):
     service, client, data, media, video, _ = lib
     sha = digest(video)
