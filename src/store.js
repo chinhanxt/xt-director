@@ -455,6 +455,7 @@ class Store {
         );
 
     if (targetExisting) {
+      targetExisting.cookies_imported = Boolean(options && options.imported);
       targetExisting.cookies = cookies;
       targetExisting.fingerprint = fp;
       targetExisting.cookie_expires = exp;
@@ -490,6 +491,7 @@ class Store {
       email: email || "",
       cdp_port: assignedPort,
       cookies,
+      cookies_imported: Boolean(options && options.imported), // nhập tay: lần mở Chrome tới phải thay phiên trong hồ sơ
       fingerprint: fp,
       cookie_expires: exp,
       status: initialStatus,
@@ -560,8 +562,26 @@ class Store {
     }
   }
 
+  clearCookieImport(accId) {
+    const acc = this.getAccount(accId);
+    if (acc && acc.cookies_imported) {
+      acc.cookies_imported = false;
+      this.saveAccounts();
+    }
+  }
+
+  // Phiên của tài khoản vừa xoá (giữ trong RAM): Chrome còn mở thì đồng bộ phiên không được thêm lại tài khoản đó
+  isDeletedSession(cookies) {
+    return Boolean(this.deletedFingerprints && this.deletedFingerprints.has(getCookieFingerprint(cookies)));
+  }
+
   deleteAccount(accId) {
     const before = this.accounts.length;
+    const gone = this.getAccount(accId);
+    if (gone) {
+      this.deletedFingerprints = this.deletedFingerprints || new Set();
+      this.deletedFingerprints.add(getCookieFingerprint(gone.cookies || []));
+    }
     this.accounts = this.accounts.filter((a) => a.id !== accId);
     if (this.accounts.length < before) {
       this.saveAccounts();

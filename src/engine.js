@@ -920,6 +920,14 @@ foreach ($p in $procs) {
     return { ok: true, closed: closedAny };
   }
 
+  // Đồng bộ phiên Chrome không được ghi đè cookie đang chờ nạp, hay thêm lại tài khoản vừa xoá
+  _syncBlocked(port, cookies) {
+    const pendingImport = (this.store.accounts || []).some(
+      (a) => a.cookies_imported && this._getPortForAccount(a) === Number(port)
+    );
+    return pendingImport || Boolean(this.store.isDeletedSession?.(cookies));
+  }
+
   async _syncSinglePortSession(port, { force = false } = {}) {
     try {
       const targets = await getTargets(this.cdpHost, port);
@@ -949,7 +957,7 @@ foreach ($p in $procs) {
           String(c.domain || "").includes("muse.ai")
         );
         const sessCookie = museCookies.find((c) => c.name === "hatch_sess" && c.value);
-        if (!sessCookie) return null;
+        if (!sessCookie || this._syncBlocked(port, museCookies)) return null;
 
         const matchingAcc = this.store.accounts.find((a) =>
           (a.cookies || []).some((c) => c.name === "hatch_sess" && c.value === sessCookie.value)
@@ -1366,7 +1374,17 @@ foreach ($p in $procs) {
    * Injects account cookies into Chrome WITHOUT calling Network.clearBrowserCookies()
    * and preserving .muse.ai domain for hatch_sess / hatch_vml / hatch_gw.
    */
-  async _applyAccountCookiesToCdp(cdp, cookies = []) {
+  async _applyAccountCookiesToCdp(cdp, cookies = [], { purge = false } = {}) {
+    if (purge) {
+      // Đổi sang tài khoản khác: rời trang để tab cũ không ghi lại phiên, xoá luôn dữ liệu site của tài khoản trước
+      await cdp.send("Page.navigate", { url: "about:blank" }).catch(() => {});
+      await cdp
+        .send("Storage.clearDataForOrigin", {
+          origin: "https://muse.ai",
+          storageTypes: "local_storage,indexeddb,cache_storage,service_workers",
+        })
+        .catch(() => {});
+    }
     try {
       const existing = await cdp.send("Network.getCookies", {
         urls: ["https://muse.ai", "https://www.muse.ai"],
@@ -1374,8 +1392,8 @@ foreach ($p in $procs) {
       for (const ec of existing.cookies || []) {
         const cname = String(ec.name || "");
         if (
-          cname.startsWith("hatch_native_auth_") ||
-          cname.startsWith("__Host-hatch_")
+          !purge &&
+          (cname.startsWith("hatch_native_auth_") || cname.startsWith("__Host-hatch_"))
         ) {
           continue;
         }
@@ -1424,6 +1442,99 @@ foreach ($p in $procs) {
       }
       await cdp.send("Network.setCookie", cookieParam).catch(() => {});
     }
+  }
+
+  /**
+   * Quyết định phiên của tab vừa mở: giữ phiên đang có trong Chrome hay nạp cookie của tài khoản.
+   * Trả true nếu đã nạp cookie (tab cần tải lại trang).
+   */
+  async _prepareAccountSession(cdp, account, accPort) {
+    // Check current browser cookies BEFORE touching them so we NEVER log out an active session!
+    const browserCookieRes = await cdp
+      .send("Network.getCookies", { urls: ["https://muse.ai", "https://www.muse.ai"] })
+      .catch(() => ({ cookies: [] }));
+    const browserMuseCookies = (browserCookieRes.cookies || []).filter((c) =>
+      String(c.domain || "").includes("muse.ai")
+    );
+    const browserSess =
+      (browserMuseCookies.find((c) => c.name === "hatch_sess" && c.value) || {}).value || "";
+    const accountSess =
+      ((account.cookies || []).find((c) => c.name === "hatch_sess" && c.value) || {}).value || "";
+
+    let shouldInjectAccountCookies = false;
+    // Cookie vừa nhập tay thắng phiên còn sót trong hồ sơ Chrome (hồ sơ theo cổng, có thể của tài khoản đã xoá)
+    const imported = Boolean(account.cookies_imported);
+    const purge = imported && browserSess !== accountSess;
+
+    if (!browserSess || purge) {
+      // Chrome has no hatch_sess cookie at all -> inject account cookies
+      shouldInjectAccountCookies = true;
+    } else if (browserSess === accountSess) {
+      // Chrome is ALREADY logged into this exact account -> do NOT delete or overwrite cookies!
+      this.store.updateAccountCookies(account.id, browserMuseCookies);
+    } else {
+      // Chrome has a different hatch_sess than account.cookies.
+      const otherLiveAcc = this.store.accounts.find(
+        (a) =>
+          a.id !== account.id &&
+          a.status === "live" &&
+          ((a.cookies || []).find((c) => c.name === "hatch_sess")?.value || "") === browserSess
+      );
+
+      if (otherLiveAcc && account.status !== "die") {
+        shouldInjectAccountCookies = true;
+      } else {
+        const curHref = String((await cdp.evaluate("location.href")) || "");
+        if (!curHref.includes("muse.ai") || curHref.includes("auth.muse.ai")) {
+          await cdp.send("Page.navigate", { url: MUSE_URL });
+          await new Promise((r) => setTimeout(r, 1800));
+        }
+        const liveProbe = await cdp.evaluate(
+          `
+          (async () => {
+            try {
+              if (
+                location.href.includes('auth.muse.ai') ||
+                location.href.includes('aymh') ||
+                location.href.includes('/oidc/') ||
+                location.href.includes('/access') ||
+                document.querySelector('[data-testid="native-auth-access-pane"]')
+              ) {
+                return { live: false, status: 401 };
+              }
+              const r = await fetch('https://muse.ai/api/session', { credentials: 'include' });
+              if (!r.ok) return { live: false, status: r.status };
+              const d = await r.json();
+              return { live: Boolean(d && d.status === 'assigned'), vm_state: d?.vm_state || 'RUNNING' };
+            } catch (e) {
+              return { live: false, status: 0 };
+            }
+          })()
+          `,
+          true,
+          6000
+        );
+        if (liveProbe && liveProbe.live) {
+          this.store.updateAccountCookies(
+            account.id,
+            browserMuseCookies,
+            "",
+            liveProbe.vm_state || "RUNNING"
+          );
+          this.log(
+            `[${account.name}] Đã giữ nguyên & đồng bộ phiên đăng nhập đang LIVE trực tiếp trên Chrome (:${accPort}).`
+          );
+        } else {
+          shouldInjectAccountCookies = true;
+        }
+      }
+    }
+
+    if (shouldInjectAccountCookies) {
+      await this._applyAccountCookiesToCdp(cdp, account.cookies || [], { purge });
+    }
+    if (imported) this.store.clearCookieImport?.(account.id);
+    return shouldInjectAccountCookies;
   }
 
   /**
@@ -1552,86 +1663,7 @@ foreach ($p in $procs) {
       this._setChromeWin32Visibility(false, accPort).catch(() => {});
     }
 
-    // Check current browser cookies BEFORE touching them so we NEVER log out an active session!
-    const browserCookieRes = await cdp
-      .send("Network.getCookies", { urls: ["https://muse.ai", "https://www.muse.ai"] })
-      .catch(() => ({ cookies: [] }));
-    const browserMuseCookies = (browserCookieRes.cookies || []).filter((c) =>
-      String(c.domain || "").includes("muse.ai")
-    );
-    const browserSess =
-      (browserMuseCookies.find((c) => c.name === "hatch_sess" && c.value) || {}).value || "";
-    const accountSess =
-      ((account.cookies || []).find((c) => c.name === "hatch_sess" && c.value) || {}).value || "";
-
-    let shouldInjectAccountCookies = false;
-
-    if (!browserSess) {
-      // Chrome has no hatch_sess cookie at all -> inject account cookies
-      shouldInjectAccountCookies = true;
-    } else if (browserSess === accountSess) {
-      // Chrome is ALREADY logged into this exact account -> do NOT delete or overwrite cookies!
-      this.store.updateAccountCookies(account.id, browserMuseCookies);
-    } else {
-      // Chrome has a different hatch_sess than account.cookies.
-      const otherLiveAcc = this.store.accounts.find(
-        (a) =>
-          a.id !== account.id &&
-          a.status === "live" &&
-          ((a.cookies || []).find((c) => c.name === "hatch_sess")?.value || "") === browserSess
-      );
-
-      if (otherLiveAcc && account.status !== "die") {
-        shouldInjectAccountCookies = true;
-      } else {
-        const curHref = String((await cdp.evaluate("location.href")) || "");
-        if (!curHref.includes("muse.ai") || curHref.includes("auth.muse.ai")) {
-          await cdp.send("Page.navigate", { url: MUSE_URL });
-          await new Promise((r) => setTimeout(r, 1800));
-        }
-        const liveProbe = await cdp.evaluate(
-          `
-          (async () => {
-            try {
-              if (
-                location.href.includes('auth.muse.ai') ||
-                location.href.includes('aymh') ||
-                location.href.includes('/oidc/') ||
-                location.href.includes('/access') ||
-                document.querySelector('[data-testid="native-auth-access-pane"]')
-              ) {
-                return { live: false, status: 401 };
-              }
-              const r = await fetch('https://muse.ai/api/session', { credentials: 'include' });
-              if (!r.ok) return { live: false, status: r.status };
-              const d = await r.json();
-              return { live: Boolean(d && d.status === 'assigned'), vm_state: d?.vm_state || 'RUNNING' };
-            } catch (e) {
-              return { live: false, status: 0 };
-            }
-          })()
-          `,
-          true,
-          6000
-        );
-        if (liveProbe && liveProbe.live) {
-          this.store.updateAccountCookies(
-            account.id,
-            browserMuseCookies,
-            "",
-            liveProbe.vm_state || "RUNNING"
-          );
-          this.log(
-            `[${account.name}] Đã giữ nguyên & đồng bộ phiên đăng nhập đang LIVE trực tiếp trên Chrome (:${accPort}).`
-          );
-        } else {
-          shouldInjectAccountCookies = true;
-        }
-      }
-    }
-
-    if (shouldInjectAccountCookies) {
-      await this._applyAccountCookiesToCdp(cdp, account.cookies || []);
+    if (await this._prepareAccountSession(cdp, account, accPort)) {
       await cdp.send("Page.navigate", { url: targetUrl });
       await new Promise((r) => setTimeout(r, 900));
     } else {

@@ -644,7 +644,8 @@ class MuseServer {
         const { account, isNew } = this.store.addAccount(
           body.name || "",
           body.cookies || body.cookie || "",
-          body.email || ""
+          body.email || "",
+          { imported: true }
         );
         let checkResult = null;
         if (body.autoCheck && typeof this.engine.renewAccount === "function") {
