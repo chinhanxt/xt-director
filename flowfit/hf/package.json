@@ -1,0 +1,8 @@
+{
+  "name": "xt-flowfit-hf",
+  "private": true,
+  "description": "HyperFrames ghim riêng cho render bản dựng Hậu kỳ (#80); không dùng chung với ~/video-studio",
+  "dependencies": {
+    "hyperframes": "0.8.211"
+  }
+}

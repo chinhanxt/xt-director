@@ -1,0 +1,37 @@
+<!-- xt-block: fx-progress · tự dựng cho Hậu kỳ (#141), dựa trên conic-progress-ring của HyperFrames registry -->
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; margin: 0; overflow: hidden; background: transparent; }
+      #fx-progress { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; }
+      #xprogress { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; pointer-events: none; }
+      #xprogress svg.full { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+      #xprogress .tr { position: absolute; left: 6%; right: 6%; top: 4.2%; height: 1.3vw; border-radius: 0.648vw; background: rgba(255, 255, 255, 0.32); overflow: hidden; }
+      #xprogress .fi { position: absolute; inset: 0; background: #ffd400; transform-origin: 0 50%; transform: scaleX(0); }
+    </style>
+  </head>
+  <body>
+    <div id="fx-progress" data-composition-id="fx-progress" data-start="0" data-duration="5" data-width="1080" data-height="1920">
+      <div id="xprogress" aria-hidden="true">
+        <div class="tr"><div class="fi"></div></div>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      var root = document.getElementById("xprogress");
+      var host = root && root.closest("[data-composition-id]");
+      if (!host) throw new Error("fx-progress: không thấy composition host");
+      var D = Number(host.getAttribute("data-duration") || host.getAttribute("data-hf-authored-duration")) || 5;
+      var tl = gsap.timeline({ paused: true });
+      tl.to({}, { duration: D, ease: "none" }, 0);
+      tl.fromTo("#xprogress", { opacity: 0 }, { opacity: 1, duration: 0.2 }, 0);
+      tl.fromTo("#xprogress .fi", { scaleX: 0 }, { scaleX: 1, duration: D, ease: "none" }, 0);
+      tl.to("#xprogress", { opacity: 0, duration: 0.2 }, D - 0.2);
+      window.__timelines[host.getAttribute("data-composition-id")] = tl;
+    </script>
+  </body>
+</html>

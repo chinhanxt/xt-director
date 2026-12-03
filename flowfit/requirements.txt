@@ -1,0 +1,25 @@
+fastapi==0.139.2
+httpx==0.28.1
+pydantic==2.13.4
+python-multipart==0.0.32
+uvicorn==0.54.0
+
+# Local validation
+pytest==9.1.1
+pytest-asyncio==1.4.0
+
+# Âm thanh (audio_bed, voice_unify, whisper_asr)
+numpy==2.4.6
+faster-whisper==1.2.1
+av==16.1.0  # faster-whisper 1.2.1 gọi av.open(metadata_errors=...), av 19 đã bỏ
+auto-editor==29.3.1  # khoảng lặng, đứng hình (post_analyze); lần chạy đầu tải binary từ GitHub release
+
+# Bộ chọn skill (skill_router tầng 2): multilingual-e5-small ONNX trên CPU; có sẵn theo faster-whisper, ghim rõ vì import thẳng
+onnxruntime==1.31.1
+tokenizers==0.23.3
+huggingface-hub==2.3.0
+
+# OCR chữ trên hình video mẫu (#173, style_ocr.py): RapidOCR chỉ dùng bước dò dòng chữ (PP-OCRv6 det small ~10 MB,
+# tải lần đầu từ modelscope, có SHA256); đọc chữ tiếng Việt bằng assets/ocr/vi_rec.onnx (EasyOCR latin_g2, 3,9 MB).
+# Cài thêm ~200 MB (đo 30/10) (opencv-python-headless ~150 MB, shapely, pyclipper, pillow, omegaconf).
+rapidocr==3.10.0

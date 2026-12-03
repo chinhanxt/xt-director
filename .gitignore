@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+flowfit/.venv/
+
+# Runtime data: tài khoản, cookie, Chrome profile, video (không bao giờ đưa lên git)
+data/
+flowfit/data/
+flowfit/.publishing-runtime/
+
+# Bản gốc của app (app.asar, elevate.exe, UI trước khi làm lại)
+_goc/
+
+# Rác hệ thống
+__pycache__/
+*.pyc
+*.log
+.DS_Store

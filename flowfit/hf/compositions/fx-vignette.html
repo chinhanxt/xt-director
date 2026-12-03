@@ -1,0 +1,35 @@
+<!-- xt-block: fx-vignette · tự dựng cho Hậu kỳ (#141), dựa trên look: vignette của HyperFrames registry -->
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; margin: 0; overflow: hidden; background: transparent; }
+      #fx-vignette { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; }
+      #xvignette { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; pointer-events: none; }
+      #xvignette svg.full { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+      #xvignette .v { position: absolute; inset: 0; background: radial-gradient(ellipse 78% 62% at 50% 46%, transparent 52%, rgba(10, 8, 6, 0.42) 78%, rgba(10, 8, 6, 0.7) 100%); }
+    </style>
+  </head>
+  <body>
+    <div id="fx-vignette" data-composition-id="fx-vignette" data-start="0" data-duration="4" data-width="1080" data-height="1920">
+      <div id="xvignette" aria-hidden="true">
+        <div class="v"></div>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      var root = document.getElementById("xvignette");
+      var host = root && root.closest("[data-composition-id]");
+      if (!host) throw new Error("fx-vignette: không thấy composition host");
+      var D = Number(host.getAttribute("data-duration") || host.getAttribute("data-hf-authored-duration")) || 4;
+      var tl = gsap.timeline({ paused: true });
+      tl.to({}, { duration: D, ease: "none" }, 0);
+      tl.fromTo("#xvignette", { opacity: 0 }, { opacity: 1, duration: Math.min(0.4, D / 4), ease: "power1.out" }, 0);
+      tl.to("#xvignette", { opacity: 0, duration: Math.min(0.4, D / 4), ease: "power1.in" }, D - Math.min(0.4, D / 4));
+      window.__timelines[host.getAttribute("data-composition-id")] = tl;
+    </script>
+  </body>
+</html>

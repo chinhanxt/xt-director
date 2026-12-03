@@ -1,0 +1,20 @@
+{
+  "name": "xt-studio",
+  "productName": "xT Studio",
+  "version": "2.0.0",
+  "description": "xT Studio — Nền tảng sản xuất Video AI, Đạo diễn FlowFit, Tạo ảnh đa nguồn, Hậu kỳ tự động & Cổng OpenAI API",
+  "main": "desktop/main.js",
+  "author": "xT",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^45.0.0"
+  },
+  "scripts": {
+    "start": "electron . --no-sandbox",
+    "server": "node src/cli.js",
+    "check": "bash scripts/check.sh",
+    "smoke": "bash scripts/smoke.sh",
+    "check:py": "bash scripts/check-py.sh",
+    "test": "node --test test/*.test.js"
+  }
+}

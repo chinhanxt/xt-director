@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "xT Studio · Đồng bộ Cookie Muse.ai",
+  "version": "1.1.0",
+  "description": "Đồng bộ nhanh phiên đăng nhập Muse.ai từ trình duyệt về ứng dụng xT Studio chỉ với 1 cú nhấp.",
+  "permissions": ["cookies", "storage", "activeTab"],
+  "host_permissions": [
+    "https://muse.ai/*",
+    "https://*.muse.ai/*",
+    "http://*/*",
+    "https://*/*"
+  ],
+  "action": {
+    "default_title": "xT Studio · Đồng bộ Cookie Muse.ai",
+    "default_popup": "popup.html"
+  }
+}

@@ -1,0 +1,1627 @@
+<!doctype html>
+<html lang="vi" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>xT Studio</title>
+    <link rel="icon" href="/assets/icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/assets/ref-view.css" />
+    <link rel="stylesheet" href="/assets/publish.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- ==================== SIDEBAR ==================== -->
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark"><i data-lucide="clapperboard"></i></span>
+          <span class="brand-name">xT Studio</span>
+        </div>
+
+        <nav class="side-nav grouped">
+          <div class="nav-group">Tạo</div>
+          <button class="nav-item active" data-view="batch" title="Sản xuất video hàng loạt">
+            <i data-lucide="layout-list"></i><span class="nav-label">Sản xuất</span>
+            <span class="nav-badge" id="navBadgeBatch">0</span>
+          </button>
+          <button class="nav-item" data-view="chat" title="Chat Muse-Spark &amp; viết kịch bản AI">
+            <i data-lucide="sparkles"></i><span class="nav-label">Kịch bản AI</span>
+          </button>
+          <button class="nav-item" data-view="image" title="Tạo ảnh bằng tài khoản agy, lưu vào Kho ảnh">
+            <i data-lucide="image-plus"></i><span class="nav-label">Tạo ảnh</span><span class="new-pill">Mới</span>
+          </button>
+          <button class="nav-item" data-view="post" title="Ghép clip, nhạc, khóa giọng, xuất MP4">
+            <i data-lucide="scissors"></i><span class="nav-label">Hậu kỳ</span><span class="new-pill">Mới</span>
+          </button>
+
+          <div class="nav-group">Tài nguyên</div>
+          <button class="nav-item" data-view="media" title="Video &amp; ảnh đã tạo">
+            <i data-lucide="images"></i><span class="nav-label">Thư viện</span>
+            <span class="nav-badge" id="navBadgeMedia">0</span>
+          </button>
+          <button class="nav-item" data-view="kol" title="Thư viện chân dung KOL">
+            <i data-lucide="contact-round"></i><span class="nav-label">KOL</span><span class="new-pill">Mới</span>
+          </button>
+          <button class="nav-item" data-view="ref" title="Video tham khảo, AI phân tích phong cách">
+            <i data-lucide="film"></i><span class="nav-label">Video mẫu</span><span class="new-pill">Mới</span>
+          </button>
+
+          <div class="nav-group">Phát hành</div>
+          <button class="nav-item" data-view="publish" title="Đăng YouTube / Instagram / TikTok">
+            <i data-lucide="send"></i><span class="nav-label">Đăng bài</span><span class="new-pill">Mới</span>
+          </button>
+
+          <div class="nav-group">Hệ thống</div>
+          <button class="nav-item" data-view="accounts" title="Tài khoản Muse.ai (LIVE / DIE)">
+            <i data-lucide="users"></i><span class="nav-label">Tài khoản</span>
+            <span class="nav-badge" id="navBadgeAccounts">0</span>
+          </button>
+          <button class="nav-item" data-view="tasks" title="Tiến trình &amp; nhật ký engine">
+            <i data-lucide="activity"></i><span class="nav-label">Nhật ký</span>
+            <span class="nav-badge" id="navBadgeTasks">0</span>
+          </button>
+          <button class="nav-item" data-view="api" title="Cổng OpenAI API &amp; cấu hình">
+            <i data-lucide="settings-2"></i><span class="nav-label">API &amp; Cài đặt</span>
+          </button>
+          <button class="nav-item" data-view="skills" title="Skill của các agent: xem, sửa, bật tắt, thử câu">
+            <i data-lucide="puzzle"></i><span class="nav-label">Quản lý skill</span>
+          </button>
+        </nav>
+
+        <div class="side-status" id="sideStatusCard">
+          <div class="side-status-head">
+            <span>Hệ thống</span>
+            <button class="icon-btn xs" id="btnCollapseSideStatus" title="Thu gọn"><i data-lucide="chevron-down"></i></button>
+          </div>
+          <div class="stat-line" title="Trạng thái Chrome CDP">
+            <i data-lucide="app-window"></i>
+            <span id="sideCdpStatus"><span class="status-dot"></span>Sẵn sàng</span>
+          </div>
+          <div class="stat-line" title="Tài khoản LIVE / Tổng">
+            <i data-lucide="user-check"></i>
+            <strong id="sideActiveAccounts">0 / 0 tài khoản</strong>
+          </div>
+          <div class="stat-line" title="Tiến trình đang chạy">
+            <i data-lucide="loader"></i>
+            <strong id="sideRunningTasks">0 luồng</strong>
+          </div>
+          <div class="stat-line hidden" id="sideAgyLine" title="AI Antigravity">
+            <i data-lucide="bot"></i>
+            <span>Antigravity <span class="agy-dot" id="sideAgyDot"></span></span>
+            <strong id="sideAgyReady"></strong>
+          </div>
+
+          <div class="seg seg-full" role="group" aria-label="Cửa sổ Chrome">
+            <button class="seg-btn" id="btnSideShowChrome" title="Hiện và xếp gọn các cửa sổ Chrome">
+              <i data-lucide="eye"></i><span class="lbl">Hiện</span>
+            </button>
+            <button class="seg-btn" id="btnSideHideChrome" title="Ẩn Chrome, chạy ngầm">
+              <i data-lucide="eye-off"></i><span class="lbl">Ẩn</span>
+            </button>
+          </div>
+
+          <div class="endpoint-box" id="copyEndpointBox" title="OpenAI Base URL · bấm để sao chép">
+            <i data-lucide="link"></i>
+            <span id="sideBaseUrlText">http://127.0.0.1:18638/v1</span>
+            <i data-lucide="copy"></i>
+          </div>
+        </div>
+
+        <div class="sidebar-footer">
+          <div class="zoom-controls" title="Thu phóng giao diện">
+            <button class="icon-btn sm" id="zoomOutBtn" title="Thu nhỏ (Ctrl −)"><i data-lucide="minus"></i></button>
+            <span class="zoom-val" id="zoomValueText" title="Bấm để về 100% (Ctrl 0)">100%</span>
+            <button class="icon-btn sm" id="zoomInBtn" title="Phóng to (Ctrl +)"><i data-lucide="plus"></i></button>
+          </div>
+          <span class="grow"></span>
+          <button class="icon-btn" id="btnToggleSideStatus" title="Hiện / ẩn khối trạng thái hệ thống"><i data-lucide="gauge"></i></button>
+          <button class="icon-btn" id="themeToggleBtn" title="Đổi giao diện sáng / tối">
+            <span id="themeIcon"><i data-lucide="moon"></i></span>
+            <span id="themeLabel" class="sr-only">Chuyển giao diện Tối</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- ==================== MAIN WORKSPACE ==================== -->
+      <main class="workspace">
+        <!-- VIEW: BATCH -->
+        <section class="view-panel active" id="view-batch">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">Sản xuất</h1>
+              <div class="stat-inline batch-only">
+                <span><strong id="batchStatTotal">0</strong> luồng</span>
+                <span><strong id="batchStatSelected">0</strong> đã chọn</span>
+                <span class="is-running"><strong id="batchStatRunning">0</strong> đang tạo</span>
+                <span class="is-done"><strong id="batchStatDone">0</strong> xong</span>
+              </div>
+            </div>
+            <div class="topbar-actions">
+              <div class="seg" role="group" aria-label="Cửa sổ Chrome">
+                <button class="seg-btn" id="btnShowChromeWindow" title="Hiện Chrome dạng lưới gọn">
+                  <i data-lucide="eye"></i><span class="lbl">Hiện Chrome</span>
+                </button>
+                <button class="seg-btn" id="btnHideChromeWindow" title="Ẩn Chrome, chạy ngầm">
+                  <i data-lucide="eye-off"></i><span class="lbl">Ẩn</span>
+                </button>
+              </div>
+              <button class="icon-btn batch-only" id="btnToggleBulkDrawer" title="Ẩn / hiện thiết lập">
+                <i data-lucide="sliders-horizontal"></i>
+              </button>
+              <div class="menu-wrap batch-only">
+                <button class="btn" data-menu-trigger title="Thêm luồng">
+                  <i data-lucide="plus"></i><span>Thêm</span><i data-lucide="chevron-down" class="chev"></i>
+                </button>
+                <div class="menu right" role="menu">
+                  <button class="menu-item" id="btnUploadBulkProductTop" title="Mỗi ảnh sản phẩm = 1 luồng video">
+                    <i data-lucide="package-plus"></i><span>Ảnh sản phẩm</span><small>1 SP = 1 luồng</small>
+                  </button>
+                  <button class="menu-item" id="btnQuickAiPrompts">
+                    <i data-lucide="sparkles"></i><span>Viết kịch bản AI</span>
+                  </button>
+                </div>
+              </div>
+              <button class="btn btn-primary batch-only" id="btnRunSelectedBatch" title="Chạy các luồng đã chọn">
+                <i data-lucide="play"></i><span>Chạy</span>
+              </button>
+            </div>
+          </header>
+
+          <div class="drawer" id="bulkSetupDrawer">
+            <!-- Prompt card -->
+            <div class="card bulk-prompt-panel">
+              <div class="card-head">
+                <span class="card-title prompt-only"><i data-lucide="text-quote"></i>Prompt cố định</span>
+                <span class="card-title director-only"><span class="stepn">1</span>Yêu cầu <span class="new-pill">Mới</span></span>
+                <div class="head-actions">
+                  <div class="menu-wrap director-only">
+                    <button class="icon-btn sm" data-menu-trigger type="button" title="Tạo luồng, thêm luồng, ảnh SP"><i data-lucide="ellipsis"></i></button>
+                    <div class="menu right" role="menu">
+                      <button class="menu-item" type="button" data-dir-proxy="btnCreateStreamsFromPrompt" title="Tạo luồng từ prompt cố định"><i data-lucide="list-plus"></i><span>Tạo luồng</span></button>
+                      <button class="menu-item" type="button" data-dir-proxy="btnAddOneStream"><i data-lucide="plus"></i><span>Thêm 1 luồng</span></button>
+                      <button class="menu-item" type="button" data-dir-proxy="btnPromptUploadProducts"><i data-lucide="package-plus"></i><span>Ảnh SP</span><small>1 SP = 1 luồng</small></button>
+                    </div>
+                  </div>
+                  <button class="icon-btn sm prompt-only" id="btnResetDefaultPrompts" type="button" title="Khôi phục prompt mặc định">
+                    <i data-lucide="rotate-ccw"></i>
+                  </button>
+                  <button class="icon-btn sm director-only" id="btnDirClear" type="button" title="Xóa yêu cầu và storyboard">
+                    <i data-lucide="rotate-ccw"></i>
+                  </button>
+                </div>
+              </div>
+              <textarea
+                id="bulkVideoPromptsInput"
+                class="textarea prompt-only"
+                rows="3"
+                spellcheck="false"
+                placeholder="Prompt video dùng cho mọi luồng (tự lưu)"
+              ></textarea>
+              <textarea
+                id="dirRequestInput"
+                class="textarea director-only"
+                rows="3"
+                spellcheck="false"
+                placeholder="Muốn video thế nào?"
+                title="Đối tượng, giọng, ý chính, cách kết"
+              ></textarea>
+              <div class="row-actions prompt-only">
+                <div class="num-stepper" title="Số luồng tạo từ prompt">
+                  <input type="number" id="promptStreamCountInput" class="input" min="1" max="20" value="3" />
+                  <span>luồng</span>
+                </div>
+                <button class="btn" id="btnCreateStreamsFromPrompt" type="button" title="Tạo các luồng từ prompt này">
+                  <i data-lucide="list-plus"></i><span>Tạo luồng</span>
+                </button>
+                <button class="icon-btn" id="btnAddOneStream" type="button" title="Thêm 1 luồng">
+                  <i data-lucide="plus"></i>
+                </button>
+                <span class="grow"></span>
+                <button class="btn btn-ghost" id="btnPromptUploadProducts" type="button" title="Chọn nhiều ảnh SP, mỗi SP = 1 luồng">
+                  <i data-lucide="package-plus"></i><span>Ảnh SP</span>
+                </button>
+              </div>
+              <div class="req-foot director-only">
+                <span class="grow"></span>
+                <button class="btn btn-primary" id="btnDirWrite" type="button" title="AI đọc ảnh KOL + SP, skill, yêu cầu rồi viết storyboard từng clip">
+                  <span class="stepn">2</span><span>Viết storyboard</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Settings card -->
+            <div class="card bulk-config-panel" id="productDropZone">
+              <div class="card-head">
+                <span class="card-title"><i data-lucide="sliders-horizontal"></i>Thiết lập</span>
+                <span class="muted-badge" id="bulkProductCountBadge" title="Video trên 10 giây được tự ghép từ nhiều cảnh">0 SP (0 luồng)</span>
+              </div>
+
+              <div class="mode-row">
+                <div class="field">
+                  <span class="field-label">Chế độ <span class="new-pill">Mới</span></span>
+                  <div class="seg" role="group" aria-label="Chế độ">
+                    <button class="seg-btn is-active" type="button" data-dir-mode="prompt" title="Như cũ: mọi clip dùng chung prompt cố định">Prompt cố định</button>
+                    <button class="seg-btn" type="button" data-dir-mode="director" title="AI viết storyboard theo skill, mỗi clip một prompt">Đạo diễn AI</button>
+                    <button class="seg-btn" type="button" data-dir-mode="showcase" title="1 bộ đồ ra 1 video khoe đồ 9:16: ảnh gốc, N clip Muse, tự ghép">Khoe đồ nhanh</button>
+                  </div>
+                </div>
+                <label class="field director-only">
+                  <span class="field-label">Skill</span>
+                  <select id="dirSkillSelect" class="select" title="Chủ đề video, quyết định cách AI dựng cảnh"></select>
+                </label>
+              </div>
+
+              <div class="field-grid">
+                <label class="field">
+                  <span class="field-label"><i data-lucide="ratio"></i>Tỉ lệ</span>
+                  <select id="bulkAspectSelect" class="select">
+                    <option value="9:16">9:16 dọc</option>
+                    <option value="16:9">16:9 ngang</option>
+                    <option value="1:1">1:1 vuông</option>
+                    <option value="4:3">4:3</option>
+                    <option value="3:4">3:4</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label"><i data-lucide="timer"></i>Thời lượng</span>
+                  <select id="bulkDurationSelect" class="select" title="Trên 10 giây sẽ tự ghép · Đạo diễn AI: số clip theo thời lượng">
+                    <option value="5s">5 giây</option>
+                    <option value="6s">6 giây</option>
+                    <option value="8s">8 giây</option>
+                    <option value="10s">10 giây</option>
+                    <option value="15s">15 giây · ghép</option>
+                    <option value="20s" selected>20 giây · ghép</option>
+                    <option value="30s">30 giây · ghép</option>
+                    <option value="40s">40 giây · ghép</option>
+                    <option value="50s">50 giây · ghép</option>
+                    <option value="60s">60 giây · ghép</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label"><i data-lucide="monitor"></i>Chất lượng</span>
+                  <select id="bulkQualitySelect" class="select">
+                    <option value="1K">1K · 1080p</option>
+                    <option value="2K">2K · 1440p</option>
+                    <option value="4K" selected>4K</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label"><i data-lucide="layers"></i>Song song</span>
+                  <select id="bulkConcurrencySelect" class="select">
+                    <option value="1">1 luồng</option>
+                    <option value="2" selected>2 luồng</option>
+                    <option value="3">3 luồng</option>
+                    <option value="4">4 luồng</option>
+                    <option value="5">5 luồng</option>
+                    <option value="6">6 luồng</option>
+                    <option value="8">8 luồng</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="field-grid two">
+                <label class="field">
+                  <span class="field-label"><i data-lucide="user-round"></i>Tài khoản</span>
+                  <select id="bulkAccountSelect" class="select">
+                    <option value="">Xoay vòng tài khoản LIVE</option>
+                  </select>
+                </label>
+                <div class="field">
+                  <span class="field-label"><i data-lucide="image"></i>Nhân vật · Sản phẩm</span>
+                  <div class="ref-group">
+                    <button class="slot-btn" id="btnUploadBulkCharacter" type="button" title="Ảnh nhân vật cố định cho mọi luồng">
+                      <i data-lucide="user-plus"></i>
+                    </button>
+                    <button class="slot-btn" id="btnPickBulkKol" type="button" title="KOL từ thư viện: ảnh nhân vật cố định cho mọi luồng">
+                      <i data-lucide="contact-round"></i>
+                    </button>
+                    <div id="bulkCharacterPreviewBox" class="ref-preview" style="display: none">
+                      <img id="bulkCharacterThumb" src="" class="ref-thumb" title="Ảnh nhân vật cố định" />
+                      <span id="bulkCharacterName" class="ref-name"></span>
+                      <button class="chip-x" id="btnClearBulkCharacter" type="button" title="Bỏ ảnh nhân vật"><i data-lucide="x"></i></button>
+                    </div>
+                    <span class="ref-divider"></span>
+                    <button class="slot-btn" id="btnUploadBulkProduct" type="button" title="Chọn / kéo thả nhiều ảnh SP, mỗi SP = 1 luồng">
+                      <i data-lucide="package-plus"></i>
+                    </button>
+                    <div id="bulkProductListBox" class="product-chips-list"></div>
+                    <button class="chip-x text" id="btnClearBulkProduct" type="button" style="display: none" title="Xóa toàn bộ SP &amp; luồng">
+                      Xóa hết
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <details class="dx mini" id="bulkAdvanced">
+                <summary><i data-lucide="settings-2"></i>Nâng cao<span class="dx-sub" id="bulkAdvancedSub">Có thoại · Muse ghép clip</span><i data-lucide="chevron-down" class="chev"></i></summary>
+                <div class="mini-body">
+                  <div class="audio-row">
+                    <label class="field">
+                      <span class="field-label"><i data-lucide="volume-2"></i>Âm thanh</span>
+                      <select id="bulkAudioSelect" class="select" title="Có thoại: nhân vật nói. Không thoại: chỉ tiếng môi trường, thêm nhạc ở Hậu kỳ. Tắt tiếng: video câm hoàn toàn">
+                        <option value="on" selected>Có thoại</option>
+                        <option value="nodialogue">Không thoại</option>
+                        <option value="off">Tắt tiếng</option>
+                      </select>
+                    </label>
+                    <label class="field" id="bulkDialogueField">
+                      <span class="field-label"><i data-lucide="message-circle"></i>Lời thoại</span>
+                      <input type="text" id="bulkDialogueInput" class="input prompt-only" placeholder="Để trống: Muse tự nghĩ lời thoại" title="Điền vào thì nhân vật nói đúng nguyên văn lời này" />
+                      <input type="text" class="input director-only" disabled placeholder="Theo storyboard" title="Đạo diễn AI: lời thoại nằm trong từng clip" />
+                    </label>
+                  </div>
+                  <div class="row-actions">
+                    <label class="check prompt-only" title="Chỉ áp dụng cho video trên 10 giây. Bỏ tích: Muse tạo từng clip nối tiếp trong cùng cuộc chat (giữ nhân vật qua snapshot), app trả về từng clip, không ghép.">
+                      <input type="checkbox" id="bulkMuseStitchCheck" checked />
+                      <span>Muse ghép clip</span>
+                    </label>
+                    <label class="check director-only" title="Tích: Muse tạo từng clip theo storyboard rồi ghép thành 1 video, vẫn giữ từng clip để Làm lại / Hậu kỳ. Ghép lỗi thì dùng Hậu kỳ">
+                      <input type="checkbox" id="dirMuseStitchCheck" />
+                      <span>Muse ghép clip</span>
+                    </label>
+                    <label class="check director-only" title="Sản phẩm dễ bị Muse từ chối (đồ bơi, đồ lót, mỹ phẩm, rượu bia, dao kéo, đồ trẻ em…): đạo diễn tự nhận nhóm sản phẩm và viết theo luật riêng để Muse không chặn. Nhân vật luôn là người trưởng thành, không khiêu dâm">
+                      <input type="checkbox" id="dirSensitiveCheck" />
+                      <span>Chế độ nhạy cảm (18+)</span>
+                    </label>
+                    <label class="check" title="QC chấm từng clip khi luồng xong, dưới 7/10 thì tự làm lại theo câu sửa của QC, tối đa 2 lần · cần FlowFit">
+                      <input type="checkbox" id="bulkAutoRedoCheck" />
+                      <span>Tự làm lại clip lỗi</span>
+                    </label>
+                  </div>
+                </div>
+              </details>
+
+              <div class="row-actions">
+                <span class="grow"></span>
+                <button class="btn btn-dark-soft" id="btnLoadAndRunBulk" type="button" title="Chạy ngay toàn bộ luồng sản phẩm">
+                  <i data-lucide="play"></i><span>Chạy các luồng</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3 · Storyboard (Đạo diễn AI): mặc định một dòng tóm tắt -->
+          <details class="card dx sb-card director-only" id="dirStoryboard">
+            <summary>
+              <span class="dx-title"><span class="stepn">3</span>Storyboard</span>
+              <span class="dx-sub" id="dirSbTitle">Chưa có · bấm Viết storyboard</span>
+              <span class="chips" id="dirSbChips"></span>
+              <span class="grow"></span>
+              <span class="btn sm" title="Xem / sửa từng clip trước khi chạy"><i data-lucide="pencil"></i><span>Xem / Sửa</span></span>
+              <button class="btn btn-primary sm" id="btnDirRun" type="button" disabled title="Chạy luồng theo storyboard này"><span class="stepn">4</span><span>Chạy</span></button>
+              <i data-lucide="chevron-down" class="chev"></i>
+            </summary>
+            <div class="dx-body" id="dirSbBody"></div>
+          </details>
+
+          <div class="table-card">
+            <div class="table-toolbar">
+              <span class="table-title">Danh sách luồng</span>
+              <span class="hint"><i data-lucide="mouse-pointer-click"></i>Kéo thả ảnh SP vào đây</span>
+              <span class="grow"></span>
+              <div id="batchLk"></div>
+              <button class="btn btn-ghost sm" id="btnDownloadSelectedBatch" title="Tải video của các luồng đã chọn">
+                <i data-lucide="download"></i><span>Tải video</span>
+              </button>
+              <button class="icon-btn" id="btnOpenMediaFolder" title="Mở thư mục media"><i data-lucide="folder-open"></i></button>
+              <button class="icon-btn danger" id="btnDeleteSelectedBatch" title="Xóa các luồng đã chọn"><i data-lucide="trash-2"></i></button>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table" id="batchTable">
+                <thead>
+                  <tr>
+                    <th style="width: 30px"></th>
+                    <th style="width: 36px"><input type="checkbox" id="selectAllBatch" checked /></th>
+                    <th style="width: 32px">#</th>
+                    <th style="width: 130px">Luồng</th>
+                    <th>Prompt</th>
+                    <th style="width: 150px">Ảnh</th>
+                    <th style="width: 176px">Định dạng</th>
+                    <th style="width: 92px">Tài khoản</th>
+                    <th style="width: 150px">Trạng thái</th>
+                    <th style="width: 104px">Kết quả</th>
+                    <th class="sticky-action-col" style="width: 76px"></th>
+                  </tr>
+                </thead>
+                <tbody id="batchTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Khoe đồ nhanh (#215, #227): thanh bước + Lịch sử, cột trái Thiết lập, bên phải Việc tiếp theo + hàng ảnh gốc / clip / video -->
+          <section class="showcase" id="showcaseView" aria-label="Khoe đồ nhanh">
+            <div class="showcase-head">
+              <div class="seg" role="group" aria-label="Chế độ">
+                <button class="seg-btn" type="button" data-dir-mode="prompt" title="Như cũ: mọi clip dùng chung prompt cố định">Prompt cố định</button>
+                <button class="seg-btn" type="button" data-dir-mode="director" title="AI viết storyboard theo skill, mỗi clip một prompt">Đạo diễn AI</button>
+                <button class="seg-btn" type="button" data-dir-mode="showcase" title="1 bộ đồ ra 1 video khoe đồ 9:16">Khoe đồ nhanh</button>
+              </div>
+              <ol class="sc-steps" id="scStepper" aria-label="Các bước">
+                <li data-step="setup"><span class="sc-step-n">1</span><span class="sc-step-t">Thiết lập</span><small data-s>chưa</small></li>
+                <li data-step="master"><span class="sc-step-n">2</span><span class="sc-step-t">Ảnh gốc</span><small data-s>chưa</small></li>
+                <li data-step="motion"><span class="sc-step-n">3</span><span class="sc-step-t">Chuyển động</span><small data-s>chưa</small></li>
+                <li data-step="video"><span class="sc-step-n">4</span><span class="sc-step-t">Video</span><small data-s>chưa</small></li>
+              </ol>
+              <span class="showcase-sub" id="scJobLine">1 bộ đồ ra 1 video khoe đồ dọc, không nhạc, không thoại</span>
+              <div class="menu-wrap" id="scHistWrap">
+                <button class="btn sm" id="scHistBtn" type="button" data-menu-trigger title="Các job gần đây"><i data-lucide="history"></i><span>Lịch sử</span></button>
+                <div class="menu right sc-hist-pop" role="dialog" aria-label="Lịch sử job">
+                  <div class="sc-hist-head"><b>Job gần đây</b><button class="icon-btn sm" id="scHistReload" type="button" title="Tải lại lịch sử"><i data-lucide="refresh-cw"></i></button></div>
+                  <div class="showcase-history" id="scHistory"></div>
+                </div>
+              </div>
+              <button class="btn sm" id="scNew" type="button" title="Bắt đầu job mới, job cũ vẫn trong Lịch sử"><i data-lucide="plus"></i><span>Job mới</span></button>
+            </div>
+            <div class="showcase-body">
+              <aside class="card showcase-setup" aria-label="Thiết lập">
+                <div class="sc-sec">
+                  <div class="sc-sec-head">
+                    <span class="sc-sec-title">Ảnh</span>
+                    <label class="switch" title="Ảnh nhân vật + tối đa 3 ảnh trang phục, AI ghép thành ảnh gốc"><input type="checkbox" id="scSwap" /><span>Ghép trang phục</span></label>
+                  </div>
+                  <div class="showcase-slots" id="scInputs"></div>
+                  <div class="sc-swap-opts hidden" id="scSwapOpts">
+                    <label class="field">
+                      <span class="field-label">Công cụ ghép</span>
+                      <select id="scSwapEngine" class="select"></select>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Ghi chú ghép <small>(không bắt buộc)</small></span>
+                      <input type="text" id="scNote" class="input" maxlength="500" placeholder="vd giữ túi xách, đổi giày thành sneaker trắng" />
+                    </label>
+                  </div>
+                </div>
+
+                <div class="sc-sec">
+                  <span class="sc-sec-title">Mẫu</span>
+                  <div class="sc-tiles" role="group" aria-label="Mẫu video">
+                    <button class="sc-tile" type="button" data-sc-tpl="cam-may"><i data-lucide="smartphone"></i><span class="sc-tile-tx"><b>Cầm máy che mặt</b><small>Điện thoại / máy ảnh che mặt, khoe đồ</small></span></button>
+                    <button class="sc-tile" type="button" data-sc-tpl="tao-dang"><i data-lucide="person-standing"></i><span class="sc-tile-tx"><b>Tạo dáng từng góc</b><small>Lộ mặt, xoay khoe đồ</small></span></button>
+                  </div>
+                  <div class="sc-chip-row" id="scPropField">
+                    <span class="field-label">Đạo cụ</span>
+                    <div class="sc-chips" id="scPropChips" role="group" aria-label="Đạo cụ"></div>
+                  </div>
+                </div>
+
+                <div class="sc-sec">
+                  <label class="field">
+                    <span class="field-label">Bối cảnh</span>
+                    <select id="scBg" class="select" title="Bối cảnh khác ảnh vào thì phải tạo ảnh gốc"></select>
+                  </label>
+                  <div class="showcase-slots hidden" id="scBgRef"></div>
+                </div>
+
+                <div class="sc-sec">
+                  <div class="sc-sec-head"><span class="sc-sec-title">Thời lượng</span><span class="muted-badge" id="scClipN">→ 3 clip</span></div>
+                  <div class="sc-chip-row"><span class="field-label">Tổng</span><div class="sc-chips" id="scTotalChips" role="group" aria-label="Tổng thời lượng"></div></div>
+                  <div class="sc-chip-row"><span class="field-label">Mỗi clip</span><div class="sc-chips" id="scSecChips" role="group" aria-label="Mỗi clip"></div></div>
+                  <label class="field">
+                    <span class="field-label">Chuyển cảnh</span>
+                    <select id="scJoin" class="select"></select>
+                    <span class="hint-txt hidden" id="scJoinHint"></span>
+                  </label>
+                </div>
+              </aside>
+
+              <div class="showcase-main">
+                <div class="card sc-next" id="scNext">
+                  <div class="sc-next-row">
+                    <div class="sc-next-tx">
+                      <span class="sc-next-label">Việc tiếp theo</span>
+                      <div class="sc-next-why" id="scNextWhy"></div>
+                    </div>
+                    <label class="field sc-engine hidden" id="scEngineWrap">
+                      <span class="field-label">Công cụ ảnh</span>
+                      <select id="scEngine" class="select"></select>
+                    </label>
+                    <div class="menu-wrap" id="scPrimaryWrap">
+                      <button class="btn btn-primary sc-primary" id="scPrimary" type="button"><i data-lucide="image-plus"></i><span>Thêm ảnh để bắt đầu</span></button>
+                      <div class="menu right" role="menu" id="scPrimaryMenu"></div>
+                    </div>
+                    <button class="btn hidden" id="scNextPost" type="button" title="Mở bản dựng trong Hậu kỳ để sửa tiếp"><i data-lucide="scissors"></i><span>Mở trong Hậu kỳ</span></button>
+                    <button class="btn hidden" id="scNextClean" type="button" title="Xóa các clip và bản dựng của job này, chỉ giữ video hoàn chỉnh"><i data-lucide="eraser"></i><span>Dọn clip, chỉ giữ video</span></button>
+                    <button class="btn hidden" id="scNextNew" type="button" title="Bắt đầu job mới"><i data-lucide="plus"></i><span>Job mới</span></button>
+                  </div>
+                  <div class="sc-next-sub">
+                    <div class="menu-wrap" id="scMasterOtherWrap">
+                      <button class="btn sm btn-ghost" id="scMasterOther" type="button" data-menu-trigger title="Dùng ảnh khác làm ảnh gốc"><i data-lucide="images"></i><span>Dùng ảnh khác làm ảnh gốc</span></button>
+                      <div class="menu" role="menu" id="scMasterMenu"></div>
+                    </div>
+                    <button class="btn sm btn-ghost hidden" id="scMotion" type="button" title="AI viết lại prompt chuyển động cho mọi clip"><i data-lucide="sparkles"></i><span>Phân tích lại</span></button>
+                    <button class="btn sm btn-ghost hidden" id="scReassemble" type="button" title="Ghép lại từ các clip đã xong"><i data-lucide="refresh-cw"></i><span>Ghép lại</span></button>
+                  </div>
+                  <details class="sc-fold hidden" id="scMasterFold">
+                    <summary><i data-lucide="chevron-right" class="chev"></i><span>Xem / sửa prompt ảnh gốc</span></summary>
+                    <textarea id="scMasterPrompt" class="textarea" rows="4" spellcheck="false" placeholder="Prompt ảnh gốc · bấm Tạo ảnh gốc để AI viết, hoặc tự viết"></textarea>
+                    <div class="sc-fold-acts">
+                      <button class="btn sm" id="scMasterWrite" type="button" title="AI nhìn ảnh vào rồi viết lại prompt ảnh gốc theo mẫu"><i data-lucide="wand-sparkles"></i><span>Viết lại prompt</span></button>
+                      <button class="btn sm" id="scMasterGo" type="button" title="Tạo ảnh gốc với prompt này"><i data-lucide="rotate-ccw"></i><span>Tạo lại</span></button>
+                    </div>
+                  </details>
+                </div>
+
+                <div class="sc-row" id="scRow">
+                  <div class="sc-card showcase-master">
+                    <div class="sc-card-head"><b><i data-lucide="image"></i>Ảnh gốc</b><span class="muted-badge" id="scMasterBadge">Chưa có</span></div>
+                    <div class="showcase-frame" id="scMasterBox"></div>
+                  </div>
+                  <div class="showcase-clips" id="scClips"></div>
+                  <div class="sc-card showcase-final">
+                    <div class="sc-card-head"><b><i data-lucide="film"></i>Video hoàn chỉnh</b></div>
+                    <div class="showcase-frame" id="scFinalBox"></div>
+                    <span class="muted-badge" id="scFinalBadge">Chưa ghép</span>
+                    <div class="showcase-final-status" id="scFinalStatus"></div>
+                    <div class="sc-card-acts">
+                      <button class="btn sm" id="scOpenPost" type="button" title="Mở bản dựng trong Hậu kỳ để sửa tiếp"><i data-lucide="scissors"></i><span>Hậu kỳ</span></button>
+                      <button class="btn sm" id="scOpenFolder" type="button" title="Mở thư mục video"><i data-lucide="folder-open"></i><span>Thư mục</span></button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <input type="file" id="scFileInput" accept="image/*" hidden />
+          </section>
+        </section>
+
+        <!-- VIEW: ACCOUNTS -->
+        <section class="view-panel" id="view-accounts">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">Tài khoản</h1>
+              <div class="stat-inline">
+                <span class="is-ok"><i class="dot ok"></i><strong id="accStatActive">0</strong> LIVE</span>
+                <span class="is-fail"><i class="dot fail"></i><strong id="accStatInvalid">0</strong> DIE</span>
+                <span><strong id="accStatTotal">0</strong> tổng</span>
+              </div>
+            </div>
+            <div class="topbar-actions">
+              <button class="btn" id="btnRenewAllAccounts" title="Kiểm tra LIVE / DIE và gia hạn 48h tất cả">
+                <i data-lucide="shield-check"></i><span class="lbl">Kiểm tra tất cả</span>
+              </button>
+              <div class="split">
+                <select id="multiLoginCountSelect" class="select" title="Số cửa sổ Chrome mở cùng lúc để đăng nhập">
+                  <option value="1" selected>1 tài khoản</option>
+                  <option value="2">2 cùng lúc</option>
+                  <option value="3">3 cùng lúc</option>
+                  <option value="4">4 cùng lúc</option>
+                </select>
+                <button class="btn btn-primary" id="btnBrowserLoginCookie" title="Mở Chrome riêng để đăng nhập, tự lấy cookie">
+                  <i data-lucide="log-in"></i><span class="lbl">Đăng nhập mới</span>
+                </button>
+              </div>
+              <div class="menu-wrap">
+                <button class="icon-btn" data-menu-trigger title="Công cụ lấy cookie"><i data-lucide="ellipsis"></i></button>
+                <div class="menu right" role="menu">
+                  <a class="menu-item" href="/admin/extension.zip" download>
+                    <i data-lucide="puzzle"></i><span>Tải Chrome Extension</span>
+                  </a>
+                  <a class="menu-item" href="/admin/tampermonkey.user.js" target="_blank">
+                    <i data-lucide="file-code-2"></i><span>Script Tampermonkey</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+          </header>
+
+          <div class="grid-2 auto">
+            <details class="card fold">
+              <summary class="card-head">
+                <span class="card-title"><i data-lucide="cookie"></i>Nhập cookie thủ công</span>
+                <i data-lucide="chevron-down" class="chev"></i>
+              </summary>
+              <div class="fold-body">
+                <label class="field">
+                  <span class="field-label">Tên gợi nhớ</span>
+                  <input type="text" id="accNameInput" class="input" placeholder="Để trống sẽ tự đặt" />
+                </label>
+                <label class="field">
+                  <span class="field-label">Cookie <code>hatch_sess</code> <code>hatch_vml</code> <code>hatch_gw</code></span>
+                  <textarea id="accCookieInput" class="textarea" rows="3" placeholder="JSON từ Cookie-Editor hoặc chuỗi hatch_sess=...; hatch_vml=...; hatch_gw=..."></textarea>
+                </label>
+                <div class="row-actions end">
+                  <input type="file" id="accCookieFile" accept=".json,.txt,application/json,text/plain" hidden />
+                  <button class="btn" id="btnAccCookieFile" title="Chọn file cookie (JSON từ Cookie-Editor / tiện ích xuất cookie) — tự lưu và kiểm tra">
+                    <i data-lucide="upload"></i><span class="lbl">Nhập từ file</span>
+                  </button>
+                  <button class="btn btn-primary" id="btnAddAccountManual">
+                    <i data-lucide="save"></i><span class="lbl">Lưu &amp; kiểm tra</span>
+                  </button>
+                </div>
+              </div>
+            </details>
+
+            <details class="card fold">
+              <summary class="card-head">
+                <span class="card-title"><i data-lucide="info"></i>Cách hoạt động</span>
+                <i data-lucide="chevron-down" class="chev"></i>
+              </summary>
+              <ul class="fold-body tips">
+                <li><i data-lucide="log-in"></i><span><b>Đăng nhập mới</b> mở một Chrome riêng (cổng <code>:9225</code>, <code>:9226</code>…), không làm văng tài khoản cũ.</span></li>
+                <li><i data-lucide="globe"></i><span>Nút <b>Mở Chrome</b> ở mỗi dòng bật đúng cửa sổ của tài khoản đó.</span></li>
+                <li><i data-lucide="refresh-cw"></i><span>Tự gia hạn cookie 48h qua <code>/api/session</code> + <code>/api/hatch/vm/wake</code>.</span></li>
+              </ul>
+            </details>
+          </div>
+
+          <div class="table-card">
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Tài khoản</th>
+                    <th>Trạng thái</th>
+                    <th>Cookie</th>
+                    <th>Hạn</th>
+                    <th>Quota</th>
+                    <th>Lượt / Lỗi</th>
+                    <th>Bảo hoạt</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="accountsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Tài khoản AI agy: mặc định một dòng tóm tắt, ẩn khi server không có /admin/ai -->
+          <details class="card dx ai-sum hidden" id="aiAccBlock">
+            <summary>
+              <span class="dx-title"><i data-lucide="bot"></i>Tài khoản AI <span class="new-pill">Mới</span></span>
+              <span class="tb-sep"></span>
+              <label class="switch" data-stop title="Proxy xoay vòng 127.0.0.1:18639. Tắt thì Antigravity báo proxy tắt">
+                <input type="checkbox" id="proxySwitch" /><span id="proxyState">Proxy tắt</span>
+              </label>
+              <span class="tb-sep"></span>
+              <span class="sum-stat" title="Tài khoản LIVE còn quota nhóm Gemini">Gemini <strong id="aiSumGemini">0/0</strong></span>
+              <span class="sum-stat" title="Tài khoản LIVE còn quota nhóm Claude / GPT-OSS">Claude <strong id="aiSumClaude">0/0</strong></span>
+              <span class="grow"></span>
+              <button class="icon-btn sm" data-stop id="btnAiCheckAll" title="Kiểm tra quota tất cả tài khoản AI"><i data-lucide="refresh-cw"></i></button>
+              <button class="btn btn-primary sm" data-stop id="btnAiAdd" title="Đăng nhập Google để thêm tài khoản AI"><i data-lucide="plus"></i><span>Thêm</span></button>
+              <i data-lucide="chevron-down" class="chev"></i>
+            </summary>
+            <div class="dx-body">
+              <table class="data-table acc-ai-table">
+                <thead>
+                  <tr>
+                    <th></th>
+                    <th>Email</th>
+                    <th>Trạng thái</th>
+                    <th title="Quota còn lại nhóm Gemini (mức thấp hơn của 5 giờ / tuần)">Gemini</th>
+                    <th title="Quota còn lại nhóm Claude / GPT-OSS (mức thấp hơn của 5 giờ / tuần)">Claude</th>
+                    <th style="width: 50px"></th>
+                  </tr>
+                </thead>
+                <tbody id="aiAccBody"></tbody>
+              </table>
+            </div>
+          </details>
+
+          <!-- Hồ sơ Codex tạo ảnh (#205): assets/codex-profiles.js, ẩn khi FlowFit chưa chạy -->
+          <details class="card dx ai-sum hidden" id="cxBlock">
+            <summary>
+              <span class="dx-title"><i data-lucide="image"></i>Codex (tạo ảnh) <span class="new-pill">Mới</span></span>
+              <span class="tb-sep"></span>
+              <span class="sum-stat" title="Hồ sơ bật, đã đăng nhập, không nghỉ hết lượt">Sẵn sàng <strong id="cxSumReady">0/0</strong></span>
+              <span class="grow"></span>
+              <button class="icon-btn sm" data-stop id="btnCxRefresh" title="Đọc lại quota Codex ngay"><i data-lucide="refresh-cw"></i></button>
+              <button class="icon-btn sm" data-stop id="btnCxPath" title="Thêm hồ sơ có sẵn bằng đường dẫn thư mục"><i data-lucide="folder-open"></i></button>
+              <button class="btn btn-primary sm" data-stop id="btnCxLogin" title="Đăng nhập ChatGPT để thêm hồ sơ Codex mới"><i data-lucide="plus"></i><span>Thêm tài khoản Codex</span></button>
+              <i data-lucide="chevron-down" class="chev"></i>
+            </summary>
+            <div class="dx-body">
+              <div id="cxForm" class="hidden"></div>
+              <table class="data-table acc-ai-table">
+                <thead>
+                  <tr>
+                    <th>Nhãn</th>
+                    <th>Email</th>
+                    <th>Gói</th>
+                    <th>Quota</th>
+                    <th>Trạng thái</th>
+                    <th style="width: 50px"></th>
+                  </tr>
+                </thead>
+                <tbody id="cxBody"></tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+
+        <!-- VIEW: CHAT & SCRIPT -->
+        <section class="view-panel" id="view-chat">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">Kịch bản AI</h1>
+            </div>
+          </header>
+
+          <div class="chat-layout">
+            <div class="card chat-box" id="chatBox" data-tab="muse">
+              <div class="card-head">
+                <div class="seg" role="group" aria-label="Khung chat">
+                  <button class="seg-btn is-active" type="button" data-chat-tab="muse" title="Chat Muse-Spark như cũ"><i data-lucide="message-circle"></i>Muse chat</button>
+                  <button class="seg-btn" type="button" data-chat-tab="agent" title="Hỏi đủ thông tin rồi tạo luồng Đạo diễn AI · dùng Antigravity qua FlowFit"><i data-lucide="bot"></i>Trợ lý</button>
+                </div>
+                <div class="head-actions">
+                  <select id="chatModelSelect" class="select sm tab-muse">
+                    <option value="muse-spark">muse-spark · chat</option>
+                    <option value="muse-code">muse-code · lập trình</option>
+                    <option value="muse-image">muse-image · vẽ ảnh</option>
+                    <option value="muse-video">muse-video · tạo video</option>
+                  </select>
+                  <button class="icon-btn sm" id="btnClearChat" title="Xóa hội thoại"><i data-lucide="eraser"></i></button>
+                </div>
+              </div>
+              <div class="chat-messages tab-muse" id="chatMessagesBox">
+                <div class="chat-msg assistant">Hỏi Muse-Spark bất cứ điều gì. Muốn có prompt cho video, dùng khung kịch bản bên phải.</div>
+              </div>
+              <div class="chat-messages tab-agent" id="agentMessagesBox">
+                <div class="chat-msg assistant">Bạn muốn làm video gì?</div>
+              </div>
+              <div class="chat-input-bar">
+                <input type="text" id="chatPromptInput" class="input" placeholder="Nhập tin nhắn, Enter để gửi" />
+                <button class="icon-btn solid" id="btnSendChat" title="Gửi"><i data-lucide="arrow-up"></i></button>
+              </div>
+            </div>
+
+            <div class="card script-card">
+              <div class="card-head">
+                <span class="card-title"><i data-lucide="wand-sparkles"></i>Viết kịch bản</span>
+                <div class="menu-wrap tpl-menu">
+                  <button class="btn sm" type="button" data-menu-trigger title="Mẫu kịch bản đã lưu"><i data-lucide="bookmark"></i><span>Mẫu</span><i data-lucide="chevron-down" class="chev"></i></button>
+                  <div class="menu right" role="menu">
+                    <div id="scriptTplList"></div>
+                    <div class="menu-sep"></div>
+                    <button class="menu-item" type="button" id="btnScriptTplSave" title="Lưu chủ đề + kết quả thành mẫu"><i data-lucide="bookmark-plus"></i><span>Lưu thành mẫu</span></button>
+                    <button class="menu-item" type="button" id="btnScriptTplManage" title="Bật để xóa mẫu"><i data-lucide="settings-2"></i><span>Quản lý mẫu</span></button>
+                  </div>
+                </div>
+              </div>
+
+              <label class="field">
+                <span class="field-label">Chủ đề</span>
+                <textarea id="scriptTopicInput" class="textarea" rows="2" placeholder="VD: 5 cảnh review sản phẩm kiểu TikTok, giữ nguyên sản phẩm mẫu"></textarea>
+              </label>
+
+              <div class="field">
+                <span class="field-label">Ảnh tham chiếu</span>
+                <div class="ref-group">
+                  <button class="slot-btn" id="btnUploadScriptCharacter" type="button" title="Ảnh nhân vật mẫu"><i data-lucide="user-plus"></i></button>
+                  <div id="scriptCharacterPreviewBox" class="ref-preview" style="display: none">
+                    <img id="scriptCharacterThumb" src="" class="ref-thumb" />
+                    <span id="scriptCharacterName" class="ref-name"></span>
+                    <button class="chip-x" id="btnClearScriptCharacter" type="button" title="Bỏ ảnh nhân vật"><i data-lucide="x"></i></button>
+                  </div>
+                  <span class="ref-divider"></span>
+                  <button class="slot-btn" id="btnUploadScriptProduct" type="button" title="Chọn nhiều ảnh sản phẩm"><i data-lucide="package-plus"></i></button>
+                  <div id="scriptProductListBox" class="product-chips-list"></div>
+                  <button class="chip-x text" id="btnClearScriptProduct" type="button" style="display: none">Xóa hết</button>
+                </div>
+              </div>
+
+              <details class="dx mini" id="scriptOptions">
+                <summary><i data-lucide="settings-2"></i>Tùy chọn<span class="dx-sub" id="scriptOptionsSub"></span><span class="grow"></span><i data-lucide="chevron-down" class="chev"></i></summary>
+                <div class="mini-body">
+                  <div class="field-grid two">
+                    <label class="field">
+                      <span class="field-label">AI viết</span>
+                      <select id="scriptProviderSelect" class="select">
+                        <option value="agy" title="Antigravity qua proxy tài khoản AI của app">Antigravity</option>
+                        <option value="gemini" selected>Gemini</option>
+                        <option value="claude">Claude (CLI trên máy)</option>
+                        <option value="muse-spark">Muse-Spark</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Model</span>
+                      <select id="scriptGeminiModelSelect" class="select">
+                        <option value="gemini-2.5-flash" selected>gemini-2.5-flash</option>
+                        <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+                        <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+                      </select>
+                      <select id="scriptAgyModelSelect" class="select" style="display: none" title="Model Antigravity · để trống dùng model mặc định trong Cài đặt">
+                        <option value="">Mặc định · Cài đặt</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div id="geminiKeyConfigBox" class="inset">
+                    <span class="field-label"><i data-lucide="key-round"></i>Gemini API key</span>
+                    <div class="input-row">
+                      <input type="password" id="scriptGeminiKeyInput" class="input" placeholder="AIzaSy..." />
+                      <button class="btn" id="btnTestGeminiKey" type="button" title="Lưu và kiểm tra key">
+                        <i data-lucide="flask-conical"></i><span class="lbl">Kiểm tra</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <label class="field">
+                    <span class="field-label">Skill</span>
+                    <select id="scriptSkillSelect" class="select" title="Chủ đề video của FlowFit, AI viết theo cách dựng của skill">
+                      <option value="">Không dùng</option>
+                    </select>
+                  </label>
+
+                  <div class="field-grid four">
+                    <label class="field">
+                      <span class="field-label">Số cảnh</span>
+                      <select id="scriptCountSelect" class="select">
+                        <option value="2">2</option>
+                        <option value="3" selected>3</option>
+                        <option value="5">5</option>
+                        <option value="8">8</option>
+                        <option value="10">10</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Loại</span>
+                      <select id="scriptTargetMode" class="select">
+                        <option value="video" selected>Video</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Thời lượng</span>
+                      <select id="scriptDurationSelect" class="select">
+                        <option value="5s">5s</option>
+                        <option value="8s">8s</option>
+                        <option value="10s">10s</option>
+                        <option value="15s">15s · ghép</option>
+                        <option value="20s" selected>20s · ghép</option>
+                        <option value="30s">30s · ghép</option>
+                        <option value="40s">40s · ghép</option>
+                        <option value="50s">50s · ghép</option>
+                        <option value="60s">60s · ghép</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Chất lượng</span>
+                      <select id="scriptQualitySelect" class="select">
+                        <option value="1K">1K</option>
+                        <option value="2K">2K</option>
+                        <option value="4K" selected>4K</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              </details>
+
+              <button class="btn btn-primary block" id="btnGenerateScriptPrompts">
+                <i data-lucide="sparkles"></i><span class="lbl">Viết kịch bản</span>
+              </button>
+
+              <div class="field grow-field">
+                <div class="label-row">
+                  <span class="field-label">Kết quả</span>
+                  <button class="icon-btn sm" type="button" id="btnScriptTplSaveQuick" title="Lưu thành mẫu"><i data-lucide="bookmark-plus"></i></button>
+                </div>
+                <textarea id="scriptResultOutput" class="textarea" placeholder="Prompt sẽ hiện ở đây · sửa được"></textarea>
+              </div>
+              <div class="row-actions">
+                <button class="btn grow" id="btnPushScriptToBatch" title="Đưa vào prompt cố định và tạo luồng">
+                  <i data-lucide="arrow-down-to-line"></i><span>Đưa vào bảng</span>
+                </button>
+                <button class="btn btn-primary grow" id="btnPushAndRunScriptBatch" title="Đưa sang bảng và chạy ngay">
+                  <i data-lucide="play"></i><span>Đưa vào &amp; chạy</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: MEDIA -->
+        <section class="view-panel" id="view-media">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">Thư viện</h1>
+              <div class="stat-inline"><span><strong id="mediaStatTotal">0</strong> file</span></div>
+            </div>
+            <div class="topbar-actions">
+              <div id="mediaLk"></div>
+              <select id="mediaFilterSelect" class="select" style="width: 130px">
+                <option value="all">Tất cả</option>
+                <option value="video">Video</option>
+                <option value="image">Ảnh</option>
+              </select>
+              <button class="icon-btn" id="btnRefreshMedia" title="Làm mới"><i data-lucide="refresh-cw"></i></button>
+              <button class="btn" id="btnOpenMediaFolderGallery" title="Mở thư mục chứa file">
+                <i data-lucide="folder-open"></i><span>Mở thư mục</span>
+              </button>
+            </div>
+          </header>
+          <div class="media-grid" id="mediaGalleryGrid"></div>
+        </section>
+
+        <!-- VIEW: TẠO ẢNH (#124) -->
+        <section class="view-panel" id="view-image">
+          <header class="topbar ta-top">
+            <div class="topbar-left">
+              <h1 class="view-title">Tạo ảnh</h1>
+              <div class="stat-inline">
+                <span title="Ảnh trong Kho ảnh"><i data-lucide="images"></i>Kho <strong id="igStTotal">0</strong> ảnh</span>
+                <span title="Ảnh tạo hôm nay">Hôm nay <strong id="igStToday">0</strong></span>
+                <span class="hidden" id="igStAgy" title="Tài khoản agy sẵn sàng tạo ảnh"><i data-lucide="bot"></i>agy sẵn sàng <strong>0/0</strong> tài khoản</span>
+              </div>
+            </div>
+            <div class="topbar-actions">
+              <button class="btn" id="igLibToggle" title="Thu gọn Kho ảnh"></button>
+              <button class="btn" id="igImport" title="Thêm ảnh từ máy vào Kho ảnh (không tạo bằng AI)"><i data-lucide="upload"></i><span>Nhập ảnh vào kho</span></button>
+              <input type="file" id="igImportInput" accept="image/png,image/jpeg,image/webp" multiple hidden />
+              <input type="file" id="igFileInput" accept="image/png,image/jpeg,image/webp" multiple hidden />
+            </div>
+          </header>
+
+          <div class="ta" id="igTa">
+            <div class="card mk-card">
+              <div class="mk-body" id="igBody">
+                <div id="igRunMk"></div>
+                <div class="sec" id="igTpl"></div>
+
+                <div class="sec after-tpl hidden">
+                  <div class="sec-hd">
+                    <span class="stepn">2</span>Ảnh đầu vào<small id="igInCount"></small>
+                    <span class="grow"></span>
+                    <span class="src-btns hidden" id="igSrcBtns">
+                      <button class="btn xs btn-dark-soft" data-src="kol" title="Chọn chân dung trong thư viện KOL"><i data-lucide="contact-round"></i>KOL</button>
+                      <button class="btn xs btn-dark-soft" data-src="lib" title="Chọn từ Thư viện / Kho ảnh"><i data-lucide="images"></i>Thư viện</button>
+                      <button class="btn xs btn-dark-soft" data-src="pc" title="Chọn file trên máy"><i data-lucide="upload"></i>Máy</button>
+                    </span>
+                  </div>
+                  <div class="zones hidden" id="igZones"></div>
+                  <div class="hint-line" id="igHint"></div>
+                </div>
+
+                <div class="sec after-tpl hidden">
+                  <div class="sec-hd"><span class="stepn">3</span>Mô tả thêm<small>(không bắt buộc)</small></div>
+                  <textarea class="textarea desc" id="igDesc" placeholder="Ví dụ: nền xám trơn, tóc buộc thấp…"></textarea>
+                  <div class="prow">
+                    <label class="switch" title="AI viết prompt theo mẫu và ảnh, sửa được trước khi tạo · tắt thì gửi nguyên Mô tả thêm làm prompt"><input type="checkbox" id="igAiOn" checked />AI viết prompt</label>
+                  </div>
+                  <details class="aip" id="igAip" open>
+                    <summary><i data-lucide="wand-sparkles"></i><span class="lab">Prompt AI viết</span><span class="dx-sub" id="igAipSub"></span><i data-lucide="chevron-down" class="chev"></i></summary>
+                    <div id="igAipBody"></div>
+                  </details>
+                </div>
+              </div>
+
+              <div class="mk-foot">
+                <div class="opts">
+                  <div class="field"><span class="field-label">Tỉ lệ</span><div class="seg" id="igRatio"></div></div>
+                  <div class="field"><span class="field-label">Số ảnh</span><div class="seg" id="igNum"></div></div>
+                  <label class="chk" title="Giống Đạo diễn AI: cho phép nội dung người lớn (đồ bơi, nội y…); prompt viết theo luật nhóm sản phẩm"><input type="checkbox" id="igSens" />18+</label>
+                  <label class="chk" title="Bỏ bước AI xem lại từng ảnh sau khi tạo (nhanh hơn khoảng 1 phút mỗi ảnh)"><input type="checkbox" id="igSkipCheck" />Bỏ tự kiểm</label>
+                </div>
+                <div class="go-row">
+                  <div class="field"><span class="stepn">4</span><span class="field-label">Tạo bằng</span><div class="seg eng" id="igEngine"></div></div>
+                  <span class="grow"></span>
+                  <button class="btn btn-danger-soft hidden" id="igStop" title="Dừng các ảnh chưa xong, giữ ảnh đã xong"><i data-lucide="circle-stop"></i>Dừng</button>
+                  <button class="btn btn-primary" id="igGo"></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card lib-card">
+              <div class="lib-head">
+                <div class="row">
+                  <span class="card-title"><i data-lucide="images"></i>Kho ảnh</span>
+                  <span class="muted-badge" id="igLibCount">0 ảnh</span>
+                  <span class="grow"></span>
+                  <label class="search"><i data-lucide="search"></i><input class="input" id="igSearch" placeholder="Tìm theo tóm tắt, mẫu, prompt…" /></label>
+                  <select class="select" id="igSort" title="Sắp xếp"><option value="new">Mới nhất</option><option value="old">Cũ nhất</option><option value="name">Tên A–Z</option></select>
+                  <button class="icon-btn sm" id="igLibClose" title="Thu gọn Kho ảnh"><i data-lucide="panel-right-close"></i></button>
+                </div>
+                <div class="fchips" id="igChips"></div>
+              </div>
+              <div class="lib-body">
+                <div id="igRunLib"></div>
+                <div id="igLibGrid"></div>
+              </div>
+            </div>
+            <button class="lib-rail" id="igRail" title="Mở Kho ảnh"><i data-lucide="panel-right-open"></i><i data-lucide="images"></i><strong id="igRailCount">0</strong><span>Kho ảnh</span></button>
+          </div>
+
+          <div id="igOverlay"></div>
+        </section>
+
+        <!-- VIEW: HẬU KỲ -->
+        <section class="view-panel" id="view-post">
+          <div class="pa" id="postAgent" data-mode="hien">
+            <header class="topbar hk-top">
+              <div class="topbar-left">
+                <h1 class="view-title">Hậu kỳ</h1>
+                <div class="seg" role="group" id="paModeSeg" title="Hiện: dựng trên timeline · Nền: chạy ngầm, trả MP4 vào Thư viện">
+                  <button class="seg-btn" data-pa-mode="hien"><i data-lucide="monitor-play"></i>Hiện</button>
+                  <button class="seg-btn" data-pa-mode="nen"><i data-lucide="layers"></i>Nền</button>
+                </div>
+                <span class="clip-name" id="paClipName" title="Clip đang dựng"></span>
+                <div class="stat-inline pa-nen-only" id="paTopInfo"></div>
+              </div>
+              <div class="topbar-actions">
+                <button class="btn btn-danger-soft hidden" id="btnPaCancel" title="Dừng agent, giữ các thao tác đã làm"><i data-lucide="circle-stop"></i><span>Dừng agent</span></button>
+                <button class="btn pa-nen-only" id="btnPaNew" title="Mở timeline trống, kéo clip từ Nguồn vào"><i data-lucide="plus"></i><span>Dựng video mới</span></button>
+                <div class="exp-wrap pa-hien-only">
+                  <button class="btn btn-primary" id="btnPaExport" title="Render 1080×1920 từ đúng timeline này, lưu vào Thư viện"><i data-lucide="download"></i><span>Xuất MP4</span></button>
+                  <div class="hk-pop exp-pop hidden" id="paExpPop" role="status">
+                    <div class="hd"><i data-lucide="loader-circle"></i><span id="paExpHead">Đang xuất MP4</span></div>
+                    <div class="file"><span class="ph"></span><div><b id="paExpName"></b><span id="paExpMeta"></span></div></div>
+                    <div class="bar-l"><i id="paExpBar"></i></div>
+                    <div class="nums"><span id="paExpFrames"></span><span id="paExpLeft"></span><b id="paExpPct">0%</b></div>
+                    <p id="paExpNote">Vẫn sửa được timeline; bản đang xuất giữ đúng lúc bấm Xuất. Xong sẽ vào Thư viện.</p>
+                    <div class="row"><button class="btn btn-ghost" id="btnPaExpHide" title="Ẩn, xuất tiếp ở nền">Ẩn</button></div>
+                  </div>
+                </div>
+              </div>
+            </header>
+
+            <!-- chế độ Hiện (#108): thư viện kéo thả + xem trước + timeline + trợ lý -->
+            <div class="pa-hien hk-ed" id="paHien">
+              <div class="card lib-rail" id="paRail"></div>
+              <div class="card lib" id="paLib">
+                <div class="lib-head">
+                  <span class="card-title" id="paLibTitle">Nguồn</span>
+                  <label class="search"><i data-lucide="search"></i><input class="input" id="paLibSearch" placeholder="Tìm trong nguồn…" /></label>
+                </div>
+                <div class="lib-body" id="paLibBody"></div>
+                <input type="file" id="paImportInput" accept="video/mp4,video/webm" multiple hidden />
+              </div>
+              <div class="card pa-player" id="paPlayerCard">
+                <div class="card-head">
+                  <span class="card-title"><i data-lucide="monitor"></i>Xem trước</span>
+                  <span class="pv-head">
+                    <span class="pv-same" title="Phát đúng composition HyperFrames dùng khi xuất MP4, cập nhật sau mỗi thao tác"><i data-lucide="info"></i>Giống hệt bản xuất</span>
+                    <span class="muted-badge">9:16 · 1080×1920</span>
+                  </span>
+                </div>
+                <div class="stage">
+                  <div class="vframe">
+                    <hyperframes-player id="paLive" disable-click-to-play no-load-timeout assets-loading-ui="none"></hyperframes-player>
+                    <hyperframes-player id="paLiveNext" disable-click-to-play no-load-timeout assets-loading-ui="none" aria-hidden="true"></hyperframes-player>
+                    <div class="pa-player-empty" id="paLiveEmpty"><i data-lucide="film"></i><span>Kéo clip từ Nguồn vào track Video, hoặc bấm + trên clip</span></div>
+                    <div class="pa-asr hidden" id="paAsr" role="status" aria-live="polite"><span class="asr-spin"></span><b id="paAsrTitle">Đang chép lời…</b><span class="nm" id="paAsrName"></span><span class="asr-bar"><i id="paAsrBar"></i></span><span id="paAsrMeta"></span><button class="btn btn-ghost sm" id="btnPaAsrSkip" title="Xem video ngay, chép lời chạy tiếp ở nền">Bỏ qua</button></div>
+                  </div>
+                </div>
+                <div class="pctl">
+                  <span class="mono" id="paLiveTime"></span>
+                  <span class="grow"></span>
+                  <button class="icon-btn sm" id="btnLiveStart" title="Về đầu"><i data-lucide="skip-back"></i></button>
+                  <button class="icon-btn play" id="btnLivePlay" title="Phát / dừng xem trước"><i data-lucide="play"></i></button>
+                  <button class="icon-btn sm" id="btnLiveEnd" title="Tới cuối"><i data-lucide="skip-forward"></i></button>
+                  <span class="grow"></span>
+                </div>
+              </div>
+              <div class="card pa-tl is-empty" id="paTl">
+                <div class="tl-bar">
+                  <button class="icon-btn sm" id="btnTlUndo" title="Hoàn tác thao tác mới nhất"><i data-lucide="undo-2"></i></button>
+                  <button class="icon-btn sm" id="btnTlRedo" title="Làm lại"><i data-lucide="redo-2"></i></button>
+                  <span class="tsep"></span>
+                  <button class="icon-btn sm" id="btnTlSplit" title="Tách clip tại đầu phát"><i data-lucide="scissors"></i></button>
+                  <button class="icon-btn sm" id="btnTlDel" title="Xóa khối đang chọn (Delete)"><i data-lucide="trash-2"></i></button>
+                  <button class="icon-btn sm is-active" id="btnTlMagnet" title="Hút vào mép khối và đầu phát"><i data-lucide="magnet"></i></button>
+                  <span class="tsep"></span>
+                  <button class="btn btn-ghost sm tl-add" id="btnTlAddTrack" type="button" title="Thêm track Video chồng, Chữ hoặc Âm thanh" aria-expanded="false"><i data-lucide="plus"></i><span>Thêm track</span></button>
+                  <span class="grow"></span>
+                  <span class="mono tl-time" id="paTlTotal" title="Đầu phát / độ dài sau khi dựng"></span>
+                  <span class="grow"></span>
+                  <i data-lucide="zoom-out" class="tl-zi"></i>
+                  <input type="range" class="tl-zoom" id="paTlZoom" min="1" max="8" step="0.25" value="1" title="Phóng to timeline" />
+                  <i data-lucide="zoom-in" class="tl-zi"></i>
+                  <span class="tsep"></span>
+                  <button class="icon-btn sm" id="btnTlGear" title="Cài đặt con trỏ agent" aria-expanded="false"><i data-lucide="settings"></i></button>
+                </div>
+                <div class="hk-pop cur-pop hidden" id="paCurPop">
+                  <div class="hd"><i data-lucide="mouse-pointer-2"></i>Con trỏ agent</div>
+                  <div class="seg" role="group" id="paTlSpeed" title="Tốc độ con trỏ agent">
+                    <button class="seg-btn is-active" data-speed="1">1×</button>
+                    <button class="seg-btn" data-speed="2">2×</button>
+                    <button class="seg-btn" data-speed="skip" title="Áp thẳng, không diễn con trỏ">Bỏ qua</button>
+                  </div>
+                  <p><b>1×</b> xem agent kéo thả từng bước như người. <b>2×</b> nhanh gấp đôi. <b>Bỏ qua</b> áp thẳng, không diễn con trỏ.</p>
+                  <div class="sep"></div>
+                  <label class="switch"><span>Hiện vệt đường đi</span><input type="checkbox" id="paCurTrailOn" checked /></label>
+                  <label class="switch" title="Bấm hoặc kéo chuột giữa lúc agent diễn: thôi diễn, áp ngay phần còn lại"><span>Dừng khi tôi chạm chuột</span><input type="checkbox" id="paCurStopOn" /></label>
+                </div>
+                <div class="hk-pop track-pop hidden" id="paTrackPop" role="menu">
+                  <div class="hd"><i data-lucide="plus"></i>Thêm track</div>
+                  <button class="tp-item" type="button" role="menuitem" data-add-track="overlay"><i data-lucide="layers"></i><span><b>Video chồng</b>Ảnh, B-roll, hình trong hình</span></button>
+                  <button class="tp-item" type="button" role="menuitem" data-add-track="text"><i data-lucide="type"></i><span><b>Chữ</b>Thêm một lớp chữ</span></button>
+                  <button class="tp-item" type="button" role="menuitem" data-add-track="fx"><i data-lucide="sparkles"></i><span><b>Hiệu ứng</b>Thêm một lớp hiệu ứng</span></button>
+                  <button class="tp-item" type="button" role="menuitem" data-add-track="audio"><i data-lucide="audio-lines"></i><span><b>Âm thanh</b>Nhạc, hiệu ứng âm thanh, lồng tiếng</span></button>
+                </div>
+                <div class="tl-lock hidden" id="paTlLock" role="status"><i data-lucide="lock"></i><span>Agent đang dựng · bấm Bỏ qua để sửa ngay</span><span class="grow"></span><button class="btn btn-ghost sm" id="btnTlHurry" type="button" title="Áp ngay mọi thao tác agent còn chờ, rồi sửa tay">Bỏ qua</button></div>
+                <div class="tl-props hidden" id="paTlProps"></div>
+                <div class="tl-grid" id="paTlGrid">
+                  <div class="tl-labels" id="paTlLabels">
+                    <div class="rh"></div>
+                    <div data-track="txt"><i data-lucide="type"></i>Chữ</div>
+                    <div data-track="cap"><i data-lucide="captions"></i>Phụ đề</div>
+                    <div data-track="vid"><i data-lucide="video"></i>Video</div>
+                    <div data-track="fx"><i data-lucide="sparkles"></i>Hiệu ứng</div>
+                    <div data-track="au"><i data-lucide="audio-lines"></i>Âm thanh</div>
+                  </div>
+                  <div class="tl-scroll" id="paTlScroll"><div class="tl-tracks" id="paTlTracks"></div></div>
+                </div>
+              </div>
+              <div class="acur-layer" id="paCurLayer"></div>
+              <div class="card ed-chat">
+                <div class="card-head">
+                  <span class="card-title"><i data-lucide="bot"></i>Trợ lý <span class="agent-chip" id="paModel"></span></span>
+                </div>
+                <div class="acting hidden" id="paActing"><i data-lucide="loader-circle"></i><span>Agent đang thao tác</span></div>
+                <div class="steps-sum hidden" id="paStepsSum"></div>
+                <div class="msgs" id="paMsgs"></div>
+                <div class="composer">
+                  <div class="quick sug" id="paQuickHien"></div>
+                  <div class="row">
+                    <input class="input" id="paInput" placeholder="Bảo agent làm hộ…" />
+                    <button class="icon-btn solid" id="btnPaSend" title="Gửi"><i data-lucide="send"></i></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <!-- chế độ Nền: job đang chạy, diễn biến, hàng đợi -->
+            <div class="nen pa-nen" id="paNen">
+              <div class="nen-l">
+                <div class="card empty hidden" id="paNenEmpty"><i data-lucide="layers"></i><strong>Chưa có job</strong><span>Bấm Dựng video mới để bắt đầu.</span></div>
+                <div class="card job" id="paNenJob">
+                  <div class="vframe" id="paJobFrame" title="Khung hình mới nhất của bản nháp"></div>
+                  <div class="job-main">
+                    <div class="job-title" id="paJobTitle"></div>
+                    <div class="stage-txt" id="paJobStage"></div>
+                    <div class="bar-l"><i id="paJobBar"></i></div>
+                    <div class="meta" id="paJobMeta"></div>
+                    <div class="step-list" id="paJobSteps"></div>
+                    <div class="job-btns">
+                      <button class="btn btn-primary" id="btnPaOpenHien" title="Mở job này ở chế độ Hiện"><i data-lucide="monitor-play"></i><span>Mở ở chế độ Hiện</span></button>
+                      <button class="btn btn-danger-soft" id="btnPaStop" title="Dừng agent, giữ bản dựng để sửa tiếp"><i data-lucide="circle-stop"></i><span>Dừng</span></button>
+                      <button class="btn btn-ghost" id="btnPaLibrary" title="Mở Thư viện"><i data-lucide="images"></i><span>Mở trong Thư viện</span></button>
+                    </div>
+                  </div>
+                </div>
+                <details class="card dx log" open>
+                  <summary>
+                    <span class="dx-title"><i data-lucide="activity"></i>Diễn biến</span>
+                    <span class="grow"></span>
+                    <i data-lucide="chevron-down" class="chev"></i>
+                  </summary>
+                  <div class="dx-body"><div class="log-list" id="paLog"></div></div>
+                </details>
+              </div>
+              <div class="nen-r">
+                <div class="card pa-queue">
+                  <div class="card-head">
+                    <span class="card-title"><i data-lucide="list-checks"></i>Hàng đợi</span>
+                    <span class="hint" title="Mỗi lúc chỉ render một job nặng trên toàn máy"><i data-lucide="info"></i></span>
+                  </div>
+                  <div id="paQueue" class="q-list"></div>
+                </div>
+                <div class="card pa-nen-composer">
+                  <div class="composer">
+                    <div class="row">
+                      <input class="input" id="paNenInput" placeholder="Bảo agent sửa job đang chạy…" />
+                      <button class="icon-btn solid" id="btnPaNenSend" title="Gửi"><i data-lucide="send"></i></button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- dựng tay (giao diện cũ, post.js) -->
+          <div class="post-manual hidden" id="postManual">
+            <header class="topbar">
+              <div class="topbar-left">
+                <h1 class="view-title">Hậu kỳ</h1>
+                <span class="new-pill" style="align-self: center">Mới</span>
+                <div class="stat-inline"><span><strong id="postStatClips">0</strong> clip</span><span><strong id="postStatTime">0:00</strong></span></div>
+              </div>
+              <div class="topbar-actions">
+                <button class="btn btn-ghost" id="btnPostAgent" title="Về màn agent dựng"><i data-lucide="bot"></i><span class="lbl">Agent dựng</span></button>
+                <button class="btn" id="btnPostPreview" title="Dựng nhanh bản xem thử, chưa lưu"><i data-lucide="circle-play"></i><span class="lbl">Xem thử</span></button>
+                <button class="btn btn-primary" id="btnPostExport" title="Xuất MP4 vào Thư viện · clip gốc giữ nguyên"><i data-lucide="download"></i><span class="lbl">Xuất MP4</span></button>
+              </div>
+            </header>
+
+            <div class="src-bar">
+              <div class="seg" role="group" id="postSrcSeg">
+                <button class="seg-btn is-active" data-post-src="row" title="Clip của một luồng trong Sản xuất"><i data-lucide="layout-list"></i>Luồng</button>
+                <button class="seg-btn" data-post-src="media" title="Video trong Thư viện"><i data-lucide="images"></i>Thư viện</button>
+              </div>
+              <select class="select" id="postSrcSelect" title="Chọn luồng"></select>
+              <button class="btn" id="btnPostImport" title="Nhập clip MP4 từ máy"><i data-lucide="upload"></i><span>Nhập</span></button>
+              <input type="file" id="postImportInput" accept="video/mp4,video/webm" multiple hidden />
+            </div>
+
+            <div class="post-grid">
+              <div class="post-left">
+                <div class="card">
+                  <div class="card-head">
+                    <span class="card-title"><i data-lucide="film"></i>Clip</span>
+                    <span class="hint" title="Kéo tay nắm để đổi thứ tự · bấm kéo để cắt đầu / đuôi · bấm biểu tượng giữa 2 clip để đổi kiểu nối"><i data-lucide="info"></i></span>
+                  </div>
+                  <div class="clip-rows" id="postClipRows"></div>
+                </div>
+
+                <details class="card dx" id="postAudio">
+                  <summary>
+                    <span class="dx-title"><i data-lucide="music"></i>Âm thanh</span>
+                    <span class="chips" id="postAudioChips"></span>
+                    <span class="grow"></span>
+                    <i data-lucide="chevron-down" class="chev"></i>
+                  </summary>
+                  <div class="dx-body">
+                    <div class="audio-grid">
+                      <label class="check"><input type="checkbox" id="postMusicOn" checked /><span>Nhạc nền</span></label>
+                      <div class="audio-ctl">
+                        <select class="select" id="postMusic" title="Nhạc CC0 có sẵn"></select>
+                        <button class="icon-btn sm" id="btnPostMusicPlay" title="Nghe thử"><i data-lucide="play"></i></button>
+                        <span class="vol" title="Âm lượng nhạc nền (50% = mức chuẩn)"><i data-lucide="volume-2"></i><input type="range" id="postVolume" min="0" max="100" value="50" /><span id="postVolumeText">50%</span></span>
+                        <label class="check" title="Nhạc tự nhỏ lại khi nhân vật nói"><input type="checkbox" id="postDuck" checked /><span>Tự hạ</span></label>
+                      </div>
+                      <span class="field-label">SFX</span>
+                      <div class="audio-ctl">
+                        <label class="check" title="Tiếng whoosh ngắn ở mỗi mối nối"><input type="checkbox" id="postWhoosh" checked /><span>Whoosh</span></label>
+                        <label class="check" title="Tiếng chime ở cảnh kêu gọi cuối"><input type="checkbox" id="postChime" checked /><span>Chime</span></label>
+                      </div>
+                      <label class="switch" title="Đọc lại thoại mọi clip bằng cùng một giọng mẫu (OmniVoice)"><input type="checkbox" id="postVoiceLock" /><span>Khóa giọng</span></label>
+                      <div class="audio-ctl">
+                        <select class="select" id="postVoice" title="Giọng mẫu trong ~/Voice_Clone"></select>
+                        <button class="icon-btn sm" id="btnPostVoicePlay" title="Nghe thử giọng"><i data-lucide="play"></i></button>
+                      </div>
+                    </div>
+                  </div>
+                </details>
+              </div>
+
+              <div class="card">
+                <div class="card-head"><span class="card-title"><i data-lucide="monitor"></i>Xem trước</span><span class="muted-badge">9:16</span></div>
+                <div class="phone">
+                  <video id="postPlayer" playsinline preload="metadata"></video>
+                  <button class="play" id="btnPostPlay" title="Phát"><i data-lucide="play"></i></button>
+                </div>
+                <div class="scrub"><span id="postPlayerNow">0:00</span><span class="bar"><i id="postPlayerBar"></i></span><span id="postPlayerEnd">0:00</span></div>
+                <div class="post-job hidden" id="postJob"><span id="postJobText"></span><span class="bar"><i id="postJobBar"></i></span></div>
+              </div>
+            </div>
+
+            <div class="timeline-later" title="Chỗ dành cho timeline nhiều track kiểu CapCut, làm sau"><i data-lucide="layers"></i>Timeline — làm sau</div>
+          </div>
+        </section>
+
+        <!-- VIEW: KOL -->
+        <section class="view-panel" id="view-kol">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">KOL</h1>
+              <div class="stat-inline"><span><strong id="kolStatTotal">0</strong> KOL</span></div>
+            </div>
+            <div class="topbar-actions">
+              <div id="kolLk"></div>
+              <button class="icon-btn" id="btnKolRefresh" title="Làm mới"><i data-lucide="refresh-cw"></i></button>
+              <div class="menu-wrap">
+                <button class="btn btn-primary" data-menu-trigger id="btnKolAdd" title="Thêm KOL"><i data-lucide="plus"></i><span>Thêm KOL</span><i data-lucide="chevron-down" class="chev"></i></button>
+                <div class="menu right" role="menu" style="min-width: 190px">
+                  <button class="menu-item" data-kol-add="upload"><i data-lucide="upload"></i><span>Tải ảnh lên</span></button>
+                  <button class="menu-item" data-kol-add="ai"><i data-lucide="sparkles"></i><span>Tạo bằng AI</span></button>
+                </div>
+              </div>
+              <input type="file" id="kolFileInput" accept="image/png,image/jpeg,image/webp" multiple hidden />
+            </div>
+          </header>
+          <div class="media-grid" id="kolGrid"></div>
+        </section>
+
+        <!-- VIEW: VIDEO MẪU -->
+        <section class="view-panel" id="view-ref">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">Video mẫu</h1>
+              <div class="stat-inline"><span title="Video mẫu đã học thành phong cách"><i data-lucide="palette"></i>Đã học <strong id="rfStDone">0</strong></span></div>
+              <div id="rfLk"></div>
+            </div>
+            <div class="topbar-actions rf-add">
+              <input type="url" id="rfUrl" class="rf-url" placeholder="Dán link video công khai (TikTok, YouTube, Facebook…)" />
+              <button class="btn" id="rfAddUrl" title="Tải video từ link rồi học"><i data-lucide="link"></i><span>Học từ link</span></button>
+              <button class="btn btn-primary" id="rfAddFile" title="Chọn video trên máy (tối đa 180 giây)"><i data-lucide="upload"></i><span>Tải video lên</span></button>
+              <input type="file" id="rfFile" accept="video/*" hidden />
+            </div>
+          </header>
+          <div class="rf" id="rfBody">
+            <div class="rf-grid" id="rfGrid"></div>
+            <aside class="rf-detail card hidden" id="rfDetail"></aside>
+          </div>
+          <div class="rf-modal hidden" id="rfModal"></div>
+        </section>
+
+        <!-- VIEW: ĐĂNG BÀI -->
+        <section class="view-panel" id="view-publish">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">Đăng bài</h1>
+            </div>
+          </header>
+          <div id="publishBody"></div>
+        </section>
+
+        <!-- VIEW: TASKS & LOGS -->
+        <section class="view-panel" id="view-tasks">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">Nhật ký</h1>
+            </div>
+            <div class="topbar-actions">
+              <button class="icon-btn" id="btnRefreshTasks" title="Làm mới"><i data-lucide="refresh-cw"></i></button>
+              <button class="btn btn-danger-soft" id="btnClearTasks" title="Xóa lịch sử tiến trình">
+                <i data-lucide="trash-2"></i><span>Xóa lịch sử</span>
+              </button>
+            </div>
+          </header>
+
+          <div class="grid-2 fill">
+            <div class="table-card">
+              <div class="table-toolbar"><span class="table-title">Tiến trình</span></div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Mã</th>
+                      <th>Loại</th>
+                      <th>Prompt</th>
+                      <th>Trạng thái</th>
+                      <th>Thời gian</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tasksTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="table-card">
+              <div class="table-toolbar"><span class="table-title">Engine CDP</span></div>
+              <div class="table-scroll log-scroll">
+                <pre class="code-block" id="engineLogsBox">Đang tải nhật ký...</pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: API & SETTINGS -->
+        <section class="view-panel" id="view-api">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">API &amp; Cài đặt</h1>
+            </div>
+            <div class="topbar-actions">
+              <button class="btn btn-primary" id="btnSaveSettings"><i data-lucide="save"></i><span>Lưu</span></button>
+            </div>
+          </header>
+
+          <div class="grid-2 auto">
+            <div class="card">
+              <div class="card-head"><span class="card-title"><i data-lucide="plug"></i>Kết nối OpenAI API</span></div>
+              <label class="field">
+                <span class="field-label">Base URL</span>
+                <div class="input-row">
+                  <input type="text" id="apiBaseUrlInput" class="input mono" readonly />
+                  <button class="icon-btn" id="btnCopyBaseUrl" title="Sao chép"><i data-lucide="copy"></i></button>
+                </div>
+              </label>
+              <label class="field">
+                <span class="field-label">API key</span>
+                <div class="input-row">
+                  <input type="text" id="apiKeyInput" class="input mono" readonly />
+                  <button class="icon-btn" id="btnCopyApiKey" title="Sao chép"><i data-lucide="copy"></i></button>
+                  <button class="icon-btn" id="btnRotateApiKey" title="Đổi key mới"><i data-lucide="refresh-cw"></i></button>
+                </div>
+              </label>
+              <div class="field">
+                <span class="field-label">Model</span>
+                <div class="tag-row">
+                  <span class="badge badge-ok">muse-spark</span>
+                  <span class="badge badge-ok">muse-code</span>
+                  <span class="badge badge-ok">muse-image</span>
+                  <span class="badge badge-ok">muse-video</span>
+                  <span class="badge badge-idle" title="Tên thay thế, tự map sang Muse">gpt-4o</span>
+                  <span class="badge badge-idle">claude-sonnet-4</span>
+                  <span class="badge badge-idle">dall-e-3</span>
+                  <span class="badge badge-idle">sora / veo-3</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><span class="card-title"><i data-lucide="gauge"></i>Hiệu năng</span></div>
+              <div class="field-grid two">
+                <label class="field">
+                  <span class="field-label">Luồng CDP tối đa</span>
+                  <input type="number" id="setMaxConcurrency" class="input" min="1" max="10" value="3" />
+                </label>
+                <label class="field">
+                  <span class="field-label">Bảo hoạt cookie (phút)</span>
+                  <input type="number" id="setKeepaliveMin" class="input" min="15" max="1440" value="360" />
+                </label>
+                <label class="field">
+                  <span class="field-label">Timeout chat / ảnh (giây)</span>
+                  <input type="number" id="setGenTimeout" class="input" min="30" max="600" value="180" />
+                </label>
+                <label class="field">
+                  <span class="field-label">Timeout video (giây)</span>
+                  <input type="number" id="setVideoTimeout" class="input" min="60" max="1800" value="600" />
+                </label>
+              </div>
+              <label class="field">
+                <span class="field-label"><i data-lucide="key-round"></i>Gemini API key</span>
+                <input type="password" id="setGeminiApiKey" class="input" placeholder="AIzaSy..." />
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><span class="card-title"><i data-lucide="bot"></i>Antigravity <span class="new-pill">Mới</span></span></div>
+            <div class="field-grid two">
+              <label class="field">
+                <span class="field-label" title="Dùng cho đạo diễn, QC, trợ lý. Danh sách lấy từ Antigravity">Model mặc định</span>
+                <select id="setAiModel" class="select"><option value="">Chưa chọn</option></select>
+              </label>
+              <label class="field">
+                <span class="field-label" title="Model cho nơi tạo Codex ở tab Tạo ảnh (codex exec -m). Danh sách lấy từ Codex">Model Codex (tạo ảnh)</span>
+                <select id="setCodexModel" class="select"><option value="">Mặc định của Codex</option></select>
+              </label>
+              <label class="field">
+                <span class="field-label" title="Mức suy luận của model Codex khi tạo ảnh (model_reasoning_effort). Thấp = nhanh hơn">Effort Codex (tạo ảnh)</span>
+                <select id="setCodexEffort" class="select"><option value="">Mặc định của model</option></select>
+              </label>
+              <div class="field">
+                <span class="field-label" title="Dịch vụ Python: đạo diễn, QC, âm thanh. Tự bật / tắt theo app">FlowFit</span>
+                <div class="svc-line" id="setFlowfitLine" title="FlowFit">
+                  <span class="status-dot warn"></span><strong>Chưa chạy</strong><span class="mono"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><span class="card-title"><i data-lucide="send"></i>Đăng bài</span>
+              <label class="switch" title="Cho phép tab Đăng bài đưa bản Xuất của Hậu kỳ lên YouTube / Instagram / TikTok. Tắt mặc định"><input type="checkbox" id="setPublishEnabled" />Bật đăng bài</label>
+            </div>
+            <span class="pb-hint">Bật thì tab Đăng bài kết nối tài khoản (file cookie hoặc đăng nhập) và đăng video: bản Xuất Hậu kỳ, Thư viện hoặc từ máy. Chỉ đăng khi bạn bấm Đăng.</span>
+          </div>
+
+          <details class="card fold">
+            <summary class="card-head">
+              <span class="card-title"><i data-lucide="terminal"></i>Ví dụ gọi API</span>
+              <i data-lucide="chevron-down" class="chev"></i>
+            </summary>
+            <pre class="code-block fold-body" id="apiCodeExamplesBox"></pre>
+          </details>
+        </section>
+
+        <section class="view-panel" id="view-skills">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h1 class="view-title">Quản lý skill</h1>
+              <span class="muted-badge" id="skCount">0 skill</span>
+            </div>
+            <div class="topbar-actions">
+              <button class="icon-btn" id="skRefresh" title="Tải lại danh sách"><i data-lucide="refresh-cw"></i></button>
+            </div>
+          </header>
+
+          <div class="sk-grid">
+            <div class="card sk-list-card">
+              <div class="input-row">
+                <input type="search" class="input" id="skSearch" placeholder="Tìm theo tên, mô tả, trigger" />
+                <div id="skLk"></div>
+              </div>
+              <div class="sk-areas" id="skAreas"></div>
+              <div class="sk-list" id="skList"></div>
+            </div>
+
+            <div class="sk-side">
+              <div class="card">
+                <div class="card-head"><span class="card-title"><i data-lucide="flask-conical"></i>Thử câu</span></div>
+                <div class="input-row">
+                  <input type="text" class="input" id="skTryText" placeholder="Gõ câu như khi nhắn agent, ví dụ: khoanh tròn sản phẩm" />
+                  <select class="select sm" id="skTryArea"><option value="">Mọi khu</option></select>
+                  <button class="btn btn-primary" id="skTryBtn"><i data-lucide="play"></i><span>Thử</span></button>
+                </div>
+                <div class="sk-try" id="skTryOut"><p class="sk-empty">Bộ chọn sẽ hiện skill được chọn, điểm và tầng (luật, nhúng, model nhẹ).</p></div>
+              </div>
+
+              <div class="card sk-edit-card">
+                <div class="card-head">
+                  <span class="card-title"><i data-lucide="file-text"></i><span id="skEditName">Chọn một skill bên trái</span></span>
+                  <div class="head-actions">
+                    <label class="switch hidden" id="skOnWrap" title="Tắt thì bộ chọn bỏ qua skill này"><span>Bật</span><input type="checkbox" id="skOn" /></label>
+                    <button class="btn btn-primary" id="skSave" disabled><i data-lucide="save"></i><span>Lưu</span></button>
+                  </div>
+                </div>
+                <div class="sk-meta" id="skEditMeta"></div>
+                <textarea class="textarea mono sk-text" id="skText" spellcheck="false" disabled></textarea>
+                <div class="sk-lint" id="skLint"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Preview Modal -->
+    <div class="modal-backdrop hidden" id="mediaPreviewModal">
+      <div class="modal-box">
+        <div class="modal-header">
+          <span id="modalMediaTitle">Xem trước</span>
+          <div class="head-actions">
+            <a class="btn btn-primary sm" id="modalDownloadBtn" href="#" download><i data-lucide="download"></i><span>Tải</span></a>
+            <button class="icon-btn" id="modalCloseBtn" title="Đóng"><i data-lucide="x"></i></button>
+          </div>
+        </div>
+        <div class="modal-body" id="modalMediaBody"></div>
+      </div>
+    </div>
+
+    <!-- Hộp Thêm tài khoản AI -->
+    <div class="modal-backdrop ai-modal hidden" id="aiAddModal">
+      <div class="modal-box">
+        <div class="modal-header">
+          <span>Thêm tài khoản AI</span>
+          <button class="icon-btn" data-close-ai-modal title="Đóng"><i data-lucide="x"></i></button>
+        </div>
+        <div class="modal-body form">
+          <div class="step">
+            <span class="step-no">1</span>
+            <div class="step-body">
+              <span class="step-title">Đăng nhập Google</span>
+              <div><button class="btn" id="btnAiLoginOpen" title="Mở trang đăng nhập Google của Antigravity"><i data-lucide="external-link"></i><span>Mở trình duyệt</span></button></div>
+            </div>
+          </div>
+          <div class="step">
+            <span class="step-no">2</span>
+            <div class="step-body">
+              <span class="step-title" title="Đăng nhập xong, sao chép địa chỉ trên thanh URL (trang trắng / lỗi cũng được)">Dán URL <i data-lucide="info"></i></span>
+              <div class="input-row">
+                <input type="text" id="aiCallbackInput" class="input mono" placeholder="https://antigravity.google/oauth-callback?code=…" />
+                <button class="icon-btn" id="btnAiPaste" title="Dán"><i data-lucide="clipboard-paste"></i></button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-ghost" data-close-ai-modal>Hủy</button>
+          <button class="btn btn-primary" id="btnAiLoginSave" title="Đổi mã lấy token, đọc quota, thêm vào bảng"><i data-lucide="save"></i><span>Lưu</span></button>
+        </div>
+      </div>
+    </div>
+
+    <input type="file" id="hiddenRowImageInput" accept="image/*" style="display: none" />
+    <input type="file" id="hiddenCharacterImageInput" accept="image/*" style="display: none" />
+    <input type="file" id="hiddenProductImageInput" accept="image/*" style="display: none" />
+
+    <div class="toast-container" id="toastContainer"></div>
+    <div class="job-peek hidden" id="paPeek" title="Bấm để mở job ở chế độ Nền">
+      <div class="nm"><b id="paPeekTitle"></b><span id="paPeekStage"></span><div class="bar-l"><i id="paPeekBar"></i></div></div>
+      <i data-lucide="chevron-right"></i>
+    </div>
+
+    <script src="/assets/ui.js"></script>
+    <script src="/assets/list-kit.js"></script>
+    <script src="/assets/ai-quota.js"></script>
+    <script src="/renderer.js"></script>
+    <script src="/assets/post.js"></script>
+    <script src="/assets/hyperframes-player.min.js"></script>
+    <script src="/assets/post-timeline.js"></script>
+    <script src="/assets/post-canvas.js"></script>
+    <script src="/assets/post-agent.js"></script>
+    <script src="/assets/post-library.js"></script>
+    <script src="/assets/director.js"></script>
+    <script src="/assets/showcase.js"></script>
+    <script src="/assets/clips.js"></script>
+    <script src="/assets/script-ai.js"></script>
+    <script src="/assets/image-gen.js"></script>
+    <script src="/assets/codex-profiles.js"></script>
+    <script src="/assets/kol-picker.js"></script>
+    <script src="/assets/kol.js"></script>
+    <script src="/assets/skills.js"></script>
+    <script src="/assets/publish.js"></script>
+    <script src="/assets/ref-view.js"></script>
+  </body>
+</html>

@@ -1,0 +1,10 @@
+[
+ {"id": "keep", "name": "Giữ bối cảnh của ảnh", "prompt": ""},
+ {"id": "phong-ngu", "name": "Phòng ngủ: rèm trắng, đèn vàng ấm", "prompt": "a cozy bedroom with sheer white curtains, a neatly made bed and warm yellow lamp light, light wooden floor"},
+ {"id": "phong-thay-do", "name": "Phòng thay đồ có tủ kính, sàn đá", "prompt": "a bright walk-in dressing room with glass-door wardrobes, soft ceiling lights and a polished light marble floor"},
+ {"id": "phong-khach", "name": "Phòng khách sáng có hoa, sàn gỗ", "prompt": "a bright living room with a vase of fresh flowers, a light sofa, large windows with daylight and a wooden floor"},
+ {"id": "cua-go", "name": "Cửa gỗ hoặc góc nhà tắm", "prompt": "in front of a plain wooden door in a clean home hallway, soft natural daylight"},
+ {"id": "tuong-tron", "name": "Tường trơn màu kem", "prompt": "in front of a plain cream-colored wall with a light floor, soft even daylight, nothing else in frame"},
+ {"id": "showroom", "name": "Showroom thời trang sang trọng", "prompt": "a luxurious fashion showroom with clothing racks, warm spotlights and a glossy floor, no signs or text"},
+ {"id": "ref", "name": "Ảnh nền tham chiếu…", "prompt": "the exact background from the background reference image"}
+]

@@ -1,0 +1,50 @@
+{
+  "_doc": "Luật cứng của bộ chọn skill (skill_router.py tầng 1). when: cut (kind trong analysis.json cuts) + at head|tail|mid|any + min giây; hoặc template (meta.template / meta.skill); hoặc caption_style (caption_style.style); hoặc clips (số clip tối thiểu). recipes: id công thức trong recipes/ hoặc audio/. pro_pass (#121): tin chat khớp nguyên cụm → lượt dựng chuyên nghiệp (_pro-pass.md); first: chỉ tin đầu của bản dựng, always: lúc nào cũng vậy (nút Dựng chuyên nghiệp).",
+  "pro_pass": {"first": ["dựng", "làm đẹp", "edit", "hoàn thiện", "làm video"],
+               "always": ["dựng chuyên nghiệp", "dựng trọn", "làm đẹp cả", "edit chuyên nghiệp"]},
+  "rules": [
+    {"id": "still-head", "when": {"cut": "still", "at": "head", "min": 0.4}, "recipes": ["R-cut-dead-air"]},
+    {"id": "still-tail", "when": {"cut": "still", "at": "tail", "min": 0.4}, "recipes": ["R-cut-dead-air"]},
+    {"id": "silence-mid", "when": {"cut": "silence", "at": "mid", "min": 0.3}, "recipes": ["R-cut-silence-breath"]},
+    {"id": "still-mid", "when": {"cut": "still", "at": "mid", "min": 0.4}, "recipes": ["R-fix-still-frame"]},
+    {"id": "mau-thu-do", "when": {"template": "thu-do"}, "recipes": ["R-hook-text", "R-broll-detail", "R-cta-gio-hang"]},
+    {"id": "mau-lookbook", "when": {"template": "lookbook"}, "recipes": ["R-hook-text", "R-pace-music-cut", "R-cta-gio-hang"]},
+    {"id": "mau-truoc-sau", "when": {"template": "truoc-sau"}, "recipes": ["R-hook-result-first", "R-trans-split-before-after"]},
+    {"id": "noi-clip", "when": {"clips": 2}, "recipes": ["R-trans-chon-kieu"]},
+    {"id": "phu-de-karaoke", "when": {"caption_style": "K01"}, "recipes": ["R-text-keyword-caption"]}
+  ],
+  "vague": {
+    "_doc": "#141 tầng 0 (skill_router.library_pick): tin ngắn chỉ gồm tên / aliases mục thư viện hoặc một cụm chung chung dưới đây (cộng từ đệm `fillers`) thì chọn mục ngay, không gọi model. moods: mẫu dựng → mood; mỗi luật: slots, mỗi slot một danh sách mục ưu tiên theo mood (default khi mood không có), lấy mục đầu chưa dùng. Slot chuyển cảnh: hai mục đầu quay vòng trên mọi chỗ nối, lời sát mép (< 0,3 s) giữ noi-cut.",
+    "fillers": ["thêm", "dùng", "cho", "đặt", "chèn", "bật", "áp", "tạo", "làm", "kiểu", "hiệu ứng", "chuyển cảnh", "mục", "vào", "video", "clip", "giúp", "mình", "em", "anh", "chị", "nha", "nhé", "nhe", "đi", "với", "ở", "chỗ nối", "một", "cái", "chút", "một chút", "nữa", "hơn", "xíu", "và", "luôn", "giùm", "hộ", "add", "use", "apply", "the", "a", "an", "effect", "transition", "please", "some", "more"],
+    "moods": {"sale-chot-don": "sale", "lookbook": "sang", "my-pham": "sang", "chi-tiet-phu-kien": "sang", "koc-noi": "review",
+              "giai-thich": "review", "gia-dung-demo": "review", "nhieu-san-pham": "review", "unbox": "unbox", "truoc-sau": "truoc-sau",
+              "thu-do": "vui", "doi-do-chop-mat": "vui", "giau-mat": "vui"},
+    "rules": [
+      {"id": "them-hieu-ung", "phrases": ["thêm hiệu ứng", "hiệu ứng", "effect", "fx"],
+       "slots": [{"default": ["fx-light-sweep", "fx-organic-light-leak-overlay", "fx-sparkle", "fx-film-grain"],
+                  "sale": ["fx-sale-badge", "fx-circle", "fx-confetti"], "sang": ["fx-light-sweep", "fx-sparkle", "fx-vignette"],
+                  "review": ["fx-arrow", "fx-circle", "fx-spotlight"], "unbox": ["fx-sparkle", "fx-light-sweep", "fx-confetti"],
+                  "truoc-sau": ["fx-split", "fx-light-sweep"], "vui": ["fx-sparkle", "fx-light-sweep", "fx-confetti"]}]},
+      {"id": "muot-hon", "phrases": ["mượt", "làm mượt", "chuyển cảnh mượt", "mượt mà", "smooth", "smoother"],
+       "slots": [{"default": ["noi-fade", "noi-blur", "noi-morph", "noi-fade-through"], "sang": ["noi-morph", "noi-fade-through", "noi-fade"]}]},
+      {"id": "sinh-dong", "phrases": ["sinh động", "sôi động", "vui", "năng động", "bắt mắt", "hấp dẫn", "nhộn nhịp", "lively", "dynamic"],
+       "slots": [{"default": ["noi-whip", "noi-push", "noi-slide"], "sang": ["noi-light-leak", "noi-push", "noi-slide"]},
+                 {"default": ["fx-light-sweep", "fx-sparkle", "fx-confetti"], "sale": ["fx-sale-badge", "fx-confetti"],
+                  "review": ["fx-arrow", "fx-light-sweep"], "truoc-sau": ["fx-split", "fx-sparkle"]},
+                 {"default": ["am-whoosh", "sfx-pop"]}]},
+      {"id": "them-chuyen-canh", "phrases": ["chuyển cảnh", "đổi chuyển cảnh", "transition"],
+       "slots": [{"default": ["noi-fade", "noi-blur", "noi-light-leak"], "sale": ["noi-flash", "noi-whip"], "sang": ["noi-light-leak", "noi-fade-through"],
+                  "vui": ["noi-whip", "noi-push"], "truoc-sau": ["noi-wipe", "noi-iris"], "unbox": ["noi-iris", "noi-fade"]}]},
+      {"id": "them-nhac", "phrases": ["nhạc", "nhạc nền", "music"],
+       "slots": [{"default": ["nhac-cozy-acoustic", "nhac-lofi-chill-loop"], "sale": ["nhac-energetic-22s", "nhac-funky-house"],
+                  "sang": ["nhac-ambient-piano", "nhac-inspiring-orchestral"], "review": ["nhac-lofi-chill-loop", "nhac-cozy-acoustic"],
+                  "unbox": ["nhac-tension-soft", "nhac-cozy-acoustic"], "truoc-sau": ["nhac-happy-clap-17s"], "vui": ["nhac-happy-clap-17s", "nhac-funky-house"]}]},
+      {"id": "them-am-thanh", "phrases": ["âm thanh", "hiệu ứng âm thanh", "sfx", "tiếng động"],
+       "slots": [{"default": ["am-whoosh", "sfx-pop"], "sale": ["sfx-cha-ching", "am-chime"]}]},
+      {"id": "sang-hon", "phrases": ["sang", "sang trọng", "điện ảnh", "cinematic", "cao cấp"],
+       "slots": [{"default": ["fx-vignette", "fx-film-grain"]}, {"default": ["noi-light-leak", "noi-fade-through", "noi-morph"]}]},
+      {"id": "them-chu", "phrases": ["chữ", "text", "chèn chữ"],
+       "slots": [{"default": ["chu-hook", "chu-nhan"], "sale": ["chu-gia", "chu-hook-h04"], "review": ["chu-tinh-nang", "chu-nhan"]}]}
+    ]
+  }
+}

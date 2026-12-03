@@ -1,0 +1,41 @@
+<!-- xt-block: fx-film-grain · tự dựng cho Hậu kỳ (#141), dựa trên grain-overlay của HyperFrames registry -->
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; margin: 0; overflow: hidden; background: transparent; }
+      #fx-film-grain { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; }
+      #xfilm-grain { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; pointer-events: none; }
+      #xfilm-grain svg.full { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+      #xfilm-grain .g { position: absolute; left: -50%; top: -50%; width: 200%; height: 200%; opacity: 0.34; mix-blend-mode: overlay; }
+    </style>
+  </head>
+  <body>
+    <div id="fx-film-grain" data-composition-id="fx-film-grain" data-start="0" data-duration="4" data-width="1080" data-height="1920">
+      <div id="xfilm-grain" aria-hidden="true">
+        <svg class="g" viewBox="0 0 512 512" preserveAspectRatio="none"><filter id="xfilm-grain-n"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch" /><feColorMatrix type="saturate" values="0" /></filter><rect width="100%" height="100%" filter="url(#xfilm-grain-n)" /></svg>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      var root = document.getElementById("xfilm-grain");
+      var host = root && root.closest("[data-composition-id]");
+      if (!host) throw new Error("fx-film-grain: không thấy composition host");
+      var D = Number(host.getAttribute("data-duration") || host.getAttribute("data-hf-authored-duration")) || 4;
+      var tl = gsap.timeline({ paused: true });
+      tl.to({}, { duration: D, ease: "none" }, 0);
+      tl.fromTo("#xfilm-grain", { opacity: 0 }, { opacity: 1, duration: Math.min(0.4, D / 4), ease: "power1.out" }, 0);
+      tl.to("#xfilm-grain", { opacity: 0, duration: Math.min(0.4, D / 4), ease: "power1.in" }, D - Math.min(0.4, D / 4));
+
+      var OFF = [[0, 0], [-5, -5], [-10, 5], [5, -10], [-5, 15], [-10, 5], [15, 0], [0, 10], [-15, 0], [10, 5], [5, -5], [-8, 8]];
+      for (var k = 0; k * (1 / 12) < D; k++) {
+        var o = OFF[k % OFF.length];
+        tl.set("#xfilm-grain .g", { xPercent: o[0] / 2, yPercent: o[1] / 2 }, k / 12);
+      }
+      window.__timelines[host.getAttribute("data-composition-id")] = tl;
+    </script>
+  </body>
+</html>

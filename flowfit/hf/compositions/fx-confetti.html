@@ -1,0 +1,51 @@
+<!-- xt-block: fx-confetti · tự dựng cho Hậu kỳ (#141), dựa trên confetti của HyperFrames registry -->
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; margin: 0; overflow: hidden; background: transparent; }
+      #fx-confetti { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; }
+      #xconfetti { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; pointer-events: none; }
+      #xconfetti svg.full { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+      #xconfetti .p { position: absolute; left: 50%; top: 18%; width: 1.67vw; height: 2.78vw; border-radius: 0.37vw; opacity: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="fx-confetti" data-composition-id="fx-confetti" data-start="0" data-duration="3" data-width="1080" data-height="1920">
+      <div id="xconfetti" aria-hidden="true">
+        <div class="box"></div>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      var root = document.getElementById("xconfetti");
+      var host = root && root.closest("[data-composition-id]");
+      if (!host) throw new Error("fx-confetti: không thấy composition host");
+      var D = Number(host.getAttribute("data-duration") || host.getAttribute("data-hf-authored-duration")) || 3;
+      var tl = gsap.timeline({ paused: true });
+      tl.to({}, { duration: D, ease: "none" }, 0);
+      var seed = 141;
+      function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+      var COLORS = ["#ffd400", "#ff2d55", "#ffffff", "#7fd1ae", "#9ec5ff", "#f6b26b"];
+      var box = root.querySelector(".box");
+      var S = window.innerWidth / 1080 || 1;  // quãng bay theo px khung 1080, đổi theo cỡ khung thật
+      for (var i = 0; i < 70; i++) {
+        var el = document.createElement("span");
+        el.className = "p";
+        el.style.background = COLORS[i % COLORS.length];
+        box.appendChild(el);
+        var ang = -Math.PI / 2 + (rnd() - 0.5) * 2.4, sp = (420 + rnd() * 520) * S;
+        var vx = Math.cos(ang) * sp, vy = Math.sin(ang) * sp, rot = (rnd() - 0.5) * 900;
+        var life = Math.max(1.2, D - 0.2);
+        tl.set(el, { opacity: 1, x: 0, y: 0, rotation: 0 }, 0.02 * (i % 6));
+        tl.to(el, { x: vx * life * 0.9, duration: life, ease: "power1.out" }, 0.02 * (i % 6));
+        tl.to(el, { y: vy * 0.5 + 1500 * S, rotation: rot, duration: life, ease: "power2.in" }, 0.02 * (i % 6));
+        tl.to(el, { opacity: 0, duration: 0.3 }, 0.02 * (i % 6) + life - 0.3);
+      }
+      window.__timelines[host.getAttribute("data-composition-id")] = tl;
+    </script>
+  </body>
+</html>
